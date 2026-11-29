@@ -1440,6 +1440,18 @@ jobs:
         MKB_JSCOV: ${{ github.workspace }}/jscov-raw
       run: '"$RUNNER_TEMP/venv/bin/python" site/test_browser.py --suites sameway --shots rebuild-screenshots'
 
+    # A speed picked keeps the run's way or says it changes it (plan A3i):
+    # the minified Linux stepped at 100k/s, paused, full picked, Continue (and
+    # a Run to do_exit first) against the run not stopped; a slower speed
+    # under Debian's JIT and on its fast-forward; Step back at the prompt
+    # Debian+initrd was stepped to, set up as a first visit does; the Source tab's tree beside the panel; the page's end above the
+    # sheet at 390 px.
+    - name: A speed picked keeps the run's way (test_browser.py pickway)
+      if: always()
+      env:
+        MKB_JSCOV: ${{ github.workspace }}/jscov-raw
+      run: '"$RUNNER_TEMP/venv/bin/python" site/test_browser.py --suites pickway --shots rebuild-screenshots'
+
     # Places across builds (plan E8, buildmap.js): bookmarks, the Run to
     # target, the coverage comparison and snapshots across three rebuilds
     # of hello; the Source panel after a hot patch shows the patched text.

@@ -62,6 +62,9 @@ ABOVE_SHEET_JS = """(ids) => { const sheet = document.querySelector('body > .src
   return ids.map((id) => { const e = document.getElementById(id); if (!e || !e.getClientRects().length || !e.textContent.trim()) return { id, shown: false };
     const r = e.getBoundingClientRect(); return { id, shown: true, top: Math.round(r.top), bottom: Math.round(r.bottom), sheet: Math.round(top),
       covered: r.top < 0 || r.bottom > top + 1 }; }); }"""
+# The entry line and the counters' "now" row.
+ENTRY_JS = """() => { const now = [...document.querySelectorAll('#counters tbody tr')].map((tr) => [...tr.children].map((x) => x.textContent.trim()))
+  .filter((c) => c[0] === 'now' || (c[0] === '(initramfs) prompt' && c[3])); return { entry: document.getElementById('entry_info').textContent, rows: now }; }"""
 
 
 def old_page_dir():
@@ -109,7 +112,7 @@ def replay_verdict(page, secs=1500):
     return page.get_attribute("#run_status", "data-replay"), page.inner_text("#run_status")
 
 
-def po_old_page(browser, base, tmp, problems, r):
+def po_old_page(browser, base, shots, tmp, problems, r):
     """658155e08's own Save, bookmark and Download run before the kernel entry
     (on the JIT's fast-forward) and Save after it; then this page: the early
     snapshot is refused on its row and on the bookmark's, with the reason; the
@@ -178,6 +181,8 @@ def po_old_page(browser, base, tmp, problems, r):
             jscov.release()
         first = page.evaluate(STATE_JS)
         r["prompt"] = first["steps"]
+        entry = int(page.get_attribute("#entry_info", "data-steps") or -1)
+        r["entry"] = entry
         show_tab(page, "snapshots")
         wait_for(lambda: {pre, post} <= {x["id"] for x in snap_rows(page)["rows"] if x["kernel"] == "match"}, 120)
         row = page.evaluate(ROW_JS, pre)
@@ -219,8 +224,50 @@ def po_old_page(browser, base, tmp, problems, r):
         r["IRQ0 after restoring the old snapshot after the entry"] = line
         if "IRQ0 count not known" not in line or re.search(r"IRQ0 ×", line):
             problems.append(f"{tag}: restored {OLD_SHA}'s snapshot after the entry, the clock line says {line!r}")
+        # A3i item 4: that page counted from 1 MiB (Debian's decompressor);
+        # the entry line and the "from entry" column say the true entry or
+        # "not known", never that count under the link entry's name.
+        old_entry(page, entry, problems, tag, r, "restored")
+        page.screenshot(path=str(shots / "preentry-old-entry-restored.png"))
+        hp_continue(page)
+        time.sleep(0.5)
+        if not wait_for(lambda: page.evaluate(AT_PROMPT), 1500, 0.3) or not still(page):
+            problems.append(f"{tag}: Continue from {OLD_SHA}'s snapshot did not stop at the prompt")
+            return
+        old_entry(page, entry, problems, tag, r, "restored, at the prompt")
+        page.screenshot(path=str(shots / "preentry-old-entry-prompt.png"))
+        page.close()
+        page = ctx.new_page()  # with coverage: it only restores
+        page.goto(f"{base}/index.html?kernel={DEBIAN}&paused=1")
+        page.wait_for_function("(n) => window.MKB && MKB.stepper && MKB.image && MKB.image.name === n && MKB.runState === 'paused'",
+                               arg=DEBIAN, timeout=300000)
+        show_tab(page, "snapshots")
+        wait_for(lambda: post in {x["id"] for x in snap_rows(page)["rows"] if x["kernel"] == "match"}, 120)
+        restore(page, post)
+        old_entry(page, entry, problems, tag, r, "restored in a page that has not booted it")
+        page.screenshot(path=str(shots / "preentry-old-entry-unknown.png"))
     finally:
         ctx.close()
+
+
+def old_entry(page, entry, problems, tag, r, key):
+    """After the Restore of the old record past the entry: the entry line
+    names this boot's entry count (entry) or says it is not known, and
+    "from entry" ("now", the prompt) is the count from there or "not known"."""
+    show_tab(page, "machine")
+    got = page.evaluate(ENTRY_JS)
+    r[key] = got
+    if not got["rows"] or ("prompt" in key) != (len(got["rows"]) == 2):
+        problems.append(f"{tag} {key}: the rows are {got['rows']}")
+    line_ok = ("not known" in got["entry"] and f"{entry:,}" not in got["entry"]) or \
+        (f"after {entry:,} instructions" in got["entry"] and "not known" not in got["entry"])
+    if "Entered the kernel" not in got["entry"] or not line_ok:
+        problems.append(f"{tag} {key}: the entry line says {got['entry']!r}; this boot entered after {entry:,}")
+    for row in got["rows"]:
+        at, since = int(row[3].replace(",", "")), row[1]
+        if since != ("not known" if "not known" in got["entry"] else f"{at - entry:,}"):
+            problems.append(f"{tag} {key}: {row[0]!r} 'from entry' says {since} at {at:,}; from the entry at {entry:,} it is {at - entry:,}; "
+                            f"the entry line says {got['entry']!r}")
 
 
 def po_pre_entry_run(browser, base, problems, r):
@@ -403,7 +450,7 @@ def suite_preentry_old(ctx):
              ("po_phone_snapshots", lambda p, r: po_phone_snapshots(ctx.browser, ctx.base, ctx.shots, p, r)),
              ("po_phone_patch", lambda p, r: po_phone_patch(ctx.browser, ctx.base, ctx.shots, p, r)),
              ("po_pre_entry_run", lambda p, r: po_pre_entry_run(ctx.browser, ctx.base, p, r)),
-             ("po_old_page", lambda p, r: po_old_page(ctx.browser, ctx.base, tmp, p, r)))
+             ("po_old_page", lambda p, r: po_old_page(ctx.browser, ctx.base, ctx.shots, tmp, p, r)))
     for name, fn in cases:
         if only and name not in only:
             continue

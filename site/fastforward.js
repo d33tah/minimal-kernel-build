@@ -369,7 +369,7 @@ async function fastForward(target, name, go = null, hold = null) {
 		ffHold = { st, steps: st.steps, inputs: go.inputs(), mips: CLOCK.mips, target, name, go, snap, at, ran, exact, info: ffInfo };
 	// The kernel entry is where we stopped: "from entry" counts start here.
 	if (ok && !ffInfo.runTo)
-		st.sinceEntry = st.steps;
+		st.sinceEntry = st.ffEntry = st.steps;
 	ffInfo.reached = ok;
 	return ok;
 }

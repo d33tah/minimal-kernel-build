@@ -77,6 +77,9 @@ class StepperBase {
 		// A3i: the JIT ran this run (not the fast-forward to the entry); kept
 		// in a snapshot. jitAfterEntry is this machine's, for what it recorded.
 		this.jitRan = false;
+		// A3i: the count at which the fast-forward reached the entry (-1: none):
+		// the JIT from right there is a boot's with the count off.
+		this.ffEntry = -1;
 		this.panicEntered = null; // snapshot when EIP first entered panic()
 		this.panicBudget = 50e6;  // instructions after that without an end
 		this.lastTimers = 0;

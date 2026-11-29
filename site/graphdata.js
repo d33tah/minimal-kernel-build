@@ -112,7 +112,7 @@ function frameCounts(st, k) {
 // the outermost calls sit under a node per task (like perf's --sort comm).
 function buildTree(st) {
 	const start = runStart(), fr = st.fr, now = recTo(st);
-	const root = { key: "0", name: "(kernel, " + runFrom() + ")", incl: now - start, self: 0, calls: 1, kids: new Map() };
+	const root = { key: "0", name: st.entryKnown ? "(kernel, from the entry at 0x100000)" : "(kernel, from reset)", incl: now - start, self: 0, calls: 1, kids: new Map() };
 	// frame -> its tree node, an index into nodes (-1: none)
 	const nodeOf = new Int32Array(fr.n).fill(-1), nodes = [];
 	const tasks = st.taskCount > 1 ? taskInfo(st) : null;

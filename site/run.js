@@ -5,7 +5,7 @@
 
 import { CLOCK, realNow } from "./clock.js";
 import { $, num } from "./util.js";
-import { setCounting, countMs, setCountMs, countSteps, setCountSteps, setCountNote, runTo, setRunTo, setPrevRegs,
+import { setCounting, countMs, setCountMs, countSteps, setCountSteps, countNote, setCountNote, runTo, setRunTo, setPrevRegs,
 	setFlashes, stepper, counting, entryPhase, emulator, emuReady, setRunState, runState, jitLoopId, setJitLoopId,
 	runToMoved, runToFrom, setRunToMoved, api, runToLabel, provide } from "./page.js";
 import { jitPending, jitFlush, JIT, jitChunk, ffActive, setFfAbort, ffResume, ffOnTheWay } from "./fastforward.js";
@@ -83,11 +83,13 @@ function speedPicked(v, was) {
 	updateDebugUi();
 }
 
-// A3i: the count switched off at full speed: the JIT goes on from a run
-// stepped so far, another run (resume says so).
+// A3i: the count switched off (or given up) at full speed: the JIT goes on
+// from a run stepped so far, another run (resume says so). Right where the
+// fast-forward arrived it is the run of a boot with the count off (the
+// minified Linux: the same end and RAM).
 function countOff() {
 	stepper.stepAtFull = false;
-	if (wayOpen() && speed() === "full" && stepper.steppedOff < 0)
+	if (wayOpen() && speed() === "full" && stepper.steppedOff < 0 && stepper.steps !== stepper.ffEntry)
 		stepper.steppedOff = stepper.steps;
 }
 
@@ -139,7 +141,9 @@ async function resume(now = false) {
 		scheduleDriver();
 	} else {
 		if (stepper && stepper.steppedOff >= 0) {
-			const note = "This run was stepped at instruction " + num(stepper.steppedOff) +
+			// Why the count stopped stays in front.
+			const why = /^(Counting switched off|Gave up after \d+ s of stepping)\./.exec(countNote);
+			const note = (why ? why[0] + " " : "") + "This run was stepped at instruction " + num(stepper.steppedOff) +
 				": the JIT from here is another run than one stepped on or one the JIT runs all the way (stepping and the JIT " +
 				"deliver the timer's interrupts at other instructions). ";
 			stepper.steppedOff = -1;
@@ -471,7 +475,7 @@ function driverTick() {
 	if (counting && fastStepping() && countMs > COUNT_LIMIT_MS) {
 		setCounting(false);
 		setCountNote("Gave up after " + Math.round(countMs / 1000) + " s of stepping.");
-		stepper.stepAtFull = false; // the JIT from here (A3h)
+		countOff(); // the JIT from here (A3h)
 		if (speed() === "full" && runTo === null) {
 			updateDebugUi();
 			resume();

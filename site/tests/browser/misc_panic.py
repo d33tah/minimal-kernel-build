@@ -100,7 +100,10 @@ def count_give_up(browser, base, problems, r, errors):
     """Counting at full speed gives up after 200 minutes of stepping
     (COUNT_LIMIT_MS; the time spent is set past it as the minified Linux's
     count starts), or when count is switched off while it counts: the
-    count line says so and the JIT runs the boot on to its end."""
+    count line says so first and the JIT runs the boot on to its end. A3i:
+    then it says that this is another run, but not when the count was
+    switched off right at the entry the fast-forward ran to (a boot with
+    the count off goes on just so)."""
     for how, want in (("limit", "Gave up after 12000 s of stepping."), ("count off", "Counting switched off.")):
         page = browser.new_page(viewport={"width": 1100, "height": 1000})
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -108,13 +111,19 @@ def count_give_up(browser, base, problems, r, errors):
         # Set (or clicked) in the same check that sees the count running:
         # the minified Linux's count takes about a second.
         page.wait_for_function("typeof window.MKB?.counting !== 'undefined' && MKB.counting && MKB.runState === 'stepped'" +
-                               (" && (MKB.countMs = 12000001)" if how == "limit" else " && (document.getElementById('count').click(), true)"),
+                               (" && (MKB.countMs = 12000001)" if how == "limit" else " && (window.mkbOffAt = [MKB.stepper.steps, MKB.stepper.sinceEntry], document.getElementById('count').click(), true)"),
                                timeout=60000)
         ok = wait_for(lambda: page.evaluate("MKB.runState === 'jit' || !!(MKB.stepper && MKB.stepper.end)"), 30)
         note = page.evaluate("MKB.countNote")
         wait_for(lambda: gate_on_screen(page) and page.evaluate("!!MKB.stepper.end"), 120)
         r["count " + how] = [ok, note, gate_on_screen(page), page.evaluate("MKB.counting")]
-        if r["count " + how] != [True, want, True, False]:
+        off_at = page.evaluate("window.mkbOffAt || null")
+        r["count " + how + " at"] = off_at
+        if off_at and off_at[0] == off_at[1]:
+            said = note == want
+        else:
+            said = note.startswith(want + " This run was stepped at instruction ") and "another run" in note
+        if [ok, said, *r["count " + how][2:]] != [True, True, True, False]:
             problems.append(f"count ({how}): [the JIT took over, note, both lines, counting] {r['count ' + how]}")
         page.close()
 

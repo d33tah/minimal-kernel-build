@@ -438,9 +438,7 @@ async function restoreSnapshot(s) {
 		// the machine stopped where it was before ("Paused at the reset
 		// vector.", a Run to): now it is here because of the Restore.
 		dbgStatus("Restored the snapshot “" + s.name + "”.");
-		if (running)
-			api.step.resume(true);
-		else if (runState === "paused" || runState === "stepped")
+		if (runState === "paused" || runState === "stepped")
 			api.step.afterStop();
 		SNAP.restored = s.id;
 		snapSay("Restored “" + s.name + "” (" + s.kernel + ").");
@@ -448,9 +446,9 @@ async function restoreSnapshot(s) {
 			api.show.inspect();
 	} catch (e) {
 		snapSay("restore_state failed: " + e);
-		if (running)
-			api.step.resume(true);
 	}
+	if (running)
+		api.step.resume(true);
 }
 
 async function downloadSnapshot(s) {

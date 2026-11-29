@@ -11,7 +11,7 @@ import { dbgFrames, dbgLineCodeWait } from "./dbginfo.js";
 import { srcLinkEl } from "./srclinks.js";
 import { ffActive, ffYield, ffEnabled, ffTarget, codeRange, setFfInfo, ffToEntry, ffWaits, ffAbort, fastRunTo } from "./fastforward.js";
 import { fnSymAt } from "./fnfacts.js";
-import { replayActive, replayStop, inputFlush, inputMark, inputRoom, inputTaint, inputPatchHere } from "./replay.js";
+import { INPUT, replayActive, replayStop, inputFlush, inputMark, inputRoom, inputTaint, inputPatchHere } from "./replay.js";
 import { REV, revNeedsJit, revStepTo, revTick, revRate } from "./reverse.js";
 import { scan } from "./scan.js";
 import { insnIndex } from "./listing.js";
@@ -302,6 +302,8 @@ function chooseCount(on) {
 	} catch (e) {
 		// no storage: until reload
 	}
+	if (stepper && INPUT.settings && !stepper.way.hist.length)
+		INPUT.settings.count = on; // nothing has run: the boot's own
 	if (!on && counting) {
 		setCounting(false);
 		setCountNote("Counting switched off.");

@@ -111,14 +111,13 @@ const clockName = (v) => (CLOCKS.find(([x]) => x === v) || ["", v])[1];
 // JIT's hidden state is the run's own here (jitMid, a planned checkpoint).
 function turnFor(st, kind, clean = true, last = wayLast(st), at = st.steps) {
 	const w = st.way, k = last.kind;
-	if (wayPast(st, at))
+	// (No two runs on real time are the same: nothing to differ from.)
+	if (w.real || wayPast(st, at))
 		return null;
 	if (kind === "bp")
 		return (lastOf(w.hist) || {}).kind === "bp" ? null : { why: "bp" };
 	if (kind === "ff")
 		return k === "" && st.within === "ffto" && wayNext(st) === "jit" ? { why: "bp" } : null;
-	if (kind === "real")
-		return null; // the clock's change is the turn
 	if (k === "")
 		return kind === wayNext(st) ? null : { why: kind };
 	if (k === "ff") {
@@ -206,7 +205,7 @@ function wayRecord(st, turn = null) {
 	if (last.kind === "stop")
 		hist.push({ at: st.steps, ...last });
 	return { boot: w.boot, hist, turns: [...active(st, w.turns).map((t) => ({ ...t })), ...(turn ? [turn] : [])],
-		counted: w.counted, pick: w.pick, phase: w.phase, real: w.real, past: wayPast(st), old: w.old, entryPhase, kJit: api.step.REV.kJit };
+		counting, counted: w.counted, pick: w.pick, phase: w.phase, real: w.real, past: wayPast(st), old: w.old, entryPhase, kJit: api.step.REV.kJit };
 }
 
 const isWay = (x) => !!x && Array.isArray(x.hist) && Array.isArray(x.turns) &&
@@ -220,8 +219,10 @@ const OLD_WAY = "Not known whether this is the untouched run: an older page save
 // tainted it also when it only stepped: stop.jitRan, since A3i, says
 // whether the JIT ran.) A Save was not told from the page's own
 // checkpoints. stopAt: where the run stopped (the prompt or the end), known
-// after a replay: a switch after that is no turn.
-function wayOld(run, stop, steps, stopAt = Infinity) {
+// after a replay: a switch after that is no turn. entry: the count at the
+// kernel entry, where known (658155e08 left the fast-forward at a pause, so
+// its first stretch can start before it).
+function wayOld(run, stop, steps, stopAt, entry) {
 	const w = wayNew();
 	// At the stop: its text is on the screen and neither the count nor the
 	// stepping at full speed goes on.
@@ -247,7 +248,7 @@ function wayOld(run, stop, steps, stopAt = Infinity) {
 			if (!w.boot)
 				w.boot = kind;
 			else if (kind !== w.boot)
-				w.turns.push({ at: e.at, why: kind, entry: ff });
+				w.turns.push({ at: e.at, why: kind, entry: e.at === entry });
 		} else if (kind !== lastOf(w.hist.slice(0, -1)).kind && !seen && e.at < stopAt) {
 			w.turns.push({ at: e.at, why: kind });
 		}
@@ -258,8 +259,9 @@ function wayOld(run, stop, steps, stopAt = Infinity) {
 	if (taint && (!runTo || (stop && stop.jitRan)))
 		w.turns.push({ at: taint.at, why: "old", text: taint.why });
 	const last = lastOf(modes), reset = lastOf(run.log.filter((e) => e.reset));
-	// Saved under the JIT: the Save reset its hidden state, also in the run that went on.
-	if (stop && last && last.mode === "jit" && !(reset && reset.at === steps))
+	// Saved under the JIT: the Save reset its hidden state, also in the run
+	// that went on (at its stop that is no turn).
+	if (stop && !stopped && last && last.mode === "jit" && !(reset && reset.at === steps))
 		w.turns.push({ at: steps, why: "save" });
 	if (stopped)
 		w.hist.push({ at: steps, kind: "stop", free: true });
@@ -275,7 +277,7 @@ function wayOld(run, stop, steps, stopAt = Infinity) {
 // real time.
 function wayRestore(st, way, run, stop, steps, { real = false, stopAt = Infinity } = {}) {
 	const w = isWay(way) ? { ...wayNew(), ...way, hist: way.hist.map((e) => ({ ...e })), turns: way.turns.map((t) => ({ ...t })), replay: false } :
-		wayOld(run, stop, steps, stopAt);
+		wayOld(run, stop, steps, stopAt, entryAt(st));
 	if (isWay(way) && typeof way.entryPhase === "boolean" && st.sinceEntry < 0)
 		setEntryPhase(way.entryPhase);
 	if (!isWay(way))
@@ -283,6 +285,7 @@ function wayRestore(st, way, run, stop, steps, { real = false, stopAt = Infinity
 	// ?revjitk= puts the JIT's checkpoints (and their resets) elsewhere.
 	if (isWay(way) && w.hist.some((e) => e.kind === "jit") && (way.kJit || 0) !== api.step.REV.kJit)
 		w.turns.push({ at: steps, why: "old", text: "the JIT's checkpoints are kept at other counts here (?revjitk=)" });
+	delete w.counting;
 	delete w.kJit;
 	delete w.entryPhase;
 	if (real)
@@ -291,13 +294,15 @@ function wayRestore(st, way, run, stop, steps, { real = false, stopAt = Infinity
 	st.ffHeld = false;
 }
 
+const entryAt = (st) => (st.entryKnown ? st.sinceEntry : -1);
+
 // Where the machine stopped by itself (the prompt or the end), or Infinity.
 const stopCount = (st) => Math.min(st.prompt ? st.prompt.steps : Infinity, st.end ? st.end.steps : Infinity);
 
 // A replay ended other than as recorded (stopped, or it differed): the turns
 // of its run up to here, then its own.
 function wayReplayLeft(st, run, why) {
-	const w = st.way, was = isWay(run.way) ? run.way : wayOld(run, null, run.end.at, stopCount(st));
+	const w = st.way, was = isWay(run.way) ? run.way : wayOld(run, null, run.end.at, stopCount(st), entryAt(st));
 	Object.assign(w, { replay: false, old: was.old, turns: was.turns.filter((t) => t.at <= st.steps).map((t) => ({ ...t })) });
 	if (why)
 		w.turns.push({ at: st.steps, why: "old", text: why });
@@ -324,7 +329,7 @@ const TURN_TEXT = {
 	ff: (t) => "the fast-forward to the kernel entry left at " + num(t.at),
 	old: (t) => t.text + " (at " + num(t.at) + ")",
 };
-const TURNS_SHOWN = 4;
+const TURNS_SHOWN = 4; // of more, the first three and the last
 const TIMER_TEXT = " (Stepping and the JIT deliver the timer's interrupts at other instructions.)";
 
 // What Continue would make of this run, or null: { why, text, entry }
@@ -360,9 +365,9 @@ function wayNote(st) {
 	const turns = active(st, w.turns), last = wayLast(st);
 	let text = "";
 	if (turns.length) {
-		const shown = turns.slice(0, TURNS_SHOWN).map((t) => (TURN_TEXT[t.why] || TURN_TEXT.old)(t));
-		text = "This is another run than the untouched one from instruction " + num(turns[0].at) + " on: " + shown.join(", ") +
-			(turns.length > TURNS_SHOWN ? " and " + (turns.length - TURNS_SHOWN) + " more changes" : "") + "." +
+		const all = turns.map((t) => (TURN_TEXT[t.why] || TURN_TEXT.old)(t)), more = all.length - TURNS_SHOWN;
+		const shown = more > 0 ? [...all.slice(0, TURNS_SHOWN - 1), "(" + more + " more)", all[all.length - 1]] : all;
+		text = "This is another run than the untouched one from instruction " + num(turns[0].at) + " on: " + shown.join(", ") + "." +
 			(turns.some((t) => t.why === "step" || t.why === "jit" || t.why === "bp") ? TIMER_TEXT : "") + " ";
 	} else if (w.old) {
 		text = w.old;

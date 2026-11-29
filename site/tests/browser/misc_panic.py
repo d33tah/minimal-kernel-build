@@ -215,6 +215,16 @@ def panic_text_real_time(browser, base, problems, r, errors):
     r["clock switched while running"] = [jit, real]
     if not jit or not real:
         problems.append(f"the clock switched to real time while the page's JIT ran: [JIT on the virtual clock, then v86's own loop] {[jit, real]}")
+    # And back while v86's own loop runs, and to real time again (A3j: the
+    # fifth change of this run; the line names the first three and the last).
+    machine_do(page, "select_option", "#clock_mips", "10")
+    back = wait_for(lambda: page.evaluate("MKB.runState === 'jit' && !!MKB.jitLoopId && MKB.CLOCK.virtual && !MKB.emulator.is_running()"), 10)
+    line = page.evaluate("document.getElementById('count_text').textContent")
+    machine_do(page, "select_option", "#clock_mips", "real")
+    real = wait_for(lambda: page.evaluate("MKB.runState === 'jit' && !MKB.jitLoopId && !MKB.CLOCK.virtual && MKB.emulator.is_running()"), 10)
+    r["clock switched back while running"] = [back, real, line[:400]]
+    if not back or not real or "(1 more), the clock set to 10/µs at" not in line:
+        problems.append(f"the clock switched back to 10/µs under v86's own loop, then to real time again: {r['clock switched back while running']}")
     page.evaluate(PANIC_TEXT_JS, [40, "(initramfs) "])
     ok = wait_for(lambda: page.get_attribute("#dbg_state", "data-state") == "paused"
                   and "(initramfs) prompt" in page.inner_text("#dbg_status"), 10, 0.1)

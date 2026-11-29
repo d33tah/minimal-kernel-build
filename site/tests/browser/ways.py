@@ -11,7 +11,7 @@ import re
 import time
 
 import jscov
-from tests.browser.common import report, show_tab, snap_rows, snap_save, wait_for
+from tests.browser.common import report, show_tab, snap_click, snap_rows, snap_save, wait_for
 from tests.browser.hprun import DEBIAN, MINI, steps
 from tests.browser.pickway import ANOTHER
 from tests.browser.preentry import STOPPED_JS
@@ -33,6 +33,7 @@ SAID_JS = """() => ({ count: document.getElementById('count_text').textContent, 
 BOOTS = {
     "slow": (MINI, "&paused=1", ["count:off", "speed:100000"]),
     "slow, counted": (MINI, "&paused=1", ["speed:100000"]),
+    "slow at 100/µs": (MINI, "&paused=1&mips=100", ["count:off", "speed:100000"]),
     "stepped at full": (MINI, "&paused=1", ["count:off", "speed:full"]),
     "stepped at full, no fast-forward": (MINI, "&paused=1&fastforward=0", ["count:off", "speed:full"]),
     "JIT": (MINI, "&paused=1&speed=full", ["count:off"]),
@@ -42,6 +43,7 @@ BOOTS = {
     "Debian slow": (DEBIAN, "&paused=1", ["count:off", "speed:10000000"]),
 }
 
+DEBIAN_ENTRY = 390976943
 P = ["cont", "pauseat:1600000"]  # the minified Linux, paused after its entry
 DP = ["pauseat:600000000"]       # Debian, paused after its entry (it boots on its own)
 DE = ["pauseff"]                 # Debian, paused on the fast-forward
@@ -49,7 +51,7 @@ DE = ["pauseff"]                 # Debian, paused on the fast-forward
 # name: (boot, ops, "same" when the row must be the untouched run, else "").
 # ops: speed:V clock:V count:on|off cont pauseat:N pauseff pause wait:MS step:N
 # back runto:NAME save restore reload replay (Replay this run) download
-# replayfile (the run downloaded) end (Continue to the stop); says (the
+# replayfile (the run downloaded) restorelive (while it runs) reopen:QUERY end (Continue to the stop); says (the
 # page says it is, or Continue makes it, another run now) and quiet (it does not).
 ROWS = {
     # speed
@@ -74,7 +76,13 @@ ROWS = {
     "Run to, clock there and back": ("stepped at full, no fast-forward",
                                      ["runto:start_kernel", "clock:100", "clock:10", "quiet", "end"], "same"),
     "counted, full, clock there and back": ("slow, counted", P + ["speed:full", "clock:100", "clock:10", "quiet", "end"], "same"),
+    # Before the first instruction a clock picked is the boot's own.
+    "clock at the reset vector, there and back": ("slow", ["clock:100", "quiet", "clock:10", "quiet", "end"], "same"),
+    "clock 100 at the reset vector": ("slow at 100/µs", ["reopen:&paused=1&mips=10", "count:off", "speed:100000", "clock:100", "quiet", "end"], "same"),
+    "clock 100 at the reset vector, replay": ("slow at 100/µs", ["reopen:&paused=1&mips=10", "count:off", "speed:100000", "clock:100", "cont",
+                                                                "pauseat:1600000", "replay", "speed:full", "quiet", "end"], "same"),
     # count
+    "count on, live": ("slow", ["cont", "wait:2000", "count:on", "counts", "quiet", "stop"], "same"),
     "count off, slow": ("slow, counted", P + ["count:off", "quiet", "end"], "same"),
     "count off, full": ("slow, counted", P + ["count:off", "speed:full", "quiet", "end"], "same"),
     "full, count off": ("slow, counted", P + ["speed:full", "count:off", "says", "end"], ""),
@@ -95,6 +103,7 @@ ROWS = {
     "counted at full, Run to": ("counted at full", ["runto:start_kernel", "quiet", "end"], "same"),
     # Save, Restore, reload
     "Save": ("slow", P + ["save", "quiet", "end"], "same"),
+    "Save, run on, Restore while it runs": ("slow", P + ["save", "cont", "wait:1000", "restorelive", "stop"], "same"),
     "Save, full, Restore": ("slow", P + ["save", "speed:full", "restore", "quiet", "end"], "same"),
     "Save, reload, full, Restore": ("slow", P + ["save", "reload", "speed:full", "restore", "quiet", "end"], "same"),
     "Save, reload, Restore, full": ("slow", P + ["save", "reload", "restore", "speed:full", "quiet", "end"], "same"),
@@ -246,7 +255,8 @@ class Row:
                 self.bad(f"{op}: not past {past:,}")
             page.click("#dbg_pause")
             still(page)
-            if k == "pauseff" and page.evaluate("MKB.stepper.sinceEntry") >= 0:
+            # (By the count: 658155e08, in suite oldway, sets sinceEntry at 1 MiB.)
+            if k == "pauseff" and steps(page) >= DEBIAN_ENTRY:
                 raise RuntimeError("the pause came after the entry")
             if page.evaluate(STOPPED_JS):
                 raise RuntimeError(f"{op}: the run had stopped already at {steps(page):,}")
@@ -273,6 +283,7 @@ class Row:
                 self.bad(f"{op}: {text[:200]!r}")
         elif k == "save":
             show_tab(page, "snapshots")
+            page.wait_for_timeout(1000)  # the stored ones are listed once IndexedDB has answered
             have = {x["id"] for x in snap_rows(page)["rows"]}
             new = [x["id"] for x in snap_save(page, len(have) + 1, False)["rows"] if x["id"] not in have]
             if not new:
@@ -283,6 +294,17 @@ class Row:
         elif k == "restore":
             restore(page, self.saved[-1])
             still(page)
+        elif k == "restorelive":
+            at = steps(page)
+            show_tab(page, "snapshots")
+            snap_click(page, f"#snapshots tr[data-id='{self.saved[-1]}'] button.restore", False)
+            wait_for(lambda: page.get_attribute("#snap_status", "data-restored") == self.saved[-1], 60, 0.02)
+            s = page.evaluate("[MKB.runState, MKB.stepper.steps]")
+            if s[0] != "stepped" or s[1] >= at:
+                self.bad(f"restored while running at {at:,}: {s}")
+        elif k == "reopen":
+            self.query = a
+            self.open()
         elif k == "reload":
             page.reload()
             self.ready()
@@ -308,6 +330,9 @@ class Row:
             text = page.inner_text("#run_status")
             if page.get_attribute("#run_status", "data-replay") != "match" or (k == "replay" and steps(page) != at):
                 self.bad(f"{op} of the run to {at:,}: at {steps(page):,}: {text[:300]!r}")
+            s = self.said()
+            if s["box"] != s["counting"]:
+                self.bad(f"after {op}: the count box is {'on' if s['box'] else 'off'}, the run is {'' if s['counting'] else 'not '}counted")
         elif k in ("says", "quiet", "counts"):
             page.wait_for_timeout(400)
             s = self.said()

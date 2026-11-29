@@ -39,7 +39,7 @@ import { emulator, stepper, runState, image, initrd, emuRam, prefSpeed, startPau
 import { setCmdlineFromUrl } from "./symimport.js";
 import { ffEnabled, ffOnTheWay } from "./fastforward.js";
 import { v86ResetHidden } from "./cpustate.js";
-import { wayRecord, wayRestore, wayReplayLeft, stopCount } from "./way.js";
+import { wayRecord, wayRestore, wayReplayLeft, wayCountable, stopCount } from "./way.js";
 import { showHeader } from "./header.js";
 import { imageLabel, RB_SUFFIX } from "./buildmap.js";
 import { MSET, CLOCKS, SPEEDS, setSettings, cmdline, setCmdline, addRam, setGuestKeys } from "./machtab.js";
@@ -509,6 +509,12 @@ function replayFinish() {
 		wayRestore(st, rp.run.way, rp.run, null, st.steps, { stopAt: stopCount(st) });
 	else
 		wayReplayLeft(st, rp.run, "the replay differed from its recording");
+	// Counted where it was, and the count box says so (the replay's boot
+	// had set it as the run's boot was).
+	if (rp.ok && rp.run.way && wayCountable(st)) {
+		setCounting(rp.run.way.counting === true);
+		setSettings({ count: rp.run.way.counting === true });
+	}
 	api.step.pause(rp.ok ? "Replay finished: the same state as recorded." : "Replay finished: differs from the recording (" + rp.why + ").");
 }
 

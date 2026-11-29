@@ -200,9 +200,7 @@ function snapRefused(s) {
 // A3j: how many periods of the PIT the fast-forward of s's boot, from the
 // reset vector, ran over (Stepper.irq0Merged), or null when not known.
 function snapMerged(s) {
-	const run = s.meta.run;
-	if (!run || run.paused)
-		return null;
+	const run = s.meta.run && !s.meta.run.paused ? s.meta.run : null;
 	const e = entriesSeen.find((x) => x.key === s.kernelKey && x.merged !== null && sameBoot(x.boot, run));
 	const o = e ? null : snapshots.find((x) => x.kernelKey === s.kernelKey && x.meta && x.meta.stop && typeof x.meta.stop.irq0Merged === "number" &&
 		x.meta.stop.irq0Exact && ffWhole(x.meta.stop.way, x.meta.stop.sinceEntry) && sameBoot(x.meta.run, run));

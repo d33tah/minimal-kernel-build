@@ -304,7 +304,7 @@ function countersPart() {
 	return put((counting ? (runState === "paused" ? "Counting (paused): " : "Counting: ") : stepper.steps ? "Counted " : "") +
 		(stepper.steps ? num(stepper.steps) + (stepper.jitBeforeEntry || jitRan ? " instructions (stepped and run by the JIT)" : " instructions stepped") +
 			(countMs ? ", " + (countMs / 1000).toFixed(2) + " s of JavaScript stepping time (" + rate.toFixed(1) + " M/s)" : "") + ". " : "") +
-		(!MSET.count && !stepper.steps ? "Counting is off. Nothing has run yet. " : "") +
+		(!MSET.count && !stepper.way.hist.length && !stepper.way.real ? "Counting is off. Nothing has run yet. " : "") +
 		(runState === "jit" && !countDone() && stepper.steps ? (CLOCK.virtual ? "Running at full speed on the virtual clock: counted" +
 			(wayClean(stepper) ? ", the same run every time. " : ". ") :
 			"Running at full speed on real time now: not counting. ") : "") +

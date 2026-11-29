@@ -318,10 +318,10 @@ replay.js	262	366a13b0	Restore during a replay: reachable (Restore while a repla
 replay.js	305	f0d1623c	a scancode on the real-time clock or for a replaced machine: no test types on real time
 replay.js	347-351	e0f8ed29	runRamHash on a mem8 whose offset in wasm memory is not a multiple of 4: v86 allocates guest RAM page-aligned in its wasm memory, so the word path always runs
 replay.js	488	cc309c5d	replayFinish with no replay or one already done: its callers check replayActive() first
-replay.js	526-534	7d400d03	sometimes: ran in runs 45328458253 and 45332459845, not in 45345939297 (kit job, preentry_old po_old_page refuses an older page's run file at the entry, on a page whose coverage starts at jscov.release() after Debian's long counted run; the case passed, with this function's status text, in all three)
-replay.js	542	2e745bf3	replayStop with no replay running: its callers check replayActive() first
-replay.js	628	27bb20a4	Download run with no run: the button is disabled whenever runNow() would be null (runNowable)
-replay.js	648	98bdf0a1	the file input's change event with no file: Chromium fires change only when a file was picked
+replay.js	532-540	7d400d03	sometimes: ran in runs 45328458253 and 45332459845, not in 45345939297 (kit job, preentry_old po_old_page refuses an older page's run file at the entry, on a page whose coverage starts at jscov.release() after Debian's long counted run; the case passed, with this function's status text, in all three)
+replay.js	548	2e745bf3	replayStop with no replay running: its callers check replayActive() first
+replay.js	634	27bb20a4	Download run with no run: the button is disabled whenever runNow() would be null (runNowable)
+replay.js	654	98bdf0a1	the file input's change event with no file: Chromium fires change only when a file was picked
 reverse.js	169	5ba9ecfb	a checkpoint due at the count of the last one: revTick runs before each slice and a slice runs at least one instruction
 reverse.js	190-193	f6423b37	v86's save_state() throwing while stepping: no device of the shipped machines throws
 reverse.js	215-217	89958298	the previous checkpoint's pack failing: the worker packs every state v86 writes
@@ -345,20 +345,21 @@ reverse.js	706	1d380376	Back to without a machine or while busy: the button is d
 run.js	92	4bf395d6	resume() while no machine is ready or a reverse step is busy: the controls are disabled then; a race between Continue and Boot
 run.js	100-103	9354bbed	sometimes: Continue after stepping back to before where the JIT had run ahead (R5): reachable only with Step back after a JIT run and then Continue (not Step); suites reverse and jitrev step forward instead; ran in run 43703770298 only (not in 43697771460 nor the runs before), where a Continue came while the stepper was behind the JIT's run, a timing of the run state
 run.js	109-111	cf8b4bc3	a replay whose inputs end exactly as Continue resumes it (the run's end due at that count): a timing that a replay file cannot pin to a Continue
+run.js	117	809d7cec	the machine replaced (Boot) while resume awaited em.stop() before the clock changes: a race that cannot be forced
 run.js	126	7d7e94f8	switching to stepped while v86's own loop runs (real-time clock at full speed, then a slower speed): the clock change and speed change paths pause first in every suite
 run.js	142	ca1afe12	resume on the virtual clock while v86's own loop is still running: the clock switch to virtual pauses v86 first
 run.js	144	809d7cec	the machine replaced (Boot) while resume awaited em.stop(): a race that cannot be forced
 run.js	152	11100745	pending JIT input slices when switching to v86's own loop: only after typed keys on the virtual clock just before the switch; a timing race
 run.js	154	809d7cec	the machine replaced while resume awaited jitFlush: a race
-run.js	210	6385ca18	jitLoop: the machine paused or replaced while it flushed pending inputs: a race
-run.js	219-221	1d975bb8	a replay whose next input is a mode change (the recorded run stepped from here) inside the JIT loop: replay files of the suites switch modes only while paused
-run.js	238	1de27799	jitLoop after jitExactStop reported "gone" (the run paused or replaced during the exact stop): a race
-run.js	283	52fbcd10	jitExactStop entered with an end already set by the slice that just ran: the slice stops at the end and the loop checks st.dead() before calling it
-run.js	318	890e28b8	the exact stop's stepper loop finding the run paused or replaced between its slices: a race
-run.js	325	7f4f045e	pause() without a ready machine: the Pause control is disabled then; a race with Boot
-run.js	378	b861b10d	driverTick after the run left stepped mode: the driver timer is cleared when it does; a timer already queued is the only way in (race)
-run.js	444-448	fed2b717	sometimes: a Run to or a counted run that reaches the initramfs prompt while stepping (not under the JIT): the exactstop suite's stepped stretch reaches it; ran in runs 43600287802, 43602952211 and 43605289270 (exactstop coverage job), not in 43588908776 nor 43611610762
-run.js	481	c3b4c4eb	a hlt with interrupts on (waiting for the timer) while stepping: no shipped kernel idles with hlt in its stepped part (they end with hlt and interrupts off)
+run.js	213	6385ca18	jitLoop: the machine paused or replaced while it flushed pending inputs: a race
+run.js	222-224	1d975bb8	a replay whose next input is a mode change (the recorded run stepped from here) inside the JIT loop: replay files of the suites switch modes only while paused
+run.js	241	1de27799	jitLoop after jitExactStop reported "gone" (the run paused or replaced during the exact stop): a race
+run.js	286	52fbcd10	jitExactStop entered with an end already set by the slice that just ran: the slice stops at the end and the loop checks st.dead() before calling it
+run.js	321	890e28b8	the exact stop's stepper loop finding the run paused or replaced between its slices: a race
+run.js	328	7f4f045e	pause() without a ready machine: the Pause control is disabled then; a race with Boot
+run.js	381	b861b10d	driverTick after the run left stepped mode: the driver timer is cleared when it does; a timer already queued is the only way in (race)
+run.js	447-451	fed2b717	sometimes: a Run to or a counted run that reaches the initramfs prompt while stepping (not under the JIT): the exactstop suite's stepped stretch reaches it; ran in runs 43600287802, 43602952211 and 43605289270 (exactstop coverage job), not in 43588908776 nor 43611610762
+run.js	484	c3b4c4eb	a hlt with interrupts on (waiting for the timer) while stepping: no shipped kernel idles with hlt in its stepped part (they end with hlt and interrupts off)
 runto.js	41	1d380376	doStep without a stepper or during a reverse step: the Step control is disabled then
 runto.js	44	0b4124ba	doStep when the machine went away while pausing: a race with Boot
 runto.js	76-78	eafb485c	Step's own 5 s check: stepper.run gets the time left as its own limit and returns "time" first; this only fires when a slice ends by count just after 5 s (the 5 s limit itself is tested: misc panic_text)
@@ -380,7 +381,7 @@ snaprecord.js	147	6ac92603	sometimes: ran in runs 45328458253 and 45332459845, n
 snaprecord.js	149	7e255b7d	sometimes: an entry known from a newer snapshot of the same kernel and boot before this page's own fast-forward reached the entry: preentry_old's rows are drawn first with only the older page's records, then after the entry (entriesSeen answers first)
 snaprecord.js	156	17fd1935	sometimes: an older record drawn while the page does not have the running kernel's SHA-256 yet: preentry_old's last page (A3i, with coverage) draws the older records when IndexedDB answers, before or after that hash; ran in run 46213942984, the first with that page, not in 45568240282, before it
 snaprecord.js	168	df2de00d	a record from before A3b (no stop.sinceEntry): the suites store none
-snaprecord.js	274	18df6ba7	a worker answer for an id nobody waits for: only after onerror cleared the waiters and a late message of that worker still arrives
+snaprecord.js	272	18df6ba7	a worker answer for an id nobody waits for: only after onerror cleared the waiters and a late message of that worker still arrives
 snapshots.js	190-192	11a71088	navigator.storage.estimate() rejecting: it resolves in every secure context; Chromium offers no way to make it reject
 snapshots.js	209-212	f442ec7f	getAll() of the snapshot store failing after open() succeeded: a browser-internal IndexedDB error (corrupt LevelDB files) that a page cannot cause
 snapshots.js	224	4bf395d6	Save snapshot with no machine, before it is ready or during a reverse operation: the button is disabled in these states, only a click racing the change reaches it
@@ -388,8 +389,8 @@ snapshots.js	245	56e9e0b3	sometimes: a save while compiled JIT blocks are queued
 snapshots.js	247	0fceb698	a new boot replacing the machine during that jitFlush await: needs the queue above plus a boot in the same moment
 snapshots.js	311-313	61f1ddb4	v86's save_state() throwing or the kernel hash promise rejecting during a save: neither happens for the shipped kernels and devices
 snapshots.js	321	9b0d6be1	Restore while a reverse operation runs: REV.busy lasts the milliseconds of a Step back; a click in that window is a race
-snapshots.js	496	1dae382c	a rename while the Page tab is the shown tab: names are edited in the Snapshots tab, so tab is never "page" there
-snapshots.js	635	03bb6856	sometimes: a snapshot saved on another day than today (ran in run 45508258144, whose kit job saved across midnight UTC): the suites save and list snapshots in one run (one across midnight would); never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
+snapshots.js	494	1dae382c	a rename while the Page tab is the shown tab: names are edited in the Snapshots tab, so tab is never "page" there
+snapshots.js	633	03bb6856	sometimes: a snapshot saved on another day than today (ran in run 45508258144, whose kit job saved across midnight UTC): the suites save and list snapshots in one run (one across midnight would); never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
 snapshotspanel.jsx	39	d4419ba9	a name edit ending twice: Enter and Esc remove the field at once (flushSync) and Chromium fires no blur for a removed element; the guard keeps a blur after Esc from saving the name
 snapworker.js	65	3842085f	gzip records (S1) in a browser without DecompressionStream: Chromium, Firefox and WebKit all have it
 snapworker.js	287	ae1739d3	a delta holding more pages than the full state: only when most of RAM changed to zero between two saves, which no kernel run does

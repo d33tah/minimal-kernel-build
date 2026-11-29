@@ -154,6 +154,9 @@ async function resume(now = false) {
 				return;
 			if (stepper)
 				wayReal(stepper);
+			// Also without a debugger (no stepper: nothing counts), with a
+			// virtual clock picked: its time would stand still.
+			CLOCK.set(false);
 			setRunState("jit");
 			emulator.run();
 		}

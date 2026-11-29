@@ -776,8 +776,10 @@ button.rbgo:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 @media (max-width: 640px) {
 	.srcpanel { left: 0; top: auto; width: auto; height: 65vh; border-left: none; border-top: 1px solid var(--line); }
 	/* The sheet covers the lower 65vh: the page scrolls that much further,
-	   so its end (the listing's last lines) can come up above the sheet. */
-	body:has(> .srcpanel:not([hidden])) { padding-bottom: 65vh; }
+	   so its end (the listing's last lines) can come up above the sheet,
+	   and the toggle's room above it too (A3i: it sat over the build line's
+	   "· run" at the page's end). */
+	body:has(> .srcpanel:not([hidden])) { padding-bottom: calc(65vh + 60px); }
 }
 /* H1: the menu toggle, fixed bottom right on every tab, where the listings'
    lines end (their addresses and the symbol index are on the left), left
@@ -890,7 +892,11 @@ body { padding-bottom: 60px; }
 #cov_cmp_box label, #cov_cmp { max-width: 100%; min-width: 0; }
 #cov_cmp_box[hidden] { display: none; }
 #cov_filter { width: 11rem; }
-@media (max-width: 640px) {
+/* A3i: by the tree's own width, not the window's: beside the Source panel
+   (422 px of a phone turned sideways) the 11rem columns left the names 0 px
+   ("file or function" one letter per line). */
+.covtree { container-type: inline-size; }
+@container (max-width: 40rem) {
 	.covrow { grid-template-columns: 1.6rem minmax(0, 1fr) 5.6rem 5.6rem 2.6rem; gap: 0.3rem; }
 	.covcell { font-size: 0.66rem; }
 }

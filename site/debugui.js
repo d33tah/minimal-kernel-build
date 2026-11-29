@@ -262,7 +262,7 @@ function countersPart() {
 	rows.push(["now", stepper.snapshot(), "now"]);
 	const trs = rows.map(([label, c, key]) => {
 		const cells = c && c.jit ? [label, "run by the JIT", "", ""] :
-			c ? [label, num(c.sinceEntry), c.uniqueOff ? "not known" : num(c.uniqueKernel) + "/" + num(c.unique - c.uniqueKernel), num(c.steps)] :
+			c ? [label, c.entryUnknown ? "not known" : num(c.sinceEntry), c.uniqueOff ? "not known" : num(c.uniqueKernel) + "/" + num(c.unique - c.uniqueKernel), num(c.steps)] :
 			// A3h: the JIT ran code the stepper did not watch: exit() and
 			// panic() may have been reached there.
 			[label, counting ? "counting..." : stepper.jitAfterEntry && (key === "exit" || key === "panic_entry") ? "not known (JIT)" : "not reached", "", ""];
@@ -294,8 +294,8 @@ function countersPart() {
 			" instructions from reset so far: the BIOS stepped, then the JIT. " +
 			(counting ? "Counting by stepping goes on from the kernel entry. " : "") + countNote);
 	if (runState === "stepped" && !fastStepping() && !countDone()) {
-		const text = "Counting from the kernel entry: " + num(stepper.steps - Math.max(0, stepper.sinceEntry)) +
-			" instructions so far. " + eta() + countNote;
+		const text = (stepper.entryKnown ? "Counting from the kernel entry: " + num(stepper.steps - Math.max(0, stepper.sinceEntry)) :
+			"Counting from reset (the entry's count is not known): " + num(stepper.steps)) + " instructions so far. " + eta() + countNote;
 		return put(text);
 	}
 	return put((counting ? (runState === "paused" ? "Counting (paused): " : "Counting: ") : stepper.steps ? "Counted " : "") +
@@ -438,6 +438,16 @@ function entryText(n) {
 // empty until the end): the line says where its run entered.
 function entryRestored() {
 	setEntryPhase(false);
+	// A3i: an older page's record counted from 1 MiB, and this page has not
+	// seen the link entry's count for that kernel and boot.
+	if (!stepper.entryKnown) {
+		const t = ffTarget(), at = stepper.entryAt;
+		entryInfo("Entered the kernel at " + hex(at) + (t && t.phys === at ? " (" + t.name + ")" : "") + " at a count not known: the restored " +
+			"snapshot's record may hold the count at 0x100000 (an older page saved it).",
+		{ ffMs: "", ffTarget: "", steps: "" });
+		updateDebugUi();
+		return;
+	}
 	entryInfo(entryText(stepper.sinceEntry) + " (the restored snapshot's run).", { ffMs: "", ffTarget: "", steps: stepper.sinceEntry });
 	updateDebugUi();
 }
@@ -445,7 +455,7 @@ function entryRestored() {
 // Time to "Still alive" at the current speed, from the count this browser
 // last measured for this kernel or a built-in estimate.
 function eta() {
-	if (!image || !stepper || stepper.sinceEntry < 0)
+	if (!image || !stepper || stepper.sinceEntry < 0 || !stepper.entryKnown)
 		return "";
 	let ref = null, measured = false;
 	try {
@@ -473,7 +483,8 @@ function endText() {
 	if (!e)
 		return "";
 	// Nothing was stepped (full JIT speed, count off): no count to report.
-	const after = !e.steps ? "" : " after " + num(e.sinceEntry !== null ? e.sinceEntry : e.steps) + " instructions from the kernel entry";
+	const after = !e.steps ? "" : e.entryUnknown ? " after " + num(e.steps) + " instructions from reset" :
+		" after " + num(e.sinceEntry !== null ? e.sinceEntry : e.steps) + " instructions from the kernel entry";
 	if (e.kind === "panic-budget")
 		return "panic() entered, no end-of-panic text in the next " + num(stepper.panicBudget) + " instructions. Stopped" + after + ".";
 	if (e.kind === "panic-text")

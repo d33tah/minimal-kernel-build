@@ -24,7 +24,7 @@ import { dbgTitle } from "./dbgfacts.js";
 import { srcChainNodes } from "./source.js";
 import { ffInfo } from "./fastforward.js";
 import { fnDetailEl } from "./fnfacts.js";
-import { G, GV, runStart, fEnd, recTo, MINI, frameColour, ROW, taskNames, SWITCH, taskInfo, frameCounts,
+import { G, GV, runStart, runFrom, fEnd, recTo, MINI, frameColour, ROW, taskNames, SWITCH, taskInfo, frameCounts,
 	buildTree } from "./graphdata.js";
 import { canvasSize, timelineLayout, layoutDeepest, isUnder, frameLabel, fitLabel } from "./graphlayout.js";
 import { drawTree, drawTop } from "./calltree.js";
@@ -402,7 +402,7 @@ function drawTimeline() {
 	c.dataset.nowMarker = st.steps >= G.x0 && st.steps <= G.x1 ? "1" : "0";
 	ctx.fillStyle = muted;
 	ctx.fillText((G.x0 - runStart()).toLocaleString("en") + " – " + (G.x1 - runStart()).toLocaleString("en") +
-		" instructions from the entry" + (G.transpose ? " (top to bottom)" : ""), 4, h - 8);
+		" instructions " + runFrom() + (G.transpose ? " (top to bottom)" : ""), 4, h - 8);
 	c.dataset.drawn = drawn;
 	c.dataset.labels = labelled;
 	c.dataset.bmarks = bmarked;
@@ -618,7 +618,7 @@ function renderGraphInfo() {
 	};
 	if (st && G.selected < 0 && G.selSwitch >= 0 && G.view === "timeline") {
 		const i = G.selSwitch, info = taskInfo(st)[st.swTask[i]];
-		done({ text: "Task switch " + num(st.swStep[i] - runStart()) + " instructions from the entry, to task " +
+		done({ text: "Task switch " + num(st.swStep[i] - runStart()) + " instructions " + runFrom() + ", to task " +
 			st.swTask[i] + ": " + info.name + (st.swIrq[i] ? " (preempted on an interrupt's return)" : "") + ". Name: " + info.how + "." },
 		undefined, info.name);
 		return;
@@ -643,7 +643,7 @@ function renderGraphInfo() {
 		for (let p = st.fr.parent(k); p >= 0 && path.length < 8; p = st.fr.parent(p))
 			path.push(st.nodeName(st.fr.node(p)));
 		m.text = " inclusive " + num(c.incl) + ", self " + num(c.self) + " instructions; steps " +
-			num(st.fr.start(k) - runStart()) + "–" + num(fEnd(st, k) - runStart()) + " from the entry" +
+			num(st.fr.start(k) - runStart()) + "–" + num(fEnd(st, k) - runStart()) + " " + runFrom() +
 			(st.fr.irq(k) ? "; in an interrupt" : "") +
 			(st.fr.cont(k) ? "; continues a call suspended by a task switch" : "") +
 			(st.taskCount > 1 ? "; task " + st.fr.task(k) + " (" + taskNames(st)[st.fr.task(k)] + ")" : "") + ". Called from: " +

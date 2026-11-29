@@ -7,7 +7,7 @@
 import { realNow } from "./clock.js";
 import { num } from "./util.js";
 import { tab, image, api, state } from "./page.js";
-import { G, GV, MINI, runStart, recTo, taskNames, taskInfo } from "./graphdata.js";
+import { G, GV, MINI, runStart, runFrom, recTo, taskNames, taskInfo } from "./graphdata.js";
 import { selectedNode, timelineFrameAt, graphOpen } from "./graphnav.js";
 import { renderGraphInfo, frameTitle, graphTick, timelineArrow, download, graphData, graphDot,
 	graphShow } from "./graph.js";
@@ -91,7 +91,7 @@ function wireGraphCanvas(c) {
 					G.x0 = m[5] - pad;
 					G.x1 = m[6] + pad;
 					G.userMoved = true;
-					G.mergedInfo = num(m[4]) + " calls in this range (" + num(m[5] - runStart()) + "\u2013" + num(m[6] - runStart()) + " from the entry), zoomed in";
+					G.mergedInfo = num(m[4]) + " calls in this range (" + num(m[5] - runStart()) + "\u2013" + num(m[6] - runStart()) + " " + runFrom() + "), zoomed in";
 				}
 			}
 			else if (G.view === "top") {

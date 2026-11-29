@@ -8,7 +8,7 @@ import { $, num } from "./util.js";
 import { setCounting, countMs, setCountMs, countSteps, setCountSteps, setCountNote, runTo, setRunTo, setPrevRegs,
 	setFlashes, stepper, counting, entryPhase, emulator, emuReady, setRunState, runState, jitLoopId, setJitLoopId,
 	runToMoved, runToFrom, setRunToMoved, api, runToLabel, provide } from "./page.js";
-import { jitPending, jitFlush, JIT, jitChunk, ffActive, setFfAbort, ffResume } from "./fastforward.js";
+import { jitPending, jitFlush, JIT, jitChunk, ffActive, setFfAbort, ffResume, ffOnTheWay } from "./fastforward.js";
 import { replayMode, inputFlush, replayFinish, inputMark, inputTaint, inputRoom, replayAfterStop, replayActive, inputPatchHere } from "./replay.js";
 import { REV, revNeedsJit, revStepTo, revJitTick, revTick, revRoom, revStepRoom, revRate } from "./reverse.js";
 import { STEP_CONST } from "./stepper.js";
@@ -55,6 +55,39 @@ function wantStepped() {
 function stepsOffJit() {
 	if (stepper && stepper.steppedOff < 0 && !replayActive() && speed() === "full" && !counting && !entryPhase &&
 		!stepper.stepAtFull && !stepper.endAhead() && !stepper.end)
+		stepper.steppedOff = stepper.steps;
+}
+
+// A3i: a speed picked (was: the one before). A run the page has only stepped
+// so far goes on stepping at full speed: the JIT from a pause there was
+// another run (the minified Linux stepped at 100k/s, paused at 1.6 M, full
+// and Continue: halted at 2,129,295 for its panic at 2,129,674, with nothing
+// said). A run the JIT ran is another run when a slower speed steps it, and
+// again when the JIT goes on (resume says that). Nothing is decided on the
+// fast-forward or before the first instruction, nor after the run's stop.
+const wayOpen = () => !!stepper && !!stepper.steps && !replayActive() && !entryPhase && !counting && !stepper.end &&
+	!stepper.prompt && !stepper.endAhead() && !ffOnTheWay(stepper);
+function speedPicked(v, was) {
+	if (!wayOpen() || v === was || (stepper.stepAtFull && stepper.jitRan) || (v !== "full" && was !== "full"))
+		return;
+	if (v === "full" && !stepper.jitRan) {
+		stepper.stepAtFull = true;
+		setCountNote("Full speed steps this run on, as it was stepped so far, so it stays the same run; " +
+			"a boot at full speed with the count off runs the JIT. ");
+	} else if (stepper.jitRan && stepper.steppedOff < 0) {
+		stepper.steppedOff = stepper.steps;
+		if (v !== "full")
+			setCountNote("Stepped from instruction " + num(stepper.steps) + ", where this run went on with the JIT: from here it is another run " +
+				"than one the JIT runs on (stepping and the JIT deliver the timer's interrupts at other instructions). ");
+	}
+	updateDebugUi();
+}
+
+// A3i: the count switched off at full speed: the JIT goes on from a run
+// stepped so far, another run (resume says so).
+function countOff() {
+	stepper.stepAtFull = false;
+	if (wayOpen() && speed() === "full" && stepper.steppedOff < 0)
 		stepper.steppedOff = stepper.steps;
 }
 
@@ -106,8 +139,8 @@ async function resume(now = false) {
 		scheduleDriver();
 	} else {
 		if (stepper && stepper.steppedOff >= 0) {
-			const note = "A Step or Run to stopped this run at instruction " + num(stepper.steppedOff) +
-				" where it ran the JIT: the JIT from here is another run than one not stopped there (stepping and the JIT " +
+			const note = "This run was stepped at instruction " + num(stepper.steppedOff) +
+				": the JIT from here is another run than one stepped on or one the JIT runs all the way (stepping and the JIT " +
 				"deliver the timer's interrupts at other instructions). ";
 			stepper.steppedOff = -1;
 			setCountNote(note);
@@ -367,9 +400,12 @@ function driverTick() {
 		return;
 	}
 	// A checkpoint for stepping back (R2), also while the count steps a
-	// kernel at full speed: Debian reaches its prompt that way (A3b).
+	// kernel at full speed: Debian reaches its prompt that way (A3b), and
+	// while a run steps on at full speed past the entry (A3i: Debian+initrd
+	// stepped to its prompt had no history, and Step back said "it starts
+	// when the page steps the CPU").
 	const full = speed() === "full" && runTo === null;
-	const keep = !full || (counting && !entryPhase) || stepper.endAhead();
+	const keep = !full || (counting && !entryPhase) || stepper.endAhead() || (stepper.stepAtFull && !entryPhase);
 	if (keep)
 		revTick(stepper, full);
 	const room = Math.min(inputRoom(stepper), keep ? revRoom(stepper, full) : Infinity, revStepRoom(stepper));
@@ -465,4 +501,4 @@ function driverTick() {
 // The page API's entries of this module (page.js).
 provide({ pause, resume });
 
-export { stopDriver, resetCounters, resume, pause, onVisibility, stepsOffJit };
+export { stopDriver, resetCounters, resume, pause, onVisibility, stepsOffJit, speedPicked, countOff };

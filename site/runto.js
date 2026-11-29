@@ -15,12 +15,12 @@ import { replayActive, replayStop, inputFlush, inputMark, inputRoom, inputTaint,
 import { REV, revNeedsJit, revStepTo, revTick, revRate, revBranch, revReset } from "./reverse.js";
 import { scan } from "./scan.js";
 import { insnIndex } from "./listing.js";
-import { endText, updateDebugUi, finishEntry, SPEED_KEY, renderClock, MIPS_KEY, clockMips,
+import { endText, updateDebugUi, finishEntry, speed, SPEED_KEY, renderClock, MIPS_KEY, clockMips,
 	renderCounters, COUNT_KEY } from "./debugui.js";
 import { showTab } from "./tabs.jsx";
 import { navJump } from "./nav.js";
 import { afterStop } from "./symview.js";
-import { pause, resume, stepsOffJit } from "./run.js";
+import { pause, resume, stepsOffJit, speedPicked, countOff } from "./run.js";
 import { dbgStatus, runToText, setRunToText } from "./dbgtab.js";
 import { setSettings, clockText } from "./machtab.js";
 
@@ -218,8 +218,17 @@ async function doRunTo() {
 			finishEntry(); // the entry phase ends here, not in driverTick
 		if (ok && at.has(runToFrom) && stepper.nextPhys() === runToFrom)
 			stepper.run(1, -1, 100);
-		if (ok && sameSec && !ffAbort && !at.has(stepper.nextPhys()))
+		if (ok && sameSec && !ffAbort && !at.has(stepper.nextPhys())) {
+			// A3i: past the entry a run that steps on (at full speed too)
+			// goes another way under the JIT: the page says so.
+			const from = stepper.steps, stepped = stepper.stepAtFull || counting || speed() !== "full";
 			ok = await fastRunTo(targets, label);
+			// The lines the JIT wrote: the next step took them for its own.
+			stepper.jitMilestones();
+			if (stepped && stepper.steps !== from)
+				setCountNote("Run to ran the JIT with breakpoints from instruction " + num(from) + ": from here it " +
+					"is another run than one stepped on (stepping and the JIT deliver the timer's interrupts at other instructions). ");
+		}
 		if (ok && at.has(stepper.nextPhys())) {
 			pause(runToStopped(label, targets.length, sameSec ? "JIT and " + (targets.length > 1 ? "breakpoints" : "a breakpoint") :
 				"JIT to the kernel entry, then stepped"));
@@ -247,12 +256,12 @@ function machContinue() {
 
 // The speed menu (prefSpeed, remembered): a run goes on at that speed.
 function chooseSpeed(v) {
+	const was = speed();
 	setSettings({ speed: v });
 	setPrefSpeed(v);
-	// A3h: a speed picked decides the way from here again (full speed with
-	// the count off: the JIT), here or on Continue.
-	if (stepper)
-		stepper.stepAtFull = false;
+	// A3i: a run stepped so far steps on at full speed; one the JIT ran is
+	// another run from here, and the page says so (run.js).
+	speedPicked(v, was);
 	try {
 		localStorage.setItem(SPEED_KEY, prefSpeed);
 	} catch (e) {
@@ -298,7 +307,7 @@ function chooseCount(on) {
 		setCounting(false);
 		setCountNote("Counting switched off.");
 		if (stepper)
-			stepper.stepAtFull = false; // the JIT at full speed from here (A3h)
+			countOff(); // the JIT at full speed from here (A3h)
 		if (runState === "stepped")
 			resume();
 	}

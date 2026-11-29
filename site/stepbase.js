@@ -25,6 +25,9 @@ class StepperBase {
 		this.kernelHi = kernelHi;
 		this.steps = 0;          // instructions executed by this stepper
 		this.sinceEntry = -1;    // steps when EIP first reached entryAt, -1 before
+		// A3i: false after restoring an older page's record whose count
+		// there is not the link entry's and this page does not know that one.
+		this.entryKnown = true;
 		// The kernel's entry: 1 MiB, or the link entry the fast-forward runs
 		// to (Debian's 16 MiB: its bzImage's decompressor runs at 1 MiB, A3d).
 		this.entryAt = kernelLo;
@@ -71,6 +74,9 @@ class StepperBase {
 		// the JIT, halted at 2,129,295; the JIT from the reset vector at
 		// 2,129,385). Continue says so (run.js).
 		this.steppedOff = -1;
+		// A3i: the JIT ran this run (not the fast-forward to the entry); kept
+		// in a snapshot. jitAfterEntry is this machine's, for what it recorded.
+		this.jitRan = false;
 		this.panicEntered = null; // snapshot when EIP first entered panic()
 		this.panicBudget = 50e6;  // instructions after that without an end
 		this.lastTimers = 0;
@@ -185,7 +191,7 @@ class StepperBase {
 		if (beforeEntry)
 			this.jitBeforeEntry = true;
 		else
-			this.jitAfterEntry = true;
+			this.jitAfterEntry = this.jitRan = true;
 	}
 
 	// No observed path across what the stepper did not run (the JIT, a
@@ -222,7 +228,24 @@ class StepperBase {
 	stagesNow() {
 		return { endAhead: this.endAhead(), found: this.milestones.map((m) => m.found), sinceEntry: this.sinceEntry,
 			exit: this.exit, panicEntered: this.panicEntered, irq0: this.irq0, irq0Exact: this.irq0Known, jitBeforeEntry: this.jitBeforeEntry,
-			stepAtFull: this.stepAtFull };
+			stepAtFull: this.stepAtFull, entryKnown: this.entryKnown, jitRan: this.jitRan };
+	}
+
+	// A3i: the count at the kernel's link entry after a Restore (at: the
+	// true one, -1 before it, or null when not known): the counts from the entry of what
+	// was reached so far follow it. An older page's record counted from
+	// 1 MiB (Debian's decompressor), and the line and the table showed that
+	// count under the link entry's name.
+	entrySet(at) {
+		this.entryKnown = at !== null;
+		if (at !== null)
+			this.sinceEntry = at;
+		const fix = (rec) => (!rec || rec.jit || (typeof rec.sinceEntry !== "number" && !rec.entryUnknown) ? rec :
+			{ ...rec, sinceEntry: at === null || at < 0 ? null : rec.steps - at, entryUnknown: at === null });
+		for (const m of this.milestones)
+			m.found = fix(m.found);
+		for (const key of ["exit", "panicEntered", "end", "prompt"])
+			this[key] = fix(this[key]);
 	}
 
 	// A3h: the JIT ran a slice (the stepper saw none of its instructions):
@@ -344,6 +367,8 @@ class StepperBase {
 		// A3h: the way the snapshot's run went on at full speed (older
 		// records: decided by the settings, as before).
 		this.stepAtFull = stop.stepAtFull === true;
+		if (typeof stop.jitRan === "boolean")
+			this.jitRan = stop.jitRan;
 		this.steppedOff = -1;
 		for (const key of ["exit", "panicEntered"])
 			if (!this[key] && stop[key])
@@ -425,7 +450,8 @@ class StepperBase {
 	snapshot(phys = this.lastPhys) {
 		return {
 			steps: this.steps,
-			sinceEntry: this.sinceEntry < 0 ? null : this.steps - this.sinceEntry,
+			sinceEntry: this.sinceEntry < 0 || !this.entryKnown ? null : this.steps - this.sinceEntry,
+			...(this.sinceEntry >= 0 && !this.entryKnown ? { entryUnknown: true } : {}),
 			unique: this.unique,
 			uniqueKernel: this.uniqueKernel,
 			phys,

@@ -46,7 +46,7 @@ import { inputReset, INPUT, inputRestore } from "./replay.js";
 import { REV, RESTORED_WHY, revReset } from "./reverse.js";
 import { snapWorker, sha256Hex, SNAP_STORE, SNAP_DB, snapRecord, snapshots, snapKernelName, snapCount, snapById,
 	snapDepth, SNAP_DELTA_MAX, snapMeta, SNAP_LZ4_LEVEL, MAX_SNAPSHOTS, snapPagesText, snapFmtSize, snapBlob,
-	SNAP_EXT, snapCodec, setSnapshots, snapHow, snapRefused, snapIrq0Known } from "./snaprecord.js";
+	SNAP_EXT, snapCodec, setSnapshots, snapHow, snapRefused, snapIrq0Known, snapEntryTrue } from "./snaprecord.js";
 import { snapDiff, pageSnapView, renderSnapDiff, setSnapDiff } from "./snapdiff.js";
 import { buildFamily, recFamily, imageLabel } from "./buildmap.js";
 import { dbgStatus } from "./dbgtab.js";
@@ -375,8 +375,15 @@ async function restoreSnapshot(s) {
 		// lines seen, and no stop recorded past the snapshot, so the run from
 		// here stops where it stopped from there the first time (the
 		// (initramfs) prompt), as a replay from boot does.
-		if (stepper && s.meta && s.meta.stop && typeof s.meta.steps === "number")
+		if (stepper && s.meta && s.meta.stop && typeof s.meta.steps === "number") {
 			stepper.restoreStops(s.meta.steps, s.meta.stop);
+			// A3i: past the entry, the link entry's count (an older page's
+			// record may hold the count at 1 MiB) or not known.
+			if (stepper.sinceEntry >= 0)
+				stepper.entrySet(snapEntryTrue(s));
+			else
+				stepper.entryKnown = true;
+		}
 		// A3h: past the entry, the entry line says where (after a reload it
 		// stayed empty until the end).
 		if (stepper && stepper.sinceEntry >= 0 && typeof s.meta.steps === "number" && stepper.sinceEntry <= s.meta.steps)

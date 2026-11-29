@@ -53,7 +53,9 @@ const PALETTE = { init: "#2ca02c", mm: "#1f77b4", fs: "#ff7f0e", kernel: "#d6272
 // ---- data -------------------------------------------------------------------
 
 // The run starts at the kernel entry once it has been reached.
-const runStart = () => (G.stepper && G.stepper.sinceEntry >= 0 ? G.stepper.sinceEntry : 0);
+// A3i: from reset when the entry's count is not known (an older record).
+const runStart = () => (G.stepper && G.stepper.sinceEntry >= 0 && G.stepper.entryKnown ? G.stepper.sinceEntry : 0);
+const runFrom = () => (G.stepper && !G.stepper.entryKnown ? "from reset" : "from the entry");
 const fEnd = (st, k) => { const e = st.fr.end(k); return e < 0 ? recTo(st) : e; };
 // The count the recordings go to: after stepping back (R2) the stepper
 // is behind them, and the timeline still ends there, with now marked.
@@ -110,7 +112,7 @@ function frameCounts(st, k) {
 // the outermost calls sit under a node per task (like perf's --sort comm).
 function buildTree(st) {
 	const start = runStart(), fr = st.fr, now = recTo(st);
-	const root = { key: "0", name: "(kernel, from the entry at 0x100000)", incl: now - start, self: 0, calls: 1, kids: new Map() };
+	const root = { key: "0", name: "(kernel, " + runFrom() + ")", incl: now - start, self: 0, calls: 1, kids: new Map() };
 	// frame -> its tree node, an index into nodes (-1: none)
 	const nodeOf = new Int32Array(fr.n).fill(-1), nodes = [];
 	const tasks = st.taskCount > 1 ? taskInfo(st) : null;
@@ -232,5 +234,5 @@ function taskGuesses(st) {
 	return names;
 }
 
-export { G, GV, ROW, MINI, SWITCH, IRQ_COLOUR, PALETTE, runStart, fEnd, recTo, hiddenFrame, subsystem, frameColour,
+export { G, GV, ROW, MINI, SWITCH, IRQ_COLOUR, PALETTE, runStart, runFrom, fEnd, recTo, hiddenFrame, subsystem, frameColour,
 	frameCounts, buildTree, taskInfo, taskNames, taskGuesses };

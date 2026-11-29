@@ -3736,8 +3736,8 @@ a Run to, Step or Pause and Continue keep that: Continue decided anew and ran
 the JIT, another run (the minified Linux halted at 2,129,295 for its panic at
 2,129,674, every stage "not reached"; Debian's prompt at 1,508,693,176 with
 IRQ0 9,164 for 1,446,429,767 and 25,649). The record keeps it
-(`stop.stepAtFull`), so Restore after a reload goes the same way. A speed,
-count or clock picked decides again. A run that goes on with the JIT (speed
+(`stop.stepAtFull`), so Restore after a reload goes the same way. A
+count or clock picked decides again (a speed: below). A run that goes on with the JIT (speed
 full at boot) is another run after a Step or a stepped Run to, as stepping and
 the JIT deliver the timer's interrupts at other instructions; Continue says
 so on the count line. Under the JIT the stages whose line the screen shows
@@ -3760,6 +3760,38 @@ badge sat over the end banner), and beside the panel the counters table too,
 compact, its k/o counts wrapping after the slash. Showing the Machine tab
 with the Source sheet open brings the speed picker above the sheet too where
 it fits. Suite `sameway` (job `kit`) drives these through the page.
+
+A speed picked keeps the run's way or the page says it changes (plan A3i). A
+run the page has only stepped so far is stepped on when "full (JIT)" is
+picked, and the count line says so: the JIT from a pause there was another
+run with nothing said (the minified Linux stepped at 100k/s, paused at 1.6 M:
+halted at 2,129,295 for its panic at 2,129,674; with a stepped Run to do_exit
+first the end matched, under "another run" and "Halted"). A run the JIT ran
+(`jitRan`, kept in the record) is another run when a slower speed steps it
+and again when the JIT goes on; the same when the count is switched off at
+full speed. The count line says so each time, also after a Run to that runs
+the JIT with breakpoints in a stepped run; the lines the JIT wrote there are
+"run by the JIT" (the next step took them for its own). A speed picked on
+the fast-forward to the entry changes nothing about this.
+
+A run stepped on at full speed keeps reverse checkpoints, as far apart as
+the count's. A first visit to Debian+initrd with full speed picked and the
+count off had none at its prompt, and Step back was off because the history
+"starts when the page steps the CPU".
+
+Records say whether they know the count at the link entry
+(`stop.entryKnown`). An older one of a kernel not linked at 1 MiB may hold
+the count at 1 MiB (658155e08: Debian's decompressor at 1,475,578). Restore
+then takes the entry this page has seen for the same kernel and boot
+settings; without one, the entry line and the "from entry" cells say "not
+known", and the Calls tab counts from reset.
+
+The Source tab's coverage tree picks its narrow columns by its own width (a
+container query): beside the panel at 844x390 its name column was 0 px. With
+the Source sheet open at 390 px the page scrolls 60 px further, so the menu
+toggle covers nothing at its end (it sat over the build line's "· run").
+Suite `pickway` (job `kit`) drives these through the page, `preentry_old`
+the older record.
 
 Tests: `test_hotpatch.mjs` (job `kernels`, Node and clang.wasm): hello's
 `put_line` and `hello_main` (a new string, the call to the kernel's

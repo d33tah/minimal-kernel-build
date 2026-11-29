@@ -138,7 +138,7 @@ function snapEntryKnown(s) {
 	const e = entriesSeen.find((x) => x.key === s.kernelKey && sameBoot(x.boot, run));
 	if (e)
 		return e.at;
-	const x = snapshots.find((o) => o.kernelKey === s.kernelKey && o.meta && o.meta.stop && o.meta.stop.jitBeforeEntry === true &&
+	const x = snapshots.find((o) => o.kernelKey === s.kernelKey && o.meta && o.meta.stop && o.meta.stop.entryKnown === true &&
 		o.meta.stop.sinceEntry >= 0 && sameBoot(o.meta.run, run));
 	return x ? x.meta.stop.sinceEntry : null;
 }
@@ -166,6 +166,19 @@ function snapBeforeEntry(s) {
 	// when the replay reaches the entry, replay.js) keeps the old word.
 	return snapEntryAt1M(s) === false ? paging() : false;
 }
+// A3i: the count at the kernel's link entry for s's run, -1 when s is
+// before it, or null when not known. Right in every record of a kernel
+// linked at 1 MiB, and in one that says so (stop.entryKnown, since A3i). An
+// older record of another kernel may hold the count at 1 MiB, Debian's decompressor (658155e08:
+// 1,475,578 for 390,976,943), also one saved by a later page after it
+// restored such a record: there the entry this page has seen for the same
+// kernel and boot settings, else not known.
+function snapEntryTrue(s) {
+	const stop = s.meta && s.meta.stop;
+	const own = !!stop && typeof stop.sinceEntry === "number" && (stop.entryKnown === true || snapEntryAt1M(s) !== false);
+	return own ? stop.sinceEntry : snapBeforeEntry(s) ? -1 : snapEntryKnown(s);
+}
+
 function snapRefused(s) {
 	const m = s.meta, stop = m && m.stop;
 	if (!m || (stop && typeof stop.jitBeforeEntry === "boolean"))
@@ -263,4 +276,4 @@ const snapById = (id) => snapshots.find((s) => s.id === id) || null;
 
 export { MAX_SNAPSHOTS, SNAP_DB, SNAP_STORE, SNAP_LZ4_LEVEL, snapshots, setSnapshots, SNAP_DELTA_MAX, snapCodec,
 	SNAP_EXT, snapHow, snapFmtSize, sha256Hex, snapKernelName, snapRecord, snapMeta, snapCount, snapBlob, snapDepth,
-	snapPagesText, snapUnpack, snapWorker, setSnapWorker, snapById, snapRefused, snapEntrySeen, snapIrq0Known };
+	snapPagesText, snapUnpack, snapWorker, setSnapWorker, snapById, snapRefused, snapEntrySeen, snapIrq0Known, snapEntryTrue };

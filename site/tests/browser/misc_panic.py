@@ -100,10 +100,13 @@ def count_give_up(browser, base, problems, r, errors):
     """Counting at full speed gives up after 200 minutes of stepping
     (COUNT_LIMIT_MS; the time spent is set past it as the minified Linux's
     count starts), or when count is switched off while it counts: the
-    count line says so first and the JIT runs the boot on to its end. A3i:
-    then it says that this is another run, but not when the count was
-    switched off right at the entry the fast-forward ran to (a boot with
-    the count off goes on just so)."""
+    count line says so first and the JIT runs the boot on to its end; then
+    it says that this is another run than the counted one. A3j: also when
+    the count was switched off right at the entry the fast-forward ran to
+    (its run ends at 2,129,295, the counted one at 2,129,674: A3i left the
+    notice out there, as a boot with the count off goes on just so, which
+    the notice says now). The sentences are the count line's: the notice is
+    drawn from the run's way (way.js), not kept in countNote."""
     for how, want in (("limit", "Gave up after 12000 s of stepping."), ("count off", "Counting switched off.")):
         page = browser.new_page(viewport={"width": 1100, "height": 1000})
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -115,14 +118,15 @@ def count_give_up(browser, base, problems, r, errors):
                                timeout=60000)
         ok = wait_for(lambda: page.evaluate("MKB.runState === 'jit' || !!(MKB.stepper && MKB.stepper.end)"), 30)
         note = page.evaluate("MKB.countNote")
+        wait_for(lambda: "another run" in page.evaluate("document.getElementById('count_text').textContent"), 10, 0.05)
+        line = page.evaluate("document.getElementById('count_text').textContent")
         wait_for(lambda: gate_on_screen(page) and page.evaluate("!!MKB.stepper.end"), 120)
         r["count " + how] = [ok, note, gate_on_screen(page), page.evaluate("MKB.counting")]
         off_at = page.evaluate("window.mkbOffAt || null")
         r["count " + how + " at"] = off_at
-        if off_at and off_at[0] == off_at[1]:
-            said = note == want
-        else:
-            said = note.startswith(want + " This run was stepped at instruction ") and "another run" in note
+        r["count " + how + " line"] = line
+        said = note.strip() == want and want + " This is another run than the untouched one from instruction " in line and (
+            not off_at or off_at[0] != off_at[1] or "as after a boot at full speed with the count off" in line)
         if [ok, said, *r["count " + how][2:]] != [True, True, True, False]:
             problems.append(f"count ({how}): [the JIT took over, note, both lines, counting] {r['count ' + how]}")
         page.close()

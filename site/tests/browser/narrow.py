@@ -1,0 +1,98 @@
+"""Browser test suite narrow (test_browser.py --suites): every tab, with and
+without the Source panel, at 1280, 844x390 and 390, light and dark: no text
+in a column so narrow that it runs one word per line, no sideways scroll,
+and the Machine tab's lines clear of the menu toggle (plan A3j)."""
+
+import os
+import time
+
+from tests.browser.common import PHONE, report, show_tab
+from tests.browser.hprun import MINI
+from tests.browser.pickway import ended, open_sheet
+from tests.browser.sameway import TEXT_UNDER_TOGGLE_JS
+
+TABS = ("machine", "memory", "page", "debugger", "calls", "source", "snapshots", "events", "quests", "settings", "about")
+SIZES = (("1280", dict(viewport={"width": 1280, "height": 900}), False),
+         ("844x390", dict(PHONE, viewport={"width": 844, "height": 390}), True),
+         ("390", PHONE, True))
+# Text of the page (not the Source panel) squeezed into a column: a block of
+# at least 40 characters that takes five lines or more in under 110 px (a
+# word or two each): [tag and id or class, its width, lines, the text].
+SQUEEZED_JS = """() => { const out = [];
+  for (const e of document.querySelectorAll('main *, .panel *, header *')) {
+    if (e.closest('.srcpanel, .runbadge, select, svg, canvas, pre, [hidden]') || !e.getClientRects().length) continue;
+    const own = [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ').replace(/\\s+/g, ' ').trim();
+    if (own.length < 40) continue;
+    const s = getComputedStyle(e);
+    let b = e;
+    while (b.parentElement && getComputedStyle(b).display.startsWith('inline')) b = b.parentElement;
+    const w = b.getBoundingClientRect().width, h = b.getBoundingClientRect().height, lh = parseFloat(s.lineHeight) || parseFloat(s.fontSize) * 1.2;
+    if (w < 110 && h / lh >= 5) out.push([b.tagName + (b.id ? '#' + b.id : '.' + String(b.className).slice(0, 30)), Math.round(w), Math.round(h / lh), own.slice(0, 50)]);
+  }
+  return out; }"""
+
+
+def open_details(page):
+    """The tab's sections a person can open (the legend's groups, a quest's explanation): all open."""
+    page.evaluate("() => { for (const d of document.querySelectorAll('.panel:not([hidden]) details:not([open])')) d.open = true; }")
+
+
+def nr_tabs(browser, base, shots, problems, r, size, scheme):
+    name, kw, phone = size
+    ctx = browser.new_context(color_scheme=scheme, **kw)
+    try:
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+        ended(page, base, MINI)
+        for panel in (False, True):
+            how = f"{name} {scheme} {'with' if panel else 'without'} the Source panel"
+            if panel and not open_sheet(page, phone):
+                problems.append(f"{how}: the Source panel did not open on kernel/exit.c")
+                return
+            for t in TABS:
+                show_tab(page, t)
+                page.wait_for_timeout(500)
+                open_details(page)
+                page.wait_for_timeout(200)
+                page.evaluate("window.scrollTo(0, 0)")
+                bad = page.evaluate(SQUEEZED_JS)
+                if bad:
+                    problems.append(f"{how}, {t}: text one or two words wide: {bad[:4]} ({len(bad)} in all)")
+                if page.evaluate("document.documentElement.scrollWidth > innerWidth + 1"):
+                    problems.append(f"{how}, {t}: the page scrolls sideways")
+                if t == "machine" and (name != "390" or not panel):
+                    hits = page.evaluate(TEXT_UNDER_TOGGLE_JS, ["#vclock", "#guest_in", "#entry_info", "#end_banner", "#count_info"])
+                    if hits:
+                        problems.append(f"{how}: the menu toggle's column has {hits[:4]}")
+                r[f"{how}, {t}"] = len(bad)
+                shot = f"narrow-{name}-{scheme}-{'panel' if panel else 'nopanel'}-{t}"
+                page.screenshot(path=str(shots / f"{shot}.png"))
+                # Further down: the legend, the regions table.
+                for sel in {"about": [".lgnd"], "events": ["#mev_regtable"], "machine": ["#entry_info"]}.get(t, []):
+                    page.locator(sel).first.evaluate("e => e.scrollIntoView({ block: 'start' })")
+                    page.evaluate("window.scrollBy(0, -120)")
+                    page.wait_for_timeout(150)
+                    page.screenshot(path=str(shots / f"{shot}-2.png"))
+        if errors:
+            problems.append(f"{name} {scheme}: page errors: {errors[:3]}")
+    finally:
+        ctx.close()
+
+
+def suite_narrow(ctx):
+    failed = False
+    only = os.environ.get("MKB_NARROW_ONLY", "")
+    for size in SIZES:
+        for scheme in ("light", "dark"):
+            case = f"{size[0]} {scheme}"
+            if only and only != case:
+                continue
+            problems, r = [], {}
+            t0 = time.monotonic()
+            try:
+                nr_tabs(ctx.browser, ctx.base, ctx.shots, problems, r, size, scheme)
+            except Exception as e:  # noqa: BLE001 (the results so far are reported)
+                problems.append(f"{type(e).__name__}: {str(e)[:600]}")
+            failed |= report("narrow", problems, {"tabs checked": len(r)}, case=case, seconds=round(time.monotonic() - t0))
+    return failed

@@ -1027,6 +1027,9 @@ jobs:
         - memmap,scanpages
         - quests,memtabs
         - srcfind,panelfit
+        - ways
+        - ways_debian
+        - narrow
     name: browser-test (${{ matrix.suites }})${{ matrix.coverage && ' coverage' || '' }}
     steps:
     - uses: actions/checkout@v4
@@ -1417,6 +1420,26 @@ jobs:
         MKB_JSCOV: ${{ github.workspace }}/jscov-raw
         MKB_OLD_PAGE: ${{ runner.temp }}/page658/site
       run: '"$RUNNER_TEMP/venv/bin/python" site/test_browser.py --suites preentry_old --shots rebuild-screenshots'
+
+    # Records of older pages that do not say what decides their run (plan
+    # A3j): 658155e08's and those of 8be32daf3, the last page before A3j,
+    # built from git the same way.
+    - name: The page of 8be32daf3 (for test_browser.py oldway)
+      if: always()
+      run: |
+        git fetch --no-tags --depth=1 origin 8be32daf3c5d1e445f9dd2c41db348748a3217c9
+        mkdir -p "$RUNNER_TEMP/page8be"
+        git archive FETCH_HEAD site | tar -x -C "$RUNNER_TEMP/page8be"
+        npm ci --prefix "$RUNNER_TEMP/page8be/site" --no-audit --no-fund
+        node "$RUNNER_TEMP/page8be/site/build.mjs"
+
+    - name: Older pages' records of a run's way (test_browser.py oldway)
+      if: always()
+      env:
+        MKB_JSCOV: ${{ github.workspace }}/jscov-raw
+        MKB_OLD_PAGE: ${{ runner.temp }}/page658/site
+        MKB_A3I_PAGE: ${{ runner.temp }}/page8be/site
+      run: '"$RUNNER_TEMP/venv/bin/python" site/test_browser.py --suites oldway --shots rebuild-screenshots'
 
     # A restored run goes the way its run went (plan A3g): Run to with the
     # count off, Save, Restore + Continue on the minified Linux and Debian;

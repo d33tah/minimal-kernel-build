@@ -106,6 +106,9 @@ from tests.browser.restored import suite_restored
 from tests.browser.restoreway import suite_restoreway
 from tests.browser.sameway import suite_sameway
 from tests.browser.pickway import suite_pickway
+from tests.browser.ways import suite_ways, suite_ways_debian
+from tests.browser.narrow import suite_narrow
+from tests.browser.oldway import suite_oldway
 from tests.browser.rebuildmap import suite_rebuildmap
 from tests.browser.srcfind import suite_srcfind
 from tests.browser.panelfit import suite_panelfit
@@ -207,6 +210,10 @@ SUITES = {
     "restoreway": (suite_restoreway, False),
     "sameway": (suite_sameway, False),
     "pickway": (suite_pickway, False),
+    "ways": (suite_ways, False),
+    "ways_debian": (suite_ways_debian, False),
+    "narrow": (suite_narrow, False),
+    "oldway": (suite_oldway, False),
     "rebuildmap": (suite_rebuildmap, False),
     "srcfind": (suite_srcfind, True),
     "panelfit": (suite_panelfit, True),

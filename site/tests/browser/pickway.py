@@ -10,7 +10,7 @@ import time
 import jscov
 from tests.browser.common import PHONE, report, rev_click, show_tab, wait_for
 from tests.browser.hprun import DEBIAN, MINI, still, steps
-from tests.browser.restored import same_run
+from tests.browser.restored import STATE_JS, same_run
 from tests.browser.reverse import REV_SAME, REV_STATE_JS
 from tests.browser.sameway import run_to, same_view, to_stop, true_stages
 
@@ -199,13 +199,21 @@ def pw_initrd_back(browser, base, shots, problems, r):
     """Debian+initrd as a person runs it (item 3): a first visit (1k/s, the
     count on) where full speed is picked and the count switched off while it
     boots, and paused at the reset vector, the same, Continue. The page steps
-    both from the entry to the prompt; Step back 1 there takes under 10 s."""
+    both from the entry to the prompt; Step back 1 there takes under 10 s.
+    The first has the fast-forward to the entry, the second steps from the
+    reset vector: the same machine at the prompt, its IRQ0 count and the
+    line that shows it too (A3j: 30,808 with the fast-forward, whose JIT
+    slices ran over four timer periods, for 30,812)."""
     jscov.hold()  # the stepped boot: these pages without coverage
     try:
-        for way in ("live", "paused"):
-            initrd_back(browser, base, shots, problems, r, way)
+        ends = [initrd_back(browser, base, shots, problems, r, way) for way in ("live", "paused")]
     finally:
         jscov.release()
+    if all(ends):
+        same_run(ends[0], ends[1], problems, "Debian+initrd at its prompt, fast-forward against stepped")
+        for end in ends:
+            if f"IRQ0 ×{ends[1]['irq0']:,}" not in end["line"]:
+                problems.append(f"Debian+initrd at its prompt: {end['line']!r}, raised {ends[1]['irq0']:,} times")
 
 
 def initrd_back(browser, base, shots, problems, r, way):
@@ -230,14 +238,16 @@ def initrd_back(browser, base, shots, problems, r, way):
         at_prompt = "!!(MKB.stepper && MKB.stepper.prompt) && MKB.runState === 'paused' && !MKB.REV.busy"
         if not wait_for(lambda: page.evaluate(at_prompt), 2400, 1) or not still(page):
             problems.append(f"{tag}: no stop at the prompt: {page.evaluate('[MKB.runState, MKB.stepper.steps]')}")
-            return
+            return None
+        end = {**page.evaluate(STATE_JS), "line": page.text_content("#vclock")}
+        r[f"{way}: state"] = {k: end[k] for k in ("steps", "ram", "irq0", "clock")}
         n = steps(page)
         r[f"{way}: prompt"] = [n, f"{round(time.monotonic() - t0)} s", page.inner_text("#entry_info")[:120]]
         r[f"{way}: checkpoints"] = page.evaluate("MKB.REV.cps.map((c) => [c.steps, c.full, c.stored])")
         page.screenshot(path=str(shots / f"pickway-initrd-prompt-{way}.png"))
         if not page.is_enabled("#dbg_back"):
             problems.append(f"{tag}: Step back is off at the prompt ({n:,}): {page.get_attribute('#dbg_back', 'title')!r}")
-            return
+            return end
         at_stop = page.evaluate(REV_STATE_JS)
         show_tab(page, "machine")
         wall, ms, text, st = rev_click(page, "#dbg_back", False, 300)
@@ -257,6 +267,7 @@ def initrd_back(browser, base, shots, problems, r, way):
         for k in REV_SAME:
             if again[k] != at_stop[k]:
                 problems.append(f"{tag}: Step forward to {n:,} again: {k} {str(again[k])[:120]}, at the prompt {str(at_stop[k])[:120]}")
+        return end
     finally:
         ctx.close()
 

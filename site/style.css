@@ -384,6 +384,12 @@ body:has(> .srcpanel:not([hidden])) #snap_diffbox .pickfull { display: block; ov
   /* the map stays in view beside the cards */
   .qs-mapslot { position: sticky; top: 5.5rem; max-height: calc(100vh - 6rem); overflow-y: auto; }
 }
+/* A3j: beside the Source panel (up to 46rem) two columns need that much more:
+   at 1280 the map's 540px left the quests 72px, one word per line. */
+@media (min-width: 1100px) and (max-width: 1835px) {
+  body:has(> .srcpanel:not([hidden])) .qs-layout { grid-template-columns: minmax(0, 1fr); }
+  body:has(> .srcpanel:not([hidden])) .qs-mapslot { position: static; max-height: none; }
+}
 .qs-onlabel { display: inline-flex; align-items: center; gap: 0.3rem; font-weight: 600; margin: 0.2rem 0; }
 .qs-task { margin: 0.4rem 0; font-size: 0.95rem; line-height: 1.45; }
 .qs-why, .qs-how { margin: 0.2rem 0; font-size: 0.875rem; }
@@ -434,7 +440,7 @@ body:has(> .srcpanel:not([hidden])) #snap_diffbox .pickfull { display: block; ov
 .mev-chiplabel { font-weight: 600; min-width: 4rem; }
 .mev-chip { border: 1px solid var(--line); border-radius: 999px; padding: 0.15rem 0.65rem; font-size: 0.875rem; min-height: 30px; }
 .mev-chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
-.mev-wrap { overflow-x: auto; }
+.mev-wrap { overflow-x: auto; container-type: inline-size; }
 .mev-table { border-collapse: collapse; width: 100%; font-size: 0.875rem; }
 .mev-table th { text-align: left; font-weight: 600; border-bottom: 2px solid var(--line); padding: 0.3rem 0.5rem; white-space: nowrap; }
 .mev-table td { padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -464,6 +470,10 @@ body:has(> .srcpanel:not([hidden])) #snap_diffbox .pickfull { display: block; ov
   .mev-chips { gap: 0.25rem; padding-left: 3.85rem; }
   .mev-chip { max-width: 100%; padding: 0.1rem 0.55rem; text-align: left; border-radius: 1rem; }
   .mev-chiplabel { min-width: 3.6rem; width: 3.6rem; margin-left: -3.85rem; }
+}
+/* A3j: by the table's own width, not the window's (beside the Source panel
+   at 844x390 a region's text was 108px wide). 46rem: what a 760px window has. */
+@container (max-width: 46rem) {
   .mev-table thead { display: none; }
   .mev-table, .mev-table tbody, .mev-table tr, .mev-table td { display: block; }
   .mev-table tr { border: 1px solid var(--line); border-radius: 6px; margin: 0.45rem 0; padding: 0.3rem 0.5rem; }
@@ -799,10 +809,13 @@ body:has(> .srcpanel:not([hidden])) .runbar { padding-right: 3.4rem; }
 /* A3h: the Machine tab's lines under the run controls keep that column free
    too, beside the panel and on a phone (the toggle sat over the counters'
    "from reset" values, the clock and RTC lines, the entry line and the end
-   banner at some scroll offsets). The banner's box ends before it. */
-body:has(> .srcpanel:not([hidden])) :is(#vclock, #guest_in, #entry_info, #count_info) { padding-right: 3.4rem; }
-body:has(> .srcpanel:not([hidden])) #end_banner { margin-right: 3.4rem; }
+   banner at some scroll offsets). The banner's box ends before it. A3j: at
+   every width (at 844x390 without the panel it sat over the end of the
+   RDRAND line), and the clock line wraps where it is narrow. */
+#vclock, #guest_in, #entry_info, #count_info { padding-right: 3.4rem; }
+#end_banner { margin-right: 3.4rem; }
 body:has(> .srcpanel:not([hidden])) #vclock { white-space: normal; }
+@media (max-width: 900px) { #vclock { white-space: normal; } }
 /* Beside the panel the table keeps it free as well, as compact as on a
    phone; the k/o counts wrap after their slash (Debian's ten-digit counts
    whole in the 422 px of a phone turned sideways). */
@@ -867,8 +880,7 @@ body { padding-bottom: 60px; }
 	#kernel { max-width: calc(100vw - 16px - 3.4rem); }
 	/* A3h: the run controls and the lines under the table (the panic badge
 	   sat over the end of the red end banner). */
-	.runbar, #vclock, #guest_in, #entry_info, #count_info { padding-right: 3.4rem; }
-	#end_banner { margin-right: 3.4rem; }
+	.runbar { padding-right: 3.4rem; }
 }
 .ctree { font-size: 0.8rem; max-height: 70vh; overflow: auto; border: 1px solid var(--line); border-radius: 4px; }
 .ctree[hidden] { display: none; }
@@ -943,7 +955,7 @@ body { padding-bottom: 60px; }
 
 /* The About tab's legend: a sample of every colour and mark, drawn with
    the classes the page uses (check-legend.py keeps it complete). */
-.lgnd { list-style: none; padding: 0; margin: 0.3rem 0 0.6rem; }
+.lgnd { list-style: none; padding: 0; margin: 0.3rem 0 0.6rem; container-type: inline-size; }
 .lgnd li { display: grid; grid-template-columns: minmax(0, 19rem) minmax(0, 1fr); gap: 0.2rem 0.8rem; align-items: start; padding: 0.25rem 0; border-bottom: 1px solid var(--line); }
 .lgs { font: 11px/1.3 ui-monospace, monospace; background: var(--page-free); border-radius: 3px; padding: 0.15rem 0.35rem; overflow-wrap: anywhere; white-space: pre-wrap; }
 .lgs.plain { background: none; padding: 0; font: inherit; white-space: normal; }
@@ -954,7 +966,9 @@ body { padding-bottom: 60px; }
 .about h4 { font-size: 0.8rem; margin: 0.6rem 0 0.1rem; }
 /* "Legend" next to the headers of Code at EIP and the Page listing. */
 button.legendlink { font: inherit; font-size: 0.75rem; font-weight: 400; border: none; padding: 0 0.2rem; background: none; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-@media (max-width: 640px) {
+/* A3j: by the legend's own width (beside the Source panel at 844x390 the
+   text beside the samples was 80px wide). */
+@container (max-width: 36rem) {
 	.lgnd li { grid-template-columns: minmax(0, 1fr); }
 }
 

@@ -25,7 +25,8 @@ import { kib } from "./util.js";
 // The RAM sizes listed (bytes); ?mem=, a snapshot or a replayed run may add one.
 const RAM_SIZES = [["2097152", "2 MB"], ["4194304", "4 MB"], ["18874368", "18 MB"], ["33554432", "32 MB"], ["67108864", "64 MB"],
 	["100663296", "96 MB"], ["134217728", "128 MB"], ["268435456", "256 MB"], ["536870912", "512 MB"]];
-const SPEEDS = [["full", "full (JIT)"], ["10000000", "10M/s"], ["1000000", "1M/s"], ["100000", "100k/s"], ["10000", "10k/s"],
+// (The Machine tab's entry for full speed says what it does: MV.full.)
+const SPEEDS = [["full", "full"], ["10000000", "10M/s"], ["1000000", "1M/s"], ["100000", "100k/s"], ["10000", "10k/s"],
 	["1000", "1k/s"], ["100", "100/s"], ["10", "10/s"], ["1", "1/s"]];
 const CLOCKS = [["10", "10/µs"], ["100", "100/µs"], ["1000", "1000/µs"], ["real", "real time"]];
 const DEFAULT_CMDLINE = "nokaslr cryptomgr.notests";
@@ -115,6 +116,7 @@ const MV = controller({
 	guestIn: "",
 	guestKeys: "",
 	counters: { rows: [], text: "", ms: undefined, eta: undefined },
+	full: SPEEDS[0][1], // way.js wayFullText(): "full (JIT)" or "full (stepped)"
 	end: { kind: "", code: "", text: "" },
 	entry: { text: "", ffMs: undefined, ffTarget: undefined, steps: undefined },
 });

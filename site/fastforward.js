@@ -140,6 +140,7 @@ function jitChunk(st, beforeEntry = false, until = Infinity) {
 	}
 	if (until <= st.steps)
 		return 0;
+	const from = st.steps, clean = st.jitMid || st.jitPlanned;
 	const c0 = ffCounter(st), ex = cpu.wm.exports, cut = until < Infinity;
 	CLOCK.extraSteps = () => (ffCounter(st) - c0) >>> 0;
 	const calls0 = ex.jit_stats(1);
@@ -164,6 +165,11 @@ function jitChunk(st, beforeEntry = false, until = Infinity) {
 	}
 	// The CLOCK keeps its value: steps take over from extraSteps.
 	st.steps += ran;
+	if (ran) {
+		st.jitMid = true;
+		st.jitPlanned = false;
+		api.step.wayMoved(st, "jit", from, clean);
+	}
 	// The panic's last line was written inside this slice: the page can
 	// only stop at the slice's end (jitLoop steps exactly from the slice in
 	// which "Kernel panic - not syncing" appears, so this is the case only
@@ -213,16 +219,36 @@ function ffRun(target, name, after, inputs, hold = null) {
 	return fastForward(target, name, { after, inputs }, hold).then(after);
 }
 
-// Continue: the held fast-forward goes on, if the machine is still where it
-// was held. Anything done there since (a step, keys, a patch, another clock)
-// makes it another run, which goes on from here as usual.
-function ffResume(st) {
-	const h = ffHold;
+// The held fast-forward can go on: the machine is still where it was held.
+// Anything done there since (a step, keys, a patch) makes it another run,
+// which goes on from here as usual. A clock, speed or count picked there
+// counts from the entry on (A3j).
+const ffWaits = (st) => !!ffHold && ffHold.st === st && st === stepper && ffHold.steps === st.steps &&
+	ffHold.inputs === ffHold.go.inputs() && ffHold.mips === CLOCK.mips;
+
+// The hold to go on from, or null; none is kept from here on.
+function ffTake(st) {
+	const h = ffWaits(st) ? ffHold : null;
 	ffHold = null;
-	if (!h || h.st !== st || st !== stepper || h.steps !== st.steps || h.inputs !== h.go.inputs() || h.mips !== CLOCK.mips)
-		return false;
-	ffRun(h.target, h.name, h.go.after, h.go.inputs, h);
-	return true;
+	if (h)
+		st.ffHeld = false;
+	return h;
+}
+
+// Continue: the held fast-forward goes on.
+function ffResume(st) {
+	const h = ffTake(st);
+	if (h)
+		ffRun(h.target, h.name, h.go.after, h.go.inputs, h);
+	return !!h;
+}
+
+// A Run to's way to the kernel entry: the boot's held fast-forward goes on
+// with its slices (A3j: a new one from the pause had others, another run
+// with nothing said), else a new one.
+function ffToEntry(st, target, name) {
+	const h = ffTake(st);
+	return h ? fastForward(h.target, h.name, h.go, h) : fastForward(target, name);
 }
 
 // No fast-forward running or held from here on.
@@ -245,6 +271,7 @@ async function fastForward(target, name, go = null, hold = null) {
 	ffActive = true;
 	ffAbort = false;
 	ffHold = null;
+	st.within = go ? "ff" : "ffto";
 	ffInfo = hold ? hold.info : { target, name, steps: 0, ms: 0, slices: 0, restores: 0, start: st.steps };
 	st.entryAt = target;
 	api.step.speedReset();
@@ -286,7 +313,7 @@ async function fastForward(target, name, go = null, hold = null) {
 				}
 				if (!snap || gone())
 					break;
-				at = { steps: st.steps, base: CLOCK.base, baseSteps: CLOCK.baseSteps, rng: GUEST.rng, irq0: st.irq0 };
+				at = { steps: st.steps, base: CLOCK.base, baseSteps: CLOCK.baseSteps, rng: GUEST.rng, irq0: st.irq0, merged: st.irq0Merged };
 				ffInfo.slices++;
 				ran = 0;
 			}
@@ -313,12 +340,13 @@ async function fastForward(target, name, go = null, hold = null) {
 				// raised in the slice's stretch before the entry were counted
 				// twice (Debian's prompt said 25,664; every way of running it
 				// raises 25,649, measured with a hook on each raise).
-				const ranTo = { steps: st.steps, base: CLOCK.base, baseSteps: CLOCK.baseSteps, rng: GUEST.rng, irq0: st.irq0 };
+				const ranTo = { steps: st.steps, base: CLOCK.base, baseSteps: CLOCK.baseSteps, rng: GUEST.rng, irq0: st.irq0, merged: st.irq0Merged };
 				st.steps = at.steps;
 				CLOCK.base = at.base;
 				CLOCK.baseSteps = at.baseSteps;
 				GUEST.rng = at.rng;
 				st.irq0 = at.irq0;
+				st.irq0Merged = at.merged;
 				try {
 					await api.machine.v86Restore(em, snap);
 				} catch (e) {
@@ -326,6 +354,7 @@ async function fastForward(target, name, go = null, hold = null) {
 					st.steps = ranTo.steps;
 					GUEST.rng = ranTo.rng;
 					st.irq0 = ranTo.irq0;
+					st.irq0Merged = ranTo.merged;
 					ffInfo.error = "restore_state failed (" + e + "): stopped past the target";
 					break;
 				}
@@ -355,6 +384,8 @@ async function fastForward(target, name, go = null, hold = null) {
 			await ffYield();
 		}
 	} finally {
+		st.within = "";
+		st.jitMid = false; // the JIT starts anew from the entry
 		if (!gone())
 			ffActive = false;
 	}
@@ -365,11 +396,12 @@ async function fastForward(target, name, go = null, hold = null) {
 	ffInfo.stopPhys = st.nextPhys();
 	const ok = st.nextPhys() === target;
 	// Only the boot's way to the entry goes on (a Run to has its own stop).
-	if (go && ffAbort && !ok && !st.dead())
+	st.ffHeld = !!go && ffAbort && !ok && !st.dead();
+	if (st.ffHeld)
 		ffHold = { st, steps: st.steps, inputs: go.inputs(), mips: CLOCK.mips, target, name, go, snap, at, ran, exact, info: ffInfo };
 	// The kernel entry is where we stopped: "from entry" counts start here.
 	if (ok && !ffInfo.runTo)
-		st.sinceEntry = st.ffEntry = st.steps;
+		st.sinceEntry = st.steps;
 	ffInfo.reached = ok;
 	return ok;
 }
@@ -459,6 +491,7 @@ async function fastRunTo(targets, label) {
 	let hit = -1;
 	try {
 		ffBreaks = bp; // a listing drawn meanwhile says why these bytes differ
+		st.within = "bp";
 		arm();
 		let n = 0;
 		while (!ffAbort && !gone() && !st.dead()) {
@@ -488,6 +521,8 @@ async function fastRunTo(targets, label) {
 		for (const [a, [, b]] of bp)
 			if (em.read_memory(a, 1)[0] === 0xf4)
 				em.write_memory(new Uint8Array([b]), a);
+		st.within = "";
+		st.jitMid = false; // the JIT without the breakpoints starts anew
 		if (ffBreaks === bp)
 			ffBreaks = null;
 		if (!gone())
@@ -501,4 +536,4 @@ async function fastRunTo(targets, label) {
 
 export { ffActive, ffAbort, ffInfo, setFfActive, setFfAbort, setFfInfo, ffBreaks, ffEnabled, ffTarget,
 	codeRange, ffCounter, JIT, jitDetInstall, jitPending, jitFlush, jitChunk, setJitChunk, jitStep, ffYield,
-	fastForward, ffRun, ffResume, ffStop, ffUnsaved, ffOnTheWay, fastRunTo };
+	ffToEntry, ffWaits, ffRun, ffResume, ffStop, ffUnsaved, ffOnTheWay, fastRunTo };

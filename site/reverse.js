@@ -53,6 +53,7 @@ import { MV, mvPut } from "./machtab.js";
 import { stepper, emulator, emuReady, runState, api, provide } from "./page.js";
 import { ffActive, jitPending, jitFlush, jitChunk } from "./fastforward.js";
 import { v86ResetHidden, v86Restore } from "./cpustate.js";
+import { wayBranch } from "./way.js";
 import { INPUT, inputReset, replayActive, inputRewind, inputRedo, inputRoom, replayStop, inputPatchHere } from "./replay.js";
 import { controller } from "./ui.jsx";
 import { dbgStatus, runToText } from "./dbgtab.js";
@@ -95,7 +96,8 @@ const REV = {
 	last: null,     // the last reverse operation: { what, ms, ... }
 	cache: null,    // { key, raw }: the full state of the checkpoint restored last (Step back again is quicker)
 	segs: [],       // R5: { at, kind: "jit" | "step" }: how the run went on from count at
-	jitMs: 0,       // JIT running since the last checkpoint (estimated, REV_JIT_MS)
+	jitMs: 0,       // JIT running since the last reset of v86's hidden state (estimated, REV_JIT_MS)
+	resetAt: 0,     // the count of that reset (v86ResetHidden)
 	kJit: 0,        // ?revjitk=: a JIT checkpoint every this many instructions instead
 	rerun: false,   // a reverse operation runs the JIT or the stepper again
 	inJit: 0,       // jitChunk's own stepping of a halted CPU (part of the JIT's stretch)
@@ -190,9 +192,9 @@ function revCapture(st, jit = false) {
 		return false;
 	}
 	if (jit) {
+		st.jitPlanned = st.jitMid;
 		v86ResetHidden(emulator, "save");
 		inputReset(st, "a reverse checkpoint was taken");
-		REV.jitMs = 0;
 	}
 	const prev = REV.cps[REV.cps.length - 1];
 	const sinceFull = prev ? REV.cps.length - 1 - REV.cps.map((c) => c.full).lastIndexOf(true) : -1;
@@ -308,7 +310,11 @@ function revStepRoom(st) {
 // the JIT runs (the hidden state reset there, so that a re-run from an
 // earlier checkpoint finds the JIT as it was) and every REV_JIT_MS of
 // JIT running. Not during a replay (its log has no resets here) nor a
-// fast-forward.
+// fast-forward. A3j: the spacing counts from the last reset
+// (checkpoint, Save, Restore, also a replayed one), so a saved and a
+// restored run have their checkpoints at the same counts. In the middle of
+// what the JIT runs (after a replay) none is taken before it is due: its
+// reset would make another run.
 function revJitTick(st) {
 	if (REV.st !== st)
 		revReset("");
@@ -318,9 +324,8 @@ function revJitTick(st) {
 	// with a checkpoint where it starts.
 	if (st.behind() || INPUT.redo.length)
 		revBranch(st, "the JIT ran at instruction " + num(st.steps) + " after stepping back");
-	const last = REV.cps[REV.cps.length - 1], seg = REV.segs[REV.segs.length - 1];
-	const due = !last || !seg || seg.kind !== "jit" || last.steps < seg.at ||
-		(REV.kJit ? st.steps - last.steps >= REV.kJit : REV.jitMs >= REV_JIT_MS || st.steps - last.steps >= REV_JIT_KMAX);
+	const last = REV.cps[REV.cps.length - 1], n = st.steps - REV.resetAt;
+	const due = !st.jitMid || (REV.kJit ? n >= REV.kJit : REV.jitMs >= REV_JIT_MS || n >= REV_JIT_KMAX);
 	if (due && !(last && last.steps === st.steps && last.jit))
 		revCapture(st, true);
 }
@@ -644,6 +649,7 @@ function revBackTo(targets, label) {
 function revBranch(st, why) {
 	if (!st || (!st.behind() && !st.future.length && !INPUT.redo.length))
 		return;
+	wayBranch(st);
 	REV.cps = REV.cps.filter((c) => c.steps <= st.steps);
 	REV.segs = REV.segs.filter((s) => s.at <= st.steps);
 	revTrim();
@@ -711,6 +717,6 @@ function initReverse() {
 	revRender();
 }
 
-provide({ revMark, revJit, REV, REV_JIT_MS_PER_INSN, REV_JIT_MS_PER_CALL, revBranch });
+provide({ revMark, revJit, REV, REV_JIT_MS_PER_INSN, REV_JIT_MS_PER_CALL, revBranch, revNeedsJit });
 export { REV, REVV, RESTORED_WHY, revView, revBackToField, revReset, revRate, revTick, revRoom, revStepRoom, revJitTick, revFind, revBlob, revStepBack,
 	revStepTo, revNeedsJit, revBranch, revRender, revBackPart, initReverse };

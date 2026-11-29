@@ -3,26 +3,27 @@
 // Step, Run to (an address, a symbol, a source line), the Debugger's
 // controls.
 
-import { realNow, CLOCK } from "./clock.js";
+import { realNow } from "./clock.js";
 import { num, hex, V86_KERNEL_ADDR } from "./util.js";
 import { runState, stepper, symbols, disasm, runToFrom, setRunToFrom, setRunToMoved, setRunTo, setRunToLabel,
-	entryPhase, setPrefSpeed, prefSpeed, counting, setCounting, setCountNote, provide } from "./page.js";
+	setPrefSpeed, prefSpeed, counting, setCounting, setCountNote, provide } from "./page.js";
 import { dbgFrames, dbgLineCodeWait } from "./dbginfo.js";
 import { srcLinkEl } from "./srclinks.js";
-import { ffActive, ffYield, ffEnabled, ffTarget, codeRange, setFfInfo, fastForward, ffAbort, fastRunTo } from "./fastforward.js";
+import { ffActive, ffYield, ffEnabled, ffTarget, codeRange, setFfInfo, ffToEntry, ffWaits, ffAbort, fastRunTo } from "./fastforward.js";
 import { fnSymAt } from "./fnfacts.js";
 import { replayActive, replayStop, inputFlush, inputMark, inputRoom, inputTaint, inputPatchHere } from "./replay.js";
-import { REV, revNeedsJit, revStepTo, revTick, revRate, revBranch, revReset } from "./reverse.js";
+import { REV, revNeedsJit, revStepTo, revTick, revRate } from "./reverse.js";
 import { scan } from "./scan.js";
 import { insnIndex } from "./listing.js";
-import { endText, updateDebugUi, finishEntry, speed, SPEED_KEY, renderClock, MIPS_KEY, clockMips,
-	renderCounters, COUNT_KEY } from "./debugui.js";
+import { endText, updateDebugUi, finishEntry, SPEED_KEY, renderClock, MIPS_KEY, COUNT_KEY } from "./debugui.js";
 import { showTab } from "./tabs.jsx";
 import { navJump } from "./nav.js";
 import { afterStop } from "./symview.js";
-import { pause, resume, stepsOffJit, speedPicked, countOff } from "./run.js";
+import { pause, resume, clockGo } from "./run.js";
+import { wayCountOff, wayCountable } from "./way.js";
+import { snapEntrySeen } from "./snaprecord.js";
 import { dbgStatus, runToText, setRunToText } from "./dbgtab.js";
-import { setSettings, clockText } from "./machtab.js";
+import { setSettings } from "./machtab.js";
 
 // Pause, and wait for a fast-forward or a fast Run to that is still running
 // (they are paused too) to return: a second one started next to it ran two
@@ -45,7 +46,6 @@ async function doStep(n) {
 		dbgStatus("The CPU executed hlt with interrupts off: nothing to step.");
 		return;
 	}
-	stepsOffJit();
 	// The keys typed while paused go in first; the run steps from here (J4).
 	if (replayActive())
 		replayStop("stopped by Step");
@@ -56,6 +56,7 @@ async function doStep(n) {
 		await revStepTo(stepper.steps + n, "Step");
 		return;
 	}
+	clockGo(stepper);
 	inputMark(stepper, "stepped");
 	const before = stepper.steps;
 	// In pieces: a checkpoint for stepping back every so many instructions
@@ -193,7 +194,6 @@ async function doRunTo() {
 		return;
 	if (replayActive())
 		replayStop("stopped by Run to");
-	stepsOffJit();
 	// Run to from a target goes on to its next hit, stepped or with the JIT.
 	setRunToFrom(stepper.nextPhys());
 	setRunToMoved(false);
@@ -212,22 +212,25 @@ async function doRunTo() {
 		inputTaint(stepper, "a Run to with the JIT and breakpoints");
 		dbgStatus("Running to " + label + " with the JIT...");
 		let ok = true;
-		if (stepper.sinceEntry < 0 || stepper.nextPhys() < V86_KERNEL_ADDR)
-			ok = await fastForward(t.phys, t.name);
-		if (ok && entryPhase && stepper.sinceEntry >= 0)
-			finishEntry(); // the entry phase ends here, not in driverTick
+		if (stepper.sinceEntry < 0 || stepper.nextPhys() < V86_KERNEL_ADDR) {
+			// On the boot's fast-forward the clock picked counts from the entry.
+			if (!ffWaits(stepper))
+				clockGo(stepper);
+			ok = await ffToEntry(stepper, t.phys, t.name);
+			if (ok && stepper.sinceEntry >= 0) {
+				finishEntry(); // the entry phase ends here, not in driverTick
+				snapEntrySeen(stepper.sinceEntry);
+			}
+		}
+		// Stopped at a target already (the entry), nothing moves with it yet.
+		if (ok && (!at.has(stepper.nextPhys()) || stepper.nextPhys() === runToFrom))
+			clockGo(stepper);
 		if (ok && at.has(runToFrom) && stepper.nextPhys() === runToFrom)
 			stepper.run(1, -1, 100);
 		if (ok && sameSec && !ffAbort && !at.has(stepper.nextPhys())) {
-			// A3i: past the entry a run that steps on (at full speed too)
-			// goes another way under the JIT: the page says so.
-			const from = stepper.steps, stepped = stepper.stepAtFull || counting || speed() !== "full";
 			ok = await fastRunTo(targets, label);
-			// The lines the JIT wrote: the next step took them for its own.
+			// The lines the JIT wrote: the next step took them for its own (A3i).
 			stepper.jitMilestones();
-			if (stepped && stepper.steps !== from)
-				setCountNote("Run to ran the JIT with breakpoints from instruction " + num(from) + ": from here it " +
-					"is another run than one stepped on (stepping and the JIT deliver the timer's interrupts at other instructions). ");
 		}
 		if (ok && at.has(stepper.nextPhys())) {
 			pause(runToStopped(label, targets.length, sameSec ? "JIT and " + (targets.length > 1 ? "breakpoints" : "a breakpoint") :
@@ -254,14 +257,13 @@ function machContinue() {
 	resume(true);
 }
 
-// The speed menu (prefSpeed, remembered): a run goes on at that speed.
+// The speed menu (prefSpeed, remembered): a run goes on at that speed, the
+// way way.js says (a run stepped so far steps on at full speed, A3i). A
+// machine that is not running changes nothing by a pick (A3j): what
+// Continue will do is said.
 function chooseSpeed(v) {
-	const was = speed();
 	setSettings({ speed: v });
 	setPrefSpeed(v);
-	// A3i: a run stepped so far steps on at full speed; one the JIT ran is
-	// another run from here, and the page says so (run.js).
-	speedPicked(v, was);
 	try {
 		localStorage.setItem(SPEED_KEY, prefSpeed);
 	} catch (e) {
@@ -269,9 +271,12 @@ function chooseSpeed(v) {
 	}
 	if (runState === "stepped" || runState === "jit")
 		resume(true);
+	else
+		updateDebugUi();
 }
 
-// The clock menu (remembered): the reverse history and a recorded run end there.
+// The clock menu (remembered): the reverse history and a recorded run end
+// where the machine next moves with another one (clockGo, run.js).
 function chooseClock(v) {
 	setSettings({ clock: v });
 	try {
@@ -279,23 +284,17 @@ function chooseClock(v) {
 	} catch (e) {
 		// no storage: until reload
 	}
-	if (stepper && runState !== "off") {
-		stepper.stepAtFull = false; // the way is decided again (A3h)
-		inputTaint(stepper, "the clock was changed to " + clockText());
-		revBranch(stepper, "the clock was changed");
-		revReset("the clock was changed at instruction " + num(stepper.steps));
-	}
-	if (runState === "jit") {
-		resume(true); // the JIT from the page (virtual) or v86's own loop (real)
-	} else {
-		CLOCK.set(!!clockMips());
-		if (clockMips())
-			CLOCK.setMips(clockMips());
-	}
+	if (runState === "stepped" || runState === "jit")
+		resume(true); // stepping, the JIT from the page (virtual) or v86's own loop (real)
+	else if (!stepper || !stepper.way.hist.length)
+		clockGo(stepper); // nothing has run
+	updateDebugUi();
 	renderClock();
 }
 
-// The count box (remembered): off stops counting a run that counts.
+// The count box (remembered): off stops counting a run that counts, on goes
+// on counting it (or starts at the kernel entry) where the page stepped all
+// of it so far (A3j: the box was ticked and the run not counted).
 function chooseCount(on) {
 	setSettings({ count: on });
 	try {
@@ -307,11 +306,17 @@ function chooseCount(on) {
 		setCounting(false);
 		setCountNote("Counting switched off.");
 		if (stepper)
-			countOff(); // the JIT at full speed from here (A3h)
+			wayCountOff(stepper); // the JIT at full speed from here (A3h)
+		if (runState === "stepped")
+			resume();
+	} else if (on && !counting && stepper && runState !== "off" && wayCountable(stepper)) {
+		setCounting(true);
+		setCountNote("");
+		stepper.way.pick = null;
 		if (runState === "stepped")
 			resume();
 	}
-	renderCounters();
+	updateDebugUi();
 }
 
 // The page API's entries of this module (page.js).

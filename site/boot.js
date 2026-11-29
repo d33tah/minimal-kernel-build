@@ -27,6 +27,7 @@ import { setLive, inspect, insnIndex } from "./listing.js";
 import { updateDebugUi, clockMips, finishEntry, entryInfo } from "./debugui.js";
 import { MSET, setSettings, cmdline, setStatus } from "./machtab.js";
 import { vmKeys } from "./tabs.jsx";
+import { wayNew } from "./way.js";
 import { codeSymbols, afterStop } from "./symview.js";
 import { stopDriver, resetCounters, resume } from "./run.js";
 import { dbgStatus } from "./dbgtab.js";
@@ -150,6 +151,7 @@ async function boot() {
 		snapReady(true);
 		try {
 			setStepper(new Stepper(em, V86_KERNEL_ADDR, kernelEnd(image.hdr)));
+			stepper.way = wayNew();
 			stepper.milestones = MILESTONES.map((text) => ({ text, found: null }));
 			stepper.setSymbols(codeSymbols());
 			// A3h: the kernel's entry is its link entry from the symbols with or

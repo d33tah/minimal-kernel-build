@@ -5,12 +5,14 @@
 
 import { CLOCK, realNow } from "./clock.js";
 import { $, num } from "./util.js";
-import { setCounting, countMs, setCountMs, countSteps, setCountSteps, countNote, setCountNote, runTo, setRunTo, setPrevRegs,
+import { wayNext, wayFree, wayReal, wayCountOff, wayTurn, wayPending, clockPicked } from "./way.js";
+import { clockText } from "./machtab.js";
+import { setCounting, countMs, setCountMs, countSteps, setCountSteps, setCountNote, runTo, setRunTo, setPrevRegs,
 	setFlashes, stepper, counting, entryPhase, emulator, emuReady, setRunState, runState, jitLoopId, setJitLoopId,
 	runToMoved, runToFrom, setRunToMoved, api, runToLabel, provide } from "./page.js";
-import { jitPending, jitFlush, JIT, jitChunk, ffActive, setFfAbort, ffResume, ffOnTheWay } from "./fastforward.js";
-import { replayMode, inputFlush, replayFinish, inputMark, inputTaint, inputRoom, replayAfterStop, replayActive, inputPatchHere } from "./replay.js";
-import { REV, revNeedsJit, revStepTo, revJitTick, revTick, revRoom, revStepRoom, revRate } from "./reverse.js";
+import { jitPending, jitFlush, JIT, jitChunk, ffActive, setFfAbort, ffResume } from "./fastforward.js";
+import { INPUT, replayMode, inputFlush, replayFinish, inputMark, inputTaint, inputRoom, replayAfterStop, replayActive, inputPatchHere } from "./replay.js";
+import { REV, revNeedsJit, revStepTo, revJitTick, revTick, revRoom, revStepRoom, revRate, revBranch, revReset } from "./reverse.js";
 import { STEP_CONST } from "./stepper.js";
 import { speed, speedReset, updateDebugUi, clockMips, flushScreen, watchJitEnd, endText, finishEntry,
 	fastStepping, highRate, COUNT_LIMIT_MS } from "./debugui.js";
@@ -44,53 +46,30 @@ function wantStepped() {
 	const rm = replayMode();
 	if (rm && stepper)
 		return rm === "stepped";
-	// endAhead: the JIT cannot see the stages (the lines, panic()) up to an
-	// end this run has recorded or lost by going another way (A3b).
-	// stepAtFull: the run steps on as it did, a stop does not change it (A3h).
-	return !!stepper && (speed() !== "full" || counting || runTo !== null || entryPhase || stepper.endAhead() || stepper.stepAtFull);
+	return !!stepper && (runTo !== null || wayNext(stepper) === "step");
 }
 
-// A3h: a Step or a Run to is about to stop or step a run that goes on with
-// the JIT at full speed: noted, Continue with the JIT says it is another run.
-function stepsOffJit() {
-	if (stepper && stepper.steppedOff < 0 && !replayActive() && speed() === "full" && !counting && !entryPhase &&
-		!stepper.stepAtFull && !stepper.endAhead() && !stepper.end)
-		stepper.steppedOff = stepper.steps;
-}
-
-// A3i: a speed picked (was: the one before). A run the page has only stepped
-// so far goes on stepping at full speed: the JIT from a pause there was
-// another run (the minified Linux stepped at 100k/s, paused at 1.6 M, full
-// and Continue: halted at 2,129,295 for its panic at 2,129,674, with nothing
-// said). A run the JIT ran is another run when a slower speed steps it, and
-// again when the JIT goes on (resume says that). Nothing is decided on the
-// fast-forward or before the first instruction, nor after the run's stop.
-const wayOpen = () => !!stepper && !!stepper.steps && !replayActive() && !entryPhase && !counting && !stepper.end &&
-	!stepper.prompt && !stepper.endAhead() && !ffOnTheWay(stepper);
-function speedPicked(v, was) {
-	if (!wayOpen() || v === was || (stepper.stepAtFull && stepper.jitRan) || (v !== "full" && was !== "full"))
+// A3j: the machine is about to move, and the clock picked is the run's from
+// here on. Picked and picked back while nothing moved, it changes nothing:
+// changed at once, the JIT's checkpoints started anew (another run) and the
+// time rounded, and real time ran on meanwhile. Before the first instruction
+// a virtual clock is the boot's own.
+function clockGo(st) {
+	if (!clockPicked())
 		return;
-	if (v === "full" && !stepper.jitRan) {
-		stepper.stepAtFull = true;
-		setCountNote("Full speed steps this run on, as it was stepped so far, so it stays the same run; " +
-			"a boot at full speed with the count off runs the JIT. ");
-	} else if (stepper.jitRan && stepper.steppedOff < 0) {
-		stepper.steppedOff = stepper.steps;
-		if (v !== "full")
-			setCountNote("Stepped from instruction " + num(stepper.steps) + ", where this run went on with the JIT: from here it is another run " +
-				"than one the JIT runs on (stepping and the JIT deliver the timer's interrupts at other instructions). ");
+	const mips = clockMips();
+	if (st && !st.way.hist.length && mips && CLOCK.virtual && INPUT.settings) {
+		INPUT.settings.clock = String(mips);
+	} else if (st) {
+		inputTaint(st, "the clock was changed to " + clockText());
+		revBranch(st, "the clock was changed");
+		revReset("the clock was changed at instruction " + num(st.steps));
+		wayTurn(st, { why: "clock", text: clockText() });
+		st.jitMid = false;
 	}
-	updateDebugUi();
-}
-
-// A3i: the count switched off (or given up) at full speed: the JIT goes on
-// from a run stepped so far, another run (resume says so). Right where the
-// fast-forward arrived it is the run of a boot with the count off (the
-// minified Linux: the same end and RAM).
-function countOff() {
-	stepper.stepAtFull = false;
-	if (wayOpen() && speed() === "full" && stepper.steppedOff < 0 && stepper.steps !== stepper.ffEntry)
-		stepper.steppedOff = stepper.steps;
+	CLOCK.set(!!mips);
+	if (mips)
+		CLOCK.setMips(mips);
 }
 
 function stopDriver() {
@@ -130,6 +109,18 @@ async function resume(now = false) {
 		replayFinish();
 		return;
 	}
+	// v86's own loop (real time) stops before the clock changes.
+	if (clockPicked() && emulator.is_running()) {
+		const em = emulator;
+		await em.stop();
+		if (em !== emulator)
+			return;
+	}
+	// Continue makes it another run: the status says so too.
+	const turn = stepper && wayPending(stepper);
+	clockGo(stepper);
+	if (turn)
+		dbgStatus("From here on this is another run than the untouched one: " + turn.text + ".");
 	if (wantStepped()) {
 		if (emulator.is_running())
 			await emulator.stop();
@@ -137,19 +128,8 @@ async function resume(now = false) {
 		setRunState("stepped");
 		stepCredit = now ? 1 : 0;
 		prevTick = 0;
-		CLOCK.set(!!clockMips());
 		scheduleDriver();
 	} else {
-		if (stepper && stepper.steppedOff >= 0) {
-			// Why the count stopped stays in front.
-			const why = /^(Counting switched off|Gave up after \d+ s of stepping)\./.exec(countNote);
-			const note = (why ? why[0] + " " : "") + "This run was stepped at instruction " + num(stepper.steppedOff) +
-				": the JIT from here is another run than one stepped on or one the JIT runs all the way (stepping and the JIT " +
-				"deliver the timer's interrupts at other instructions). ";
-			stepper.steppedOff = -1;
-			setCountNote(note);
-			dbgStatus(note);
-		}
 		if (stepper && runState !== "off")
 			stepper.markGap();
 		if (stepper)
@@ -162,8 +142,6 @@ async function resume(now = false) {
 				await em.stop();
 			if (em !== emulator)
 				return;
-			CLOCK.set(true);
-			CLOCK.setMips(clockMips()); // from here on (the menu changed while the JIT ran on real time)
 			inputMark(stepper, "jit");
 			setRunState("jit");
 			jitLoop();
@@ -174,9 +152,8 @@ async function resume(now = false) {
 				await jitFlush(stepper);
 			if (em !== emulator)
 				return;
-			if (stepper && CLOCK.virtual)
-				inputTaint(stepper, "the clock was switched to real time");
-			CLOCK.set(false);
+			if (stepper)
+				wayReal(stepper);
 			setRunState("jit");
 			emulator.run();
 		}
@@ -244,13 +221,17 @@ async function jitLoop() {
 				}
 				// A checkpoint for stepping back (R5); a replayed input due
 				// inside the next slice stops the JIT at its very count.
-				revJitTick(st);
-				const room = inputRoom(st);
-				jitChunk(st, false, room === Infinity ? Infinity : st.steps + room);
-				st.jitMilestones();
-				if (st.dead()) {
-					watchJitEnd();
-					return;
+				// A3j: paused while the stepper ran to the exact stop, it
+				// goes on stepping there; a slice of the JIT was another run.
+				if (!stopNear(st)) {
+					revJitTick(st);
+					const room = inputRoom(st);
+					jitChunk(st, false, room === Infinity ? Infinity : st.steps + room);
+					st.jitMilestones();
+					if (st.dead()) {
+						watchJitEnd();
+						return;
+					}
 				}
 				const stop = await jitExactStop(st, live, end0);
 				if (stop === "gone")
@@ -284,6 +265,9 @@ async function jitLoop() {
 		}
 	}
 }
+
+// The stepper was running to the stop whose text is on the screen.
+const stopNear = (st) => !st.jitMid && ((!!(st.textSeen & TEXT_PROMPT) && !st.prompt) || (!!(st.textSeen & TEXT_PANIC) && !st.end));
 
 // Debian's stops under the JIT (J3), exactly as stepping finds them: the
 // panic's last line is written about 250,000 instructions or more after
@@ -409,7 +393,7 @@ function driverTick() {
 	// stepped to its prompt had no history, and Step back said "it starts
 	// when the page steps the CPU").
 	const full = speed() === "full" && runTo === null;
-	const keep = !full || (counting && !entryPhase) || stepper.endAhead() || (stepper.stepAtFull && !entryPhase);
+	const keep = !full || (counting && !entryPhase) || stepper.endAhead() || (!wayFree(stepper) && !entryPhase && !replayActive());
 	if (keep)
 		revTick(stepper, full);
 	const room = Math.min(inputRoom(stepper), keep ? revRoom(stepper, full) : Infinity, revStepRoom(stepper));
@@ -456,9 +440,6 @@ function driverTick() {
 		pause(api.step.runToStopped(runToLabel, runTo.size, "stepped"));
 		return;
 	}
-	// The run's stop: the way on from it is decided anew, as the count's (A3h).
-	if (reason === "prompt" || reason === "end" || (reason === "hlt" && stepper.dead()))
-		stepper.stepAtFull = false;
 	if (reason === "prompt") {
 		setCounting(false);
 		flushScreen(); // v86 draws the screen only while it runs
@@ -475,7 +456,7 @@ function driverTick() {
 	if (counting && fastStepping() && countMs > COUNT_LIMIT_MS) {
 		setCounting(false);
 		setCountNote("Gave up after " + Math.round(countMs / 1000) + " s of stepping.");
-		countOff(); // the JIT from here (A3h)
+		wayCountOff(stepper); // the JIT from here (A3h)
 		if (speed() === "full" && runTo === null) {
 			updateDebugUi();
 			resume();
@@ -505,4 +486,4 @@ function driverTick() {
 // The page API's entries of this module (page.js).
 provide({ pause, resume });
 
-export { stopDriver, resetCounters, resume, pause, onVisibility, stepsOffJit, speedPicked, countOff };
+export { stopDriver, resetCounters, resume, pause, onVisibility, clockGo };

@@ -46,7 +46,8 @@ import { inputReset, INPUT, inputRestore } from "./replay.js";
 import { REV, RESTORED_WHY, revReset } from "./reverse.js";
 import { snapWorker, sha256Hex, SNAP_STORE, SNAP_DB, snapRecord, snapshots, snapKernelName, snapCount, snapById,
 	snapDepth, SNAP_DELTA_MAX, snapMeta, SNAP_LZ4_LEVEL, MAX_SNAPSHOTS, snapPagesText, snapFmtSize, snapBlob,
-	SNAP_EXT, snapCodec, setSnapshots, snapHow, snapRefused, snapIrq0Known, snapEntryTrue } from "./snaprecord.js";
+	SNAP_EXT, snapCodec, setSnapshots, snapHow, snapRefused, snapIrq0, snapEntryTrue } from "./snaprecord.js";
+import { waySave, wayTurn, wayRestore } from "./way.js";
 import { snapDiff, pageSnapView, renderSnapDiff, setSnapDiff } from "./snapdiff.js";
 import { buildFamily, recFamily, imageLabel } from "./buildmap.js";
 import { dbgStatus } from "./dbgtab.js";
@@ -245,13 +246,25 @@ async function saveSnapshot() {
 		if (em !== emulator)
 			throw new Error("the machine was replaced");
 		const meta = snapMeta(em, true);
+		// A3j: saved in the middle of what the JIT runs, it is another run
+		// than one not saved (the reset below), here and after a Restore.
+		const turn = stepper ? waySave(stepper) : null;
+		if (turn)
+			meta.stop.way.turns.push(turn);
 		const t0 = realNow();
 		let raw = em.v86.save_state(); // synchronous in v86 0.5.471 (the emulator's is an async wrapper)
 		const t1 = realNow();
 		// The machine goes on from the hidden state a Restore of this
-		// snapshot starts from, and the run says so (R4).
-		v86ResetHidden(em, "save");
-		inputReset(stepper, "a snapshot was saved");
+		// snapshot starts from, and the run says so (R4). A3j: not stepped
+		// back, where Continue goes forward on the recorded run from a
+		// checkpoint: this reset in its log made that another run.
+		if (!stepper || !stepper.behind()) {
+			v86ResetHidden(em, "save");
+			inputReset(stepper, "a snapshot was saved");
+			if (turn)
+				wayTurn(stepper, turn);
+			api.show.updateDebugUi();
+		}
 		const rawLen = raw.byteLength;
 		// Page hashes, the delta and LZ4 in the Worker; the state is
 		// transferred, not copied.
@@ -318,6 +331,11 @@ async function restoreSnapshot(s) {
 	}
 	SNAP.restored = "";
 	snapSay("Restoring “" + s.name + "”...");
+	// A3j: a running machine is paused meanwhile (its next slice ran between
+	// the new count and the new state) and goes on as the restored run does.
+	const running = runState === "jit" || runState === "stepped";
+	if (running)
+		await api.step.pause();
 	try {
 		// A fast-forward still running (a boot just started) would go on
 		// over the restored machine; one paused does not resume (A3d).
@@ -349,11 +367,13 @@ async function restoreSnapshot(s) {
 		if (s.meta && typeof s.meta.clock === "number") {
 			if (stepper && typeof s.meta.steps === "number")
 				stepper.steps = s.meta.steps;
+			// A3j: the snapshot's clock, also where another one is picked:
+			// that one counts when the machine moves (clockGo), and the page
+			// says what it makes of the run. (Real time: no rtcStart.)
 			const x = s.meta.clockExact;
-			if (x && CLOCK.virtual && x.mips === CLOCK.mips && stepper && typeof s.meta.steps === "number") {
-				CLOCK.base = x.base;
-				CLOCK.baseSteps = x.baseSteps;
-				CLOCK.off = s.meta.clock - realNow();
+			if (x && typeof s.meta.rtcStart === "number" && stepper && typeof s.meta.steps === "number") {
+				Object.assign(CLOCK, { virtual: true, stepper, mips: x.mips, base: x.base, baseSteps: x.baseSteps,
+					off: s.meta.clock - realNow() });
 			} else {
 				CLOCK.setTime(s.meta.clock);
 			}
@@ -389,8 +409,12 @@ async function restoreSnapshot(s) {
 		if (stepper && stepper.sinceEntry >= 0 && typeof s.meta.steps === "number" && stepper.sinceEntry <= s.meta.steps)
 			api.show.entryRestored();
 		// A3g: a count an older page may have got wrong is shown as not known.
-		if (stepper)
-			stepper.irq0Known = snapIrq0Known(s);
+		if (stepper) {
+			const q = snapIrq0(s);
+			stepper.irq0Known = q !== null;
+			if (q !== null)
+				Object.assign(stepper, { irq0: q, irq0Merged: q - s.meta.stop.irq0 || stepper.irq0Merged });
+		}
 		// The run goes on from the snapshot's input log (J4).
 		inputRestore(s.meta);
 		api.step.speedReset();
@@ -406,11 +430,17 @@ async function restoreSnapshot(s) {
 			setCounting(false);
 			setCountNote("A snapshot was restored: the counters stopped there.");
 		}
+		// The run goes the way its record says (A3j).
+		if (stepper && s.meta)
+			wayRestore(stepper, s.meta.stop && s.meta.stop.way, s.meta.run, s.meta.stop, stepper.steps,
+				{ real: !!s.meta.clockExact && typeof s.meta.rtcStart !== "number" });
 		// The Debugger's note (shown over the screen while paused) said why
 		// the machine stopped where it was before ("Paused at the reset
 		// vector.", a Run to): now it is here because of the Restore.
 		dbgStatus("Restored the snapshot “" + s.name + "”.");
-		if (runState === "paused" || runState === "stepped")
+		if (running)
+			api.step.resume(true);
+		else if (runState === "paused" || runState === "stepped")
 			api.step.afterStop();
 		SNAP.restored = s.id;
 		snapSay("Restored “" + s.name + "” (" + s.kernel + ").");
@@ -418,6 +448,8 @@ async function restoreSnapshot(s) {
 			api.show.inspect();
 	} catch (e) {
 		snapSay("restore_state failed: " + e);
+		if (running)
+			api.step.resume(true);
 	}
 }
 

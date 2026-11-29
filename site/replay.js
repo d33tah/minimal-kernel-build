@@ -39,6 +39,7 @@ import { emulator, stepper, runState, image, initrd, emuRam, prefSpeed, startPau
 import { setCmdlineFromUrl } from "./symimport.js";
 import { ffEnabled, ffOnTheWay } from "./fastforward.js";
 import { v86ResetHidden } from "./cpustate.js";
+import { wayRecord, wayRestore, wayReplayLeft, stopCount } from "./way.js";
 import { showHeader } from "./header.js";
 import { imageLabel, RB_SUFFIX } from "./buildmap.js";
 import { MSET, CLOCKS, SPEEDS, setSettings, cmdline, setCmdline, addRam, setGuestKeys } from "./machtab.js";
@@ -321,6 +322,8 @@ function inputBoot(em) {
 	if (INPUT.next) {
 		INPUT.replay = { run: INPUT.next, i: 0, mode: null, late: [], ignored: 0, done: false };
 		INPUT.next = null;
+		if (stepper)
+			stepper.way.replay = true;
 		runStatus("Replaying " + runLabel(INPUT.replay.run) + "...", "running");
 	}
 	renderRunInfo();
@@ -380,6 +383,9 @@ function runNow() {
 		// replay can stop inside (runCheck refuses it).
 		...(ffOnTheWay(stepper) ? { preEntry: true } : {}),
 		log: INPUT.log.map((e) => ({ ...e })), taint: INPUT.taint, end: runEnd(stepper),
+		// A3j: what decides where it goes on, which the log alone does not
+		// say (way.js).
+		way: wayRecord(stepper),
 	};
 }
 
@@ -498,6 +504,11 @@ function replayFinish() {
 	runStatus(text + (rp.ignored ? " " + rp.ignored + " scancode" + (rp.ignored === 1 ? "" : "s") + " typed during the replay were ignored." : ""),
 		rp.ok ? "match" : "differ");
 	setCounting(false);
+	// A3j: the run goes on as the recorded one does.
+	if (rp.ok)
+		wayRestore(st, rp.run.way, rp.run, null, st.steps, { stopAt: stopCount(st) });
+	else
+		wayReplayLeft(st, rp.run, "the replay differed from its recording");
 	api.step.pause(rp.ok ? "Replay finished: the same state as recorded." : "Replay finished: differs from the recording (" + rp.why + ").");
 }
 
@@ -515,6 +526,7 @@ function replayEndsBeforeEntry() {
 	rp.done = true;
 	rp.ok = false;
 	rp.why = "it ends before the kernel entry";
+	st.way.replay = false;
 	const why = runPreEntryWhy(rp.run.end.at, st.sinceEntry);
 	runStatus("Cannot replay " + runLabel(rp.run) + ": " + why + ". The machine is at the kernel entry of a new boot " +
 		"with the run's settings; Continue runs that boot.", "error");
@@ -531,6 +543,8 @@ function replayStop(why) {
 	rp.done = true;
 	rp.ok = false;
 	rp.why = why;
+	if (stepper)
+		wayReplayLeft(stepper, rp.run, "");
 	runStatus("Replay " + why + " at instruction " + (stepper ? stepper.steps.toLocaleString("en") : "?") + ".", "stopped");
 	INPUT.taint = { at: stepper ? stepper.steps : 0, t: CLOCK.now(), why: "replay " + why };
 }

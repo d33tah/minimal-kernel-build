@@ -9,6 +9,7 @@ import { image, initrd, stepper, counting, provide } from "./page.js";
 import { pageWalk } from "./cpustate.js";
 import { INPUT, runNow } from "./replay.js";
 import { ffTarget } from "./fastforward.js";
+import { wayRecord } from "./way.js";
 
 const MAX_SNAPSHOTS = 8;  // kept in memory when they cannot be stored
 const SNAP_DB = "mkb-snapshots";
@@ -78,7 +79,9 @@ function snapMeta(em, withRun = false) {
 		// decides also where the log has no mode yet (A3d: a run stopped
 		// before its first resume was restored under the JIT).
 		...(stepper ? { stop: { text: stepper.text.slice(), textSeen: stepper.textSeen, idleMs: stepper.idleMs, ...stepper.stagesNow(),
-			stepped: counting || (INPUT.mode === "stepped" && stepper.behind()) } } : {}),
+			stepped: counting || (INPUT.mode === "stepped" && stepper.behind()),
+			// A3j: what decides where the run goes from here (way.js).
+			way: wayRecord(stepper) } } : {}),
 		screen: snapScreen(), ...(CLOCK.virtual ? GUEST.state() : {}), ...(withRun ? { run: runNow() } : {}) };
 }
 
@@ -123,12 +126,16 @@ const SNAP_REFUSED = "Restore and Replay are off: an older version of this page 
 // The boot settings that decide where the kernel entry is.
 const BOOT_KEYS = ["kernel", "initrd", "ram", "cmdline", "clock", "rtc", "seed"];
 const sameBoot = (a, b) => !!a && !!b && BOOT_KEYS.every((k) => String(a[k]) === String(b[k]));
-// Kernel entries this page's fast-forward reached: { key, boot, at }.
+// Kernel entries this page's fast-forward reached: { key, boot, at, merged }
+// (merged: Stepper.irq0Merged of a fast-forward that ran all the way from
+// the reset vector, else null: a Run to's can start later, over fewer periods).
 const entriesSeen = [];
+const ffWhole = (way, entry) => !!way && !!way.hist && way.hist.length > 0 && way.hist[0].kind === "ff" &&
+	(way.hist.length === 1 || way.hist[1].at >= entry);
 function snapEntrySeen(at) {
-	const boot = INPUT.settings, p = image && image.snapKeyP;
+	const boot = INPUT.settings, p = image && image.snapKeyP, merged = ffWhole(stepper.way, at) ? stepper.irq0Merged : null;
 	if (boot && p)
-		p.then((key) => { if (key) entriesSeen.push({ key, boot, at }); });
+		p.then((key) => { if (key) entriesSeen.push({ key, boot, at, merged }); });
 }
 // The count at the kernel entry of s's kernel and boot, where known for sure.
 function snapEntryKnown(s) {
@@ -190,22 +197,38 @@ function snapRefused(s) {
 	return before && differs ? SNAP_REFUSED : "";
 }
 
-// A3g: whether s's IRQ0 count is the true one for its run. Pages before A3g
+// A3j: how many periods of the PIT the fast-forward of s's boot, from the
+// reset vector, ran over (Stepper.irq0Merged), or null when not known.
+function snapMerged(s) {
+	const run = s.meta.run;
+	if (!run || run.paused)
+		return null;
+	const e = entriesSeen.find((x) => x.key === s.kernelKey && x.merged !== null && sameBoot(x.boot, run));
+	const o = e ? null : snapshots.find((x) => x.kernelKey === s.kernelKey && x.meta && x.meta.stop && typeof x.meta.stop.irq0Merged === "number" &&
+		x.meta.stop.irq0Exact && ffWhole(x.meta.stop.way, x.meta.stop.sinceEntry) && sameBoot(x.meta.run, run));
+	return e ? e.merged : o ? o.meta.stop.irq0Merged : null;
+}
+
+// A3g: s's IRQ0 count, the true one for its run, or null when not known. Pages before A3g
 // counted twice the raises of the fast-forward's last slice, which it runs
 // again stepped from the slice's start up to the kernel entry (Debian: 15,
 // its prompt at 25,664 for 25,649). A record says so since A3g (irq0Exact);
 // before, the count is right only for a boot that had no fast-forward to the
 // entry (one started paused, ?fastforward=0, or one whose JIT did not run
-// that way); records from before A3c have no count at all.
-function snapIrq0Known(s) {
+// that way); records from before A3c have no count at all. A3j: pages
+// before it did not count the periods the fast-forward ran over
+// (Debian+initrd: 30,808 at its prompt for 30,812), so a count of theirs
+// from a fast-forward boot is known only with that number.
+function snapIrq0(s) {
 	const m = s.meta, stop = m && m.stop, run = m && m.run;
-	if (!stop || typeof stop.irq0 !== "number")
-		return false;
-	if (typeof stop.irq0Exact === "boolean")
-		return stop.irq0Exact;
-	if (stop.jitBeforeEntry === false)
-		return true;
-	return !!run && (run.paused === true || run.fastforward === false);
+	if (!stop || typeof stop.irq0 !== "number" || stop.irq0Exact === false)
+		return null;
+	if (typeof stop.irq0Merged === "number" || stop.jitBeforeEntry === false)
+		return stop.irq0;
+	if (stop.irq0Exact !== true)
+		return run && (run.paused === true || run.fastforward === false) ? stop.irq0 : null;
+	const merged = run && run.fastforward === false ? 0 : snapMerged(s);
+	return merged === null ? null : stop.irq0 + merged;
 }
 
 // A stored snapshot as the Worker takes it (snapworker.js); a delta with
@@ -276,4 +299,4 @@ const snapById = (id) => snapshots.find((s) => s.id === id) || null;
 
 export { MAX_SNAPSHOTS, SNAP_DB, SNAP_STORE, SNAP_LZ4_LEVEL, snapshots, setSnapshots, SNAP_DELTA_MAX, snapCodec,
 	SNAP_EXT, snapHow, snapFmtSize, sha256Hex, snapKernelName, snapRecord, snapMeta, snapCount, snapBlob, snapDepth,
-	snapPagesText, snapUnpack, snapWorker, setSnapWorker, snapById, snapRefused, snapEntrySeen, snapIrq0Known, snapEntryTrue };
+	snapPagesText, snapUnpack, snapWorker, setSnapWorker, snapById, snapRefused, snapEntrySeen, snapIrq0, snapEntryTrue };

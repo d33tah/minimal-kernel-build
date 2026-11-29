@@ -7,6 +7,7 @@
 
 import { Frames } from "./frames.js";
 
+const PIT_KHZ = 1193.1816666; // v86's src/pit.js OSCILLATOR_FREQ, per ms
 const VGA_TEXT = 0xb8000;
 const VGA_TEXT_BYTES = 80 * 25 * 2;
 // The whole 32 KiB text window: Linux's vgacon scrolls by moving the
@@ -60,32 +61,30 @@ class StepperBase {
 		this.exit = null;        // first exit/exit_group syscall: { code, ...snapshot }
 		this.end = null;         // { kind: "panic" | "halt", ...snapshot }
 		this.stepToEnd = false;  // A3b: endAhead() after the run went another way
-		// A3h: the run steps on at full speed with the count off, as it did
-		// past the kernel entry: the boot stepped there (the entry phase) and
-		// the stepping went on. A stop and Continue keep it; the JIT from
-		// there was another run (the minified Linux halted at 2,129,295 for
-		// its panic at 2,129,674; Debian's prompt 62 M instructions late).
-		// A speed, count or clock picked decides again (runto.js).
-		this.stepAtFull = false;
-		// A3h: where a Step or a Run to stopped a run that goes on with the
-		// JIT (-1: none since): stepping and the JIT deliver the timer's
-		// interrupts at other instructions, so from there it is another run
-		// than one not stopped (the minified Linux: Run to start_kernel, then
-		// the JIT, halted at 2,129,295; the JIT from the reset vector at
-		// 2,129,385). Continue says so (run.js).
-		this.steppedOff = -1;
-		// A3i: the JIT ran this run (not the fast-forward to the entry); kept
-		// in a snapshot. jitAfterEntry is this machine's, for what it recorded.
-		this.jitRan = false;
-		// A3i: the count at which the fast-forward reached the entry (-1: none):
-		// the JIT from right there is a boot's with the count off.
-		this.ffEntry = -1;
+		// A3j: what decides where this run goes, and whether it is the
+		// untouched one (way.js, which fills it in: boot.js). jitAfterEntry
+		// above is this machine's, for what it recorded.
+		this.way = null;
+		// The JIT is in the middle of what it runs: its last slice was the
+		// last thing that ran and its hidden state was not reset since.
+		this.jitMid = false;
+		// That reset was one of the JIT's own checkpoints (reverse.js), which
+		// the untouched run has too.
+		this.jitPlanned = false;
+		// "ff" or "ffto" while the fast-forward to the entry runs (the boot's,
+		// a Run to's), "bp" while a Run to runs the JIT with breakpoints.
+		this.within = "";
+		// The boot's fast-forward was held and has not gone on.
+		this.ffHeld = false;
 		this.panicEntered = null; // snapshot when EIP first entered panic()
 		this.panicBudget = 50e6;  // instructions after that without an end
 		this.lastTimers = 0;
 		this.idleMs = 0;         // virtual time skipped while halted
 		this.irq0 = 0;           // timer interrupts (IRQ0) raised by the PIT
 		this.irq0Known = true;   // A3g: false after restoring a record whose count may be wrong
+		// A3j: the periods of the PIT the fast-forward to the entry ran over
+		// with another one (countMerged()): in irq0 already.
+		this.irq0Merged = 0;
 		// Reverse execution (R2, reverse.js): after stepping back, the
 		// instructions up to `ahead` (the furthest count reached) run again
 		// without being recorded again (rerun); what was recorded after the
@@ -99,8 +98,33 @@ class StepperBase {
 				this.irq0++;
 			raise(irq);
 		};
+		this.countMerged(cpu.devices.pit);
 		this.setSymbols([]);
 		this.hookVga();
+	}
+
+	// A3j: v86's PIT raises IRQ0 once per timer check, however many of its
+	// periods have passed since the last one (pit.js timer(): did_rollover,
+	// then one device_raise_irq). Stepping checks every 1,024 instructions,
+	// so it raises one for each. The fast-forward to the kernel entry checks
+	// between two slices of the JIT, and some run longer than a period (the
+	// BIOS's 54.9 ms, 549,254 instructions at 10/us): Debian+initrd's
+	// decompressor has four checks with two periods behind them (at
+	// 1,264,167,373, 1,267,236,376, 1,625,679,301 and 1,630,412,715), and its
+	// count was 4,221 at the entry for the 4,225 of the same run stepped. No
+	// guest code takes those interrupts (they are off there): only the count
+	// differs, so the periods run over are counted.
+	countMerged(pit) {
+		const timer = pit.timer;
+		pit.timer = (now, noIrq) => {
+			if (!noIrq && (this.within === "ff" || this.within === "ffto") && pit.counter_enabled[0] && pit.counter_mode[0] !== 0) {
+				const ticks = Math.floor(PIT_KHZ * (now - pit.counter_start_time[0])) - pit.counter_start_value[0];
+				const n = ticks > 0 ? Math.floor((ticks - 1) / pit.counter_reload[0]) : 0;
+				this.irq0 += n;
+				this.irq0Merged += n;
+			}
+			return timer.call(pit, now, noIrq);
+		};
 	}
 
 	// Code symbols ({paddr, size, name}, sorted by paddr) for the symbol
@@ -194,7 +218,7 @@ class StepperBase {
 		if (beforeEntry)
 			this.jitBeforeEntry = true;
 		else
-			this.jitAfterEntry = this.jitRan = true;
+			this.jitAfterEntry = true;
 	}
 
 	// No observed path across what the stepper did not run (the JIT, a
@@ -230,8 +254,8 @@ class StepperBase {
 	// A3b: the stages reached so far, kept in a snapshot (restoreStops).
 	stagesNow() {
 		return { endAhead: this.endAhead(), found: this.milestones.map((m) => m.found), sinceEntry: this.sinceEntry,
-			exit: this.exit, panicEntered: this.panicEntered, irq0: this.irq0, irq0Exact: this.irq0Known, jitBeforeEntry: this.jitBeforeEntry,
-			stepAtFull: this.stepAtFull, entryKnown: this.entryKnown, jitRan: this.jitRan };
+			exit: this.exit, panicEntered: this.panicEntered, irq0: this.irq0, irq0Exact: this.irq0Known, irq0Merged: this.irq0Merged, jitBeforeEntry: this.jitBeforeEntry,
+			entryKnown: this.entryKnown };
 	}
 
 	// A3i: the count at the kernel's link entry after a Restore (at: the
@@ -367,12 +391,6 @@ class StepperBase {
 		// machine's own boot may have done otherwise.
 		if (typeof stop.jitBeforeEntry === "boolean")
 			this.jitBeforeEntry = stop.jitBeforeEntry;
-		// A3h: the way the snapshot's run went on at full speed (older
-		// records: decided by the settings, as before).
-		this.stepAtFull = stop.stepAtFull === true;
-		if (typeof stop.jitRan === "boolean")
-			this.jitRan = stop.jitRan;
-		this.steppedOff = -1;
 		for (const key of ["exit", "panicEntered"])
 			if (!this[key] && stop[key])
 				this[key] = stop[key];
@@ -382,6 +400,7 @@ class StepperBase {
 		this.idleMs = stop.idleMs;
 		if (typeof stop.irq0 === "number")
 			this.irq0 = stop.irq0;
+		this.irq0Merged = stop.irq0Merged || 0;
 		this.uniqueOff = true;
 		this.vgaDirty = false;
 	}

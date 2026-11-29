@@ -509,7 +509,15 @@ class Stepper extends StepperBase {
 	run(n, stopPhys = -1, budgetMs = Infinity, leave = undefined) {
 		if (typeof api.step.revMark === "function")
 			api.step.revMark(this, "step"); // R5: the run goes on stepped from here
+		// What this run() moves the machine past where the run had got to
+		// (stepped back, the recorded run comes first): way.js.
+		const from = this.behind() ? this.ahead : this.steps, idle = this.idleMs;
 		const r = this.runOn(n, stopPhys, budgetMs, leave);
+		const moved = this.steps > from || (this.idleMs !== idle && this.steps === from);
+		if ((moved || this.steps < from) && !api.step.REV.inJit)
+			this.jitMid = false;
+		if (moved)
+			api.step.wayMoved(this, "step", from, true);
 		if (typeof api.events.MEV === "object")
 			api.events.MEV.tick(this); // memevents.js checking mode
 		return r;

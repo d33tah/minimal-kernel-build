@@ -498,6 +498,9 @@ function v86ResetHidden(em, where) {
 	f(where === "restore" ? 1 : 0);
 	// R5: the JIT checkpoints' spacing counts from the last reset.
 	api.step.REV.jitMs = 0;
+	api.step.REV.resetAt = stepper ? stepper.steps : 0;
+	if (stepper)
+		stepper.jitMid = false;
 }
 
 // emulator.restore_state() with the v86 0.5.471 restore bugs worked

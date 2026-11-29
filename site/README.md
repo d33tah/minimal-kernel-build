@@ -2306,7 +2306,8 @@ JavaScript drives the CPU:
   so the Machine tab shows an ETA (from the count this
   browser last measured, else a built-in estimate) and the symbol the CPU
   is in.
-- **Full speed.** `?speed=full`, or picking "full (JIT)" (the choice is
+- **Full speed.** `?speed=full`, or picking "full" (the menu says what it
+  does: "full (stepped)" or "full (JIT)", see "what decides a run", way.js; the choice is
   kept in `localStorage`; `?speed=` overrides it): with **count** on, the
   whole boot is stepped in the background from the reset vector until
   "Hello, World!" and "Still alive" are both in VGA text memory at 0xb8000
@@ -3668,7 +3669,8 @@ Save refuses that stretch and says why: a restored machine has no JIT state
 and cannot repeat the slices. A step, keys or a patch made at such a pause
 start another run, stepped from there. "From 1 MiB" counts from the entry
 the fast-forward runs to (Debian's 16 MiB), and a stage after a restored
-point shows as not reached until the run gets there. Suite `preentry` (job
+point shows as not reached until the run gets there. (A speed, count or
+clock picked there counts from the entry on, plan A3j.) Suite `preentry` (job
 `kit`) drives these through the page.
 
 Snapshots stored by older versions of the page can come from that stretch.
@@ -3792,6 +3794,77 @@ the Source sheet open at 390 px the page scrolls 60 px further, so the menu
 toggle covers nothing at its end (it sat over the build line's "· run").
 Suite `pickway` (job `kit`) drives these through the page, `preentry_old`
 the older record.
+
+What decides a run is kept in one place, `stepper.way` (way.js, plan A3j),
+in place of `stepAtFull`, `steppedOff` and `jitRan` above, and what the page
+says about a run is derived from it: whether this is the untouched run (the
+same boot, let run to its stop), what Continue would make of it, what full
+speed is, and which stages the JIT may have run. Besides the boot settings
+and the inputs in the log (keys, patches) a run is decided by:
+
+- its way, stretch by stretch: the fast-forward to the entry, stepping, the
+  JIT in slices, a Run to with the JIT and breakpoints, v86's own loop on
+  real time. Where stepping pauses and how fast it goes decide nothing, nor
+  does a Pause between two slices of the JIT;
+- where the JIT's slices end: where it started, and the resets of v86's
+  hidden JIT state. A Save, a Restore, and a Step back to a stepped
+  checkpoint reset it, and so do the JIT's own checkpoints, at counts that
+  follow from the last reset (`REV.resetAt`, `REV.jitMs`; `?revjitk=` moves
+  them), so the untouched run has those too. A saved and a restored run
+  have them at the same counts;
+- the clock: its rate, where each rate began, and real time;
+- how it goes on: whether the count steps it up to the stop, and whether the
+  JIT may run it at full speed with the count off (a boot that way, the
+  count switched off at full speed, or past the stop).
+
+A control that is picked changes nothing until the machine moves. The clock
+is set in `clockGo` (run.js) when it does, on the fast-forward at the kernel
+entry; before, picking another clock dropped the JIT's checkpoints at once
+(Debian's prompt at 1,516,509,139 after picking one and picking it back, for
+1,508,693,176), and real time ran on while paused. Every stretch the machine
+runs goes through `wayMoved`, which compares it with the untouched run's
+there. A difference is a turn (`way.turns`), kept with its count and
+reason. `wayPending` is the turn Continue would make: it is said while the
+machine is paused and gone when the control is picked back. A count
+switched off and on again goes on counting; once the JIT has run, the count
+line says that the count starts with the next boot. Saving in the middle
+of what the JIT runs is a turn. Saving stepped back does not reset the JIT's
+state any more: Continue goes forward on the recorded run from a checkpoint,
+and that reset in its log made it another run. A Pause while the stepper
+runs to the JIT's exact stop goes on stepping there. A Run to from a pause
+on the fast-forward goes on with the fast-forward's own slices. A Restore
+pauses a running machine first. Past its stop the untouched run has ended,
+and nothing is a turn.
+
+Snapshots (`meta.stop.way`), run files, bookmarks and replays (`run.way`)
+keep it, and a Restore puts back the snapshot's clock too: another one
+picked is said and counts from Continue. A replay that matched goes on as its
+run does (no JIT checkpoint until one is due). For an older record `wayOld`
+reads its log, its clock change and, since A3i, `stop.jitRan`. One saved
+under the JIT was reset by its Save. What such a record does not say is said
+to be not known.
+
+v86's PIT raises IRQ0 once per timer check, however many of its periods have
+passed. Stepping checks every 1,024 instructions, so it raises each one. The
+fast-forward checks between JIT slices, and some are longer than a period
+(549,254 instructions at 10/µs, the BIOS's 54.9 ms). Measured on
+Debian+initrd with a hook on each check: four checks with two periods behind
+them, 4,221 raises at the kernel entry for 4,225 stepped, with the same RAM
+and clock (30,808 and 30,812 at the prompt). The fast-forward now counts the
+periods it runs over (`Stepper.irq0Merged`). A count in a record from a
+fast-forward boot of a page before A3j is known only where this page has
+seen that boot's number or another record of it has it.
+
+Beside the Source panel the Quests tab has one column up to 1835 px, and the
+About tab's legend follows its own width. The Machine tab's lines keep the
+menu toggle's column free at every width. Suites `ways` and `ways_debian`
+drive a table of speed, clock, count, Step, Step back, Run to, Save, Restore
+and reload through the page's own controls, and compare each end (count, EIP,
+RAM, registers, clock, IRQ0) and what the page says with the untouched run
+of the same boot. Suite `oldway` (job `kit`) does it with records that 658155e08 and
+8be32daf3, the last page before A3j, made with their own buttons. Suite
+`narrow` checks every tab at three sizes, with and without the panel, and
+`pickway` compares Debian+initrd's two ways.
 
 Tests: `test_hotpatch.mjs` (job `kernels`, Node and clang.wasm): hello's
 `put_line` and `hello_main` (a new string, the call to the kernel's

@@ -244,11 +244,6 @@ function regsView() {
 let etaSec;
 
 // The counters table and the line under it (MV.counters).
-function renderCounters() {
-	if (countersPart())
-		MV.changed();
-}
-
 function countersPart() {
 	if (!stepper)
 		return mvPut("counters", { rows: [], text: !emulator ? "" : "Not counted: " + (wasmPatchError || "no debugger") + ".",
@@ -777,5 +772,5 @@ provide({ currentPhys, renderContext, speedReset, updateDebugUi, syncSrcToggle, 
 	runBadgeOpen, renderRunBadgePwa, entryRestored });
 
 export { REF_KEY, regsView, renderContext, updateDebugUi, clockMips, finishEntry, entryRestored, speed, speedReset, flushScreen, watchJitEnd,
-	endText, fastStepping, highRate, COUNT_LIMIT_MS, SPEED_KEY, renderClock, MIPS_KEY, renderCounters, COUNT_KEY, entryInfo,
+	endText, fastStepping, highRate, COUNT_LIMIT_MS, SPEED_KEY, renderClock, MIPS_KEY, COUNT_KEY, entryInfo,
 	syncSrcToggle, watchPanicText, sampleSpeed, SPEED_SAMPLE_MS, loadVersion, initRunBadge };

@@ -126,8 +126,6 @@ function turnFor(st, kind, clean = true, last = wayLast(st), at = st.steps) {
 			return kind === "step" && w.boot === "step" ? null : { why: "ff" };
 		return kind === w.boot ? null : { why: kind, entry: at === st.sinceEntry };
 	}
-	if (k === "real")
-		return null;
 	if (k !== kind)
 		return { why: kind };
 	// After a Run to with breakpoints the JIT starts anew: that turn's doing.

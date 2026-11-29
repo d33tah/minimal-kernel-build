@@ -144,6 +144,24 @@ def ow_spacing(browser, base, problems, r):
         ctx.close()
 
 
+def ow_irq0(ctx, base, rid, irq0, problems, tag, r):
+    """8be32daf3's record at Debian's prompt, whose IRQ0 count was not known
+    (ow_restored): once this page's own record of the same boot is stored,
+    a page that has not booted it knows the count, irq0."""
+    jscov.hold()
+    try:
+        own = Row(ctx.new_page(), base, DEBIAN, "&speed=full&count=0", problems, tag)
+        own.open()
+        for op in DP + ["save"]:
+            own.do(op, 1500)
+    finally:
+        jscov.release()
+    row = restored(ctx, base, DEBIAN, "&paused=1", ["count:off", "speed:full"], rid, problems, tag)
+    r["prompt, with a newer record"] = line = row.page.text_content("#vclock")
+    if f"IRQ0 \u00d7{irq0:,}" not in line:
+        problems.append(f"{tag}: the prompt's record with a newer record of its boot: {line!r}, want {irq0:,}")
+
+
 def ow_restored(ctx, base, records, sha, problems, tag, r):
     """Debian's records restored in a page with coverage (it only restores).
     658155e08 left the fast-forward at the pause: the JIT's first stretch
@@ -232,6 +250,8 @@ def ow_jit(browser, base, old, sha, problems, r):
             jscov.release()
             held[0] = False
             ow_restored(ctx, base, records, sha, problems, tag, r)
+            if sha != "658155e08":
+                ow_irq0(ctx, base, records["prompt"], ref["irq0"], problems, tag, r)
         finally:
             ctx.close()
     finally:

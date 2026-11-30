@@ -810,7 +810,9 @@ button.rbgo:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
    the run controls wrap to its right edge, where the toggle is, so they keep
    its column free (A3g: the toggle sat over the speed picker at 844x390). */
 body:has(> .srcpanel:not([hidden])) .runbar { padding-right: 3.4rem; }
-body:has(> .srcpanel:not([hidden])) #kernel { max-width: calc(100vw - min(46rem, 50vw) - 24px - 3.4rem); }
+@media (min-width: 641px) {
+	body:has(> .srcpanel:not([hidden])) #kernel { max-width: calc(100vw - min(46rem, 50vw) - 24px - 3.4rem); }
+}
 /* A3h: the Machine tab's lines under the run controls keep that column free
    too, beside the panel and on a phone (the toggle sat over the counters'
    "from reset" values, the clock and RTC lines, the entry line and the end

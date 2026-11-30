@@ -67,6 +67,13 @@ def nr_tabs(browser, base, shots, problems, r, size, scheme):
                       return [r('kernel').right, r('runbadge_toggle').left]; }""")
                     if k[0] > k[1]:
                         problems.append(f"{how}: the Kernel picker ends at {k[0]:.0f}, the menu toggle starts at {k[1]:.0f}")
+                if t == "machine":
+                    # A phone's sheet is below the page and takes none of its width.
+                    wide = page.evaluate("document.getElementById('kernel').getBoundingClientRect().width")
+                    if not panel:
+                        alone = wide
+                    elif name == "390" and wide != alone:
+                        problems.append(f"{how}: the Kernel picker is {wide:.0f} px wide, {alone:.0f} without the panel")
                 if t == "machine" and (name != "390" or not panel):
                     hits = page.evaluate(TEXT_UNDER_TOGGLE_JS, ["#vclock", "#guest_in", "#entry_info", "#end_banner", "#count_info"])
                     if hits:

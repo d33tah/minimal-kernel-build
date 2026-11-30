@@ -67,6 +67,18 @@ def boot_url(b):
             ("" if b["ff"] else "&fastforward=0"))
 
 
+# v86's own loop is started by emulator.run() only: a hook on it, not the
+# page's record, says whether it ran since the last look (OWN_TAKE_JS).
+OWN_HOOK_JS = """() => { const e = window.MKB && MKB.emulator;
+  if (!e || e.ownHook) return;
+  const run = e.run;
+  e.ownHook = true;
+  e.run = function (...a) { e.ownRan = true; return run.apply(this, a); }; }"""
+OWN_TAKE_JS = """() => { const e = window.MKB && MKB.emulator, ran = !!(e && e.ownRan);
+  if (e) e.ownRan = false;
+  return ran; }"""
+
+
 class Machine:
     """Which run the machine is: its boot and, for one paused at the reset
     vector, the menus when it first moved (they are its boot's)."""
@@ -114,6 +126,8 @@ class Rnd(Row):
         k, _, a = op.partition(":")
         before, picks = self.page.evaluate("[MKB.stepper.steps, MKB.runState]"), self.picks()
         stopped = page.evaluate(STOPPED_JS)
+        page.evaluate(OWN_HOOK_JS)
+        page.evaluate(OWN_TAKE_JS)
         if k in ("stepn", "backn"):
             show_tab(page, "debugger")
             page.fill("#dbg_n", a)
@@ -224,6 +238,9 @@ class Rnd(Row):
             m.reclocked = False
         if not self.page.evaluate("MKB.CLOCK.virtual"):
             m.real = True
+        # It can start and stop between two looks (seed 631: on a halted CPU).
+        if self.page.evaluate(OWN_TAKE_JS):
+            self.own = True
         # v86's own loop can reach the end between two looks: halted for good
         # with fewer instructions counted than the kernel's entry takes.
         if m.real and self.kernel == MINI and after[0] < 1.4e6 and self.page.evaluate("MKB.stepper.dead()"):
@@ -243,8 +260,8 @@ class Rnd(Row):
         still(self.page)
 
     def look_running(self):
-        s = self.page.evaluate("[MKB.runState, MKB.CLOCK.virtual]")
-        if s[0] == "jit" and not s[1]:
+        s = self.page.evaluate("[MKB.runState, MKB.CLOCK.virtual, MKB.stepper.dead()]")
+        if s[0] == "jit" and not s[1] and not s[2]:
             self.own = True
 
     def loaded(self):

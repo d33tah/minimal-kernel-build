@@ -349,16 +349,16 @@ run.js	117	809d7cec	the machine replaced (Boot) while resume awaited em.stop() b
 run.js	126	7d7e94f8	switching to stepped while v86's own loop runs (real-time clock at full speed, then a slower speed): the clock change and speed change paths pause first in every suite
 run.js	142	ca1afe12	resume on the virtual clock while v86's own loop is still running: the clock switch to virtual pauses v86 first
 run.js	144	809d7cec	the machine replaced (Boot) while resume awaited em.stop(): a race that cannot be forced
-run.js	152	11100745	pending JIT input slices when switching to v86's own loop: only after typed keys on the virtual clock just before the switch; a timing race
-run.js	154	809d7cec	the machine replaced while resume awaited jitFlush: a race
-run.js	213	6385ca18	jitLoop: the machine paused or replaced while it flushed pending inputs: a race
-run.js	241	1de27799	jitLoop after jitExactStop reported "gone" (the run paused or replaced during the exact stop): a race
-run.js	286	52fbcd10	jitExactStop entered with an end already set by the slice that just ran: the slice stops at the end and the loop checks st.dead() before calling it
-run.js	321	890e28b8	the exact stop's stepper loop finding the run paused or replaced between its slices: a race
-run.js	328	7f4f045e	pause() without a ready machine: the Pause control is disabled then; a race with Boot
-run.js	381	b861b10d	driverTick after the run left stepped mode: the driver timer is cleared when it does; a timer already queued is the only way in (race)
-run.js	447-451	58473613	sometimes: a Run to or a counted run that reaches the initramfs prompt while stepping (not under the JIT): the exactstop suite's stepped stretch reaches it; ran in runs 43600287802, 43602952211 and 43605289270 (exactstop coverage job), not in 43588908776 nor 43611610762
-run.js	484	c3b4c4eb	a hlt with interrupts on (waiting for the timer) while stepping: no shipped kernel idles with hlt in its stepped part (they end with hlt and interrupts off)
+run.js	157	11100745	pending JIT input slices when switching to v86's own loop: only after typed keys on the virtual clock just before the switch; a timing race
+run.js	159	809d7cec	the machine replaced while resume awaited jitFlush: a race
+run.js	218	6385ca18	jitLoop: the machine paused or replaced while it flushed pending inputs: a race
+run.js	246	1de27799	jitLoop after jitExactStop reported "gone" (the run paused or replaced during the exact stop): a race
+run.js	291	52fbcd10	jitExactStop entered with an end already set by the slice that just ran: the slice stops at the end and the loop checks st.dead() before calling it
+run.js	326	890e28b8	the exact stop's stepper loop finding the run paused or replaced between its slices: a race
+run.js	333	7f4f045e	pause() without a ready machine: the Pause control is disabled then; a race with Boot
+run.js	386	b861b10d	driverTick after the run left stepped mode: the driver timer is cleared when it does; a timer already queued is the only way in (race)
+run.js	452-456	58473613	sometimes: a Run to or a counted run that reaches the initramfs prompt while stepping (not under the JIT): the exactstop suite's stepped stretch reaches it; ran in runs 43600287802, 43602952211 and 43605289270 (exactstop coverage job), not in 43588908776 nor 43611610762
+run.js	489	c3b4c4eb	a hlt with interrupts on (waiting for the timer) while stepping: no shipped kernel idles with hlt in its stepped part (they end with hlt and interrupts off)
 runto.js	41	1d380376	doStep without a stepper or during a reverse step: the Step control is disabled then
 runto.js	44	0b4124ba	doStep when the machine went away while pausing: a race with Boot
 runto.js	76-78	eafb485c	Step's own 5 s check: stepper.run gets the time left as its own limit and returns "time" first; this only fires when a slice ends by count just after 5 s (the 5 s limit itself is tested: misc panic_text)

@@ -145,6 +145,11 @@ async function resume(now = false) {
 			inputMark(stepper, "jit");
 			setRunState("jit");
 			jitLoop();
+		} else if (stepper && stepper.dead()) {
+			// Halted for good: v86's own loop has nothing to run, and the
+			// count stays true (A3k).
+			setRunState("jit");
+			watchJitEnd();
 		} else {
 			// Real time: v86's own loop, with v86's own compiling.
 			const em = emulator;

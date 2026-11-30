@@ -362,6 +362,35 @@ def wr_real(browser, base, problems, r):
         not_counted(row, "reloaded, restored", r)
 
 
+def wr_real_halted(browser, base, problems, r):
+    """Real time picked after the CPU halted for good, then Continue: v86's
+    own loop has nothing to run, so the count stays true. Also after a Step
+    back, where Continue first goes back to the halt (rndway seed 631)."""
+    for back in (False, True):
+        tag = "halted, real time" + (", after a Step back" if back else "")
+        with Page(browser, base, MINI, boot(count=0, paused=1), problems, tag) as row:
+            row.act("toend", 120)
+            end = shown(row)
+            for op in ("clock:real", *(("back",) if back else ())):
+                row.act(op, 60)
+            # (The step "end" does not press Continue at the end.)
+            row.page.evaluate("() => { const e = MKB.emulator, run = e.run; e.run = function (...a) { e.startedHere = true; return run.apply(this, a); }; }")
+            show_tab(row.page, "machine")
+            row.page.click("#dbg_continue")
+            row.page.wait_for_timeout(1500)
+            still(row.page)
+            if row.page.evaluate("!!MKB.emulator.startedHere"):
+                row.bad("v86's own loop was started on a CPU halted for good")
+            got, v = shown(row), row.view()
+            r[tag] = [got["rows"]["now"], v["count"][:200]]
+            if not row.page.evaluate("MKB.stepper.dead()") or got["steps"] != end["steps"]:
+                row.bad(f"at {got['steps']:,}, halted at {end['steps']:,} (test setup)")
+            if got["rows"] != end["rows"] or got["end"] != end["end"]:
+                row.bad(f"rows {got['rows']}, end {got['end']!r}, before {end['rows']}, {end['end']!r}")
+            if "Not counted" in v["count"] or f"{end['steps']:,}" not in v["count"] or "not counted" in v["badge"]:
+                row.bad(f"the count line says {v['count']!r}, the badge {v['badge']!r}")
+
+
 def wr_stop_known(browser, base, problems, r):
     """One Step at the reset vector, then the JIT: its slices end where the
     untouched run's do (measured), so it stops in the same state. The page
@@ -609,7 +638,7 @@ def run_cases(ctx, label, cases):
 
 def suite_wholerun(ctx):
     return run_cases(ctx, "wholerun", (wr_two_ends, wr_mixed_pause, wr_fast_forward, wr_replayed_end, wr_back_rows, wr_texts, wr_older,
-                                       wr_clock_in_replay, wr_keys, wr_real,
+                                       wr_clock_in_replay, wr_keys, wr_real, wr_real_halted,
                                        wr_stop_known, wr_run_to, wr_no_debugger, wr_look))
 
 

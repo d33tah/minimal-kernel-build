@@ -331,8 +331,10 @@ function wayRestore(st, way, run, stop, steps, { real = false, stopAt = Infinity
 	if (!isWay(way))
 		w.counted = counting;
 	// ?revjitk= puts the JIT's checkpoints (and their resets) elsewhere.
-	if (isWay(way) && w.hist.some((e) => e.kind === "jit") && (way.kJit || 0) !== api.step.REV.kJit)
+	if (isWay(way) && w.hist.some((e) => e.kind === "jit") && (way.kJit || 0) !== api.step.REV.kJit) {
 		w.turns.push({ at: steps, why: "old", text: "the JIT's checkpoints are kept at other counts here (?revjitk=)" });
+		w.stop = null; // compared with the untouched run of the record's page
+	}
 	delete w.counting;
 	delete w.kJit;
 	if (real)

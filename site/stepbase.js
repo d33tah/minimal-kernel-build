@@ -8,6 +8,7 @@
 
 import { Frames } from "./frames.js";
 import { entryPhase, setEntryPhase } from "./page.js";
+import { pageWalk } from "./pagewalk.js";
 
 const VGA_TEXT = 0xb8000;
 const VGA_TEXT_BYTES = 80 * 25 * 2;
@@ -530,8 +531,13 @@ class StepperBase {
 
 	// Physical address of the next instruction, or -1 when it is not mapped.
 	// read_imm8 caches the translation of EIP's page (last_virt_eip,
-	// eip_phys); other pages go through translate_address_system_read,
-	// which traps on a fault (caught: -1).
+	// eip_phys); for other pages the page tables are read here. A3k: v86's
+	// own walk (translate_address_system_read) traps inside its wasm on a
+	// page that is not mapped, and the machine went on wrongly after the
+	// catch. Nothing draws so often, but a stop, a Step or a draw exactly
+	// there did it: at the minified Linux's 2,121,749, init's first
+	// instruction, init was then killed, and the kernel panicked 5,315
+	// instructions early with no word of it (CI run 46383258824).
 	nextPhys() {
 		const c = this.cpu;
 		const lin = c.instruction_pointer[0];
@@ -539,11 +545,8 @@ class StepperBase {
 			return lin >>> 0;
 		if (((lin & ~0xfff) ^ c.last_virt_eip[0]) === 0)
 			return (c.eip_phys[0] ^ lin) >>> 0;
-		try {
-			return c.translate_address_system_read(lin) >>> 0;
-		} catch (e) {
-			return -1;
-		}
+		const phys = pageWalk(c, lin).phys;
+		return phys === null ? -1 : phys;
 	}
 }
 

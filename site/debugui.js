@@ -302,14 +302,14 @@ function countersPart() {
 	// A3k: v86's own loop ran some of it: no count of the run.
 	if (stepper.uncounted)
 		return put((CLOCK.virtual || runState !== "jit" ? "" : "Running at full speed on real time now. ") +
-			"Not counted: v86's own loop ran some of this run on real time, and what it runs is not counted. " + note);
+			"Not counted: on real time at full speed v86's own loop runs the machine, and what it runs is not counted. " + note);
 	if (runState === "stepped" && !fastStepping() && !countDone()) {
 		const n = num(stepper.entryKnown ? stepper.steps - Math.max(0, stepper.sinceEntry) : stepper.steps) + " instructions so far. ";
 		const from = stepper.entryKnown ? "from the kernel entry: " : "from reset (the entry's count is not known): ";
 		return put((counting ? "Counting " + from : "Stepping, " + from) + n + eta() + note);
 	}
 	// A3k: nothing has run: no word of what was counted, or how.
-	if (!stepper.steps && !stepper.way.hist.length)
+	if (!stepper.steps && !stepper.way.hist.length && !stepper.way.real)
 		return put((counting ? "Counting (paused): nothing has run yet. " : (MSET.count ? "" : "Counting is off. ") + "Nothing has run yet. ") + note);
 	return put((counting ? (runState === "paused" ? "Counting (paused): " : "Counting: ") : stepper.steps ? "Counted " : "") +
 		(stepper.steps ? num(stepper.steps) + (stepper.jitBeforeEntry || jitRan ? " instructions (stepped and run by the JIT)" : " instructions stepped") +
@@ -758,8 +758,10 @@ function runPart() {
 		return mvPut("overlay", { ...MV.overlay, paused: false }, JSON.stringify([false, MV.overlay.reason, MV.overlay.said, MV.overlay.ended])) ||
 			changed;
 	// The note keeps its file:line links (a copy of #dbg_status).
+	// Right after a Restore the note says so, also at the end (its banner shows below).
 	const end = stepper.end ? "end: " + endText() : "", note = dbgStatusText(), said = DBGSTATUS.note;
-	const o = end && !note.startsWith("Run to ") || !note || !Array.isArray(said) ? { paused, reason: end && !note.startsWith("Run to ") || !note ? end : note } :
+	const own = /^(Run to |Restored the snapshot )/.test(note), reason = end && !own || !note ? end : note;
+	const o = reason !== note || !Array.isArray(said) ? { paused, reason } :
 		{ paused, said: DBGSTATUS.said, nodes: said.map((n) => (typeof n === "string" ? document.createTextNode(n) : n.cloneNode(true))) };
 	o.ended = !!stepper.end;
 	// Keys typed at a stop are held for the next Continue: say so (A3c).

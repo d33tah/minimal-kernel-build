@@ -229,8 +229,10 @@ function snapRun(s, st) {
 		exit: had(stop.exit), panicEntered: had(stop.panicEntered),
 		prompt: (seen & TEXT_PROMPT) && way && way.past ? at({ exact: here }) : null,
 		end: dead || ((seen & TEXT_END) ? at({ kind: "panic-text", message: st.panicText(), exact: here }) : null),
-		// No stepper at the save: its count is v86's, not the run's.
-		uncounted: !m.stop, sinceEntry: typeof stop.sinceEntry === "number" ? stop.sinceEntry : -1,
+		// No stepper at the save: its count is v86's, not the run's. Nor is
+		// it where v86's own loop ran (real time at full speed), which a
+		// record before A3j does not say: there any stretch not stepped.
+		uncounted: !m.stop || (way ? way.hist.some((e) => e.kind === "real") : !!m.clockExact && typeof m.rtcStart !== "number" && !stop.stepped), sinceEntry: typeof stop.sinceEntry === "number" ? stop.sinceEntry : -1,
 		jitBeforeEntry: stop.jitBeforeEntry === true, stepToEnd: stop.endAhead === true,
 		text: stop.text, textSeen: seen, idleMs: stop.idleMs || 0,
 		entryPhase: !!way && way.entryPhase === true && !(stop.sinceEntry >= 0) };

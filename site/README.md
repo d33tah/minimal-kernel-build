@@ -3888,6 +3888,15 @@ run's. Found by the tests below on 6276ca3ff:
   reading 0 for 2). The record has it (`port92`). Older records do not: there
   a Restore leaves it as it is.
 
+The page reads the guest's page tables itself (pagewalk.js), also for
+`Stepper.nextPhys`, the physical address of the next instruction, which most
+drawing asks for. v86's own walk traps inside its wasm on a page that is not
+mapped, and the machine went on wrongly after that. A stop or a draw exactly
+at such an instruction made another run. The minified Linux has one: init's
+first instruction, at 2,121,749 at 10/µs. Asked there, init was killed and
+the kernel panicked 5,315 instructions early with nothing said. The same
+5,315 were missing in CI run 46383258824 (suite ways).
+
 Older records have no end and no prompt. Where their state or their way says
 that the run had got there (a CPU halted for good, the panic's last line on
 the screen, a stop in the way), it is shown, with the count where it is

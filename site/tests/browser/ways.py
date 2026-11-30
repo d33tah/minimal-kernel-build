@@ -141,6 +141,9 @@ ROWS = {
     "download, reload, replay the file": ("slow", P + ["speed:full", "download", "reload", "replayfile", "speed:full", "quiet", "end"], "same"),
     "full, count off, replay": ("slow, counted", P + ["speed:full", "count:off", "replay", "speed:full", "says", "end"], ""),
     "Save at the reset vector": ("stepped at full", ["save", "quiet", "end"], "same"),
+    # Stopped at init's first instruction, whose page is not mapped yet: what
+    # the page reads there must not change the machine (A3k).
+    "Step to init's first instruction": ("slow", ["stepn:1000000", "stepn:1000000", "stepn:121749", "quiet", "end"], "same"),
     # In the BIOS: port 0x92's byte is not in v86's state (A3k).
     "Save in the BIOS, reload, Restore": ("slow", ["stepn:1000000", "save", "reload", "restore", "quiet", "end"], "same"),
     "Save in the BIOS, end, Restore": ("slow", ["stepn:700000", "save", "end", "restore", "quiet", "end"], "same"),
@@ -450,7 +453,7 @@ def judge(got, ref, want, problems, tag):
     if got["said"]["box"] and got["view"]["end"] and "Full speed steps this run on" in said:
         problems.append(f"{tag}: a counted run that ended: {said[:500]!r}")
     # A checkpoint is restored by Step back only.
-    if "a checkpoint was restored" in said and "back" not in got["log"]:
+    if "a checkpoint was restored" in said and not any(x.partition(":")[0] in ("back", "backn") for x in got["log"]):
         problems.append(f"{tag}: no checkpoint was restored: {said[:500]!r}")
     true_stages(got, problems, tag)
     return bool(differs)

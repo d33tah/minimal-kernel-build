@@ -61,6 +61,12 @@ def nr_tabs(browser, base, shots, problems, r, size, scheme):
                     problems.append(f"{how}, {t}: text one or two words wide: {bad[:4]} ({len(bad)} in all)")
                 if page.evaluate("document.documentElement.scrollWidth > innerWidth + 1"):
                     problems.append(f"{how}, {t}: the page scrolls sideways")
+                if t == "machine" and panel:
+                    # The Kernel picker's end was under the toggle beside the panel (A3k).
+                    k = page.evaluate("""() => { const r = (i) => document.getElementById(i).getBoundingClientRect();
+                      return [r('kernel').right, r('runbadge_toggle').left]; }""")
+                    if k[0] > k[1]:
+                        problems.append(f"{how}: the Kernel picker ends at {k[0]:.0f}, the menu toggle starts at {k[1]:.0f}")
                 if t == "machine" and (name != "390" or not panel):
                     hits = page.evaluate(TEXT_UNDER_TOGGLE_JS, ["#vclock", "#guest_in", "#entry_info", "#end_banner", "#count_info"])
                     if hits:

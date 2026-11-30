@@ -108,6 +108,8 @@ from tests.browser.sameway import suite_sameway
 from tests.browser.pickway import suite_pickway
 from tests.browser.ways import suite_ways, suite_ways_debian
 from tests.browser.narrow import suite_narrow
+from tests.browser.rndway import suite_rndway, suite_rndway_debian
+from tests.browser.wholerun import suite_wholerun, suite_wholerun_debian
 from tests.browser.oldway import suite_oldway
 from tests.browser.rebuildmap import suite_rebuildmap
 from tests.browser.srcfind import suite_srcfind
@@ -212,6 +214,10 @@ SUITES = {
     "pickway": (suite_pickway, False),
     "ways": (suite_ways, False),
     "ways_debian": (suite_ways_debian, False),
+    "wholerun": (suite_wholerun, False),
+    "wholerun_debian": (suite_wholerun_debian, False),
+    "rndway": (suite_rndway, False),
+    "rndway_debian": (suite_rndway_debian, False),
     "narrow": (suite_narrow, False),
     "oldway": (suite_oldway, False),
     "rebuildmap": (suite_rebuildmap, False),
@@ -227,8 +233,8 @@ def main():
     ap.add_argument("--timeout", type=float, default=120)
     ap.add_argument("--probe", action="store_true", help="report, do not assert")
     ap.add_argument("--shots", default=str(SITE / "test-screenshots"))
-    ap.add_argument("--fuzz-seeds", type=int, default=0, help="runstate, followfuzz: this many seeds instead of the fixed ones")
-    ap.add_argument("--fuzz-from", type=int, default=100, help="runstate, followfuzz: first seed with --fuzz-seeds")
+    ap.add_argument("--fuzz-seeds", type=int, default=0, help="runstate, followfuzz, rndway: this many seeds instead of the fixed ones")
+    ap.add_argument("--fuzz-from", type=int, default=100, help="runstate, followfuzz, rndway: first seed with --fuzz-seeds")
     ap.add_argument("--fuzz-actions", type=int, default=30, help="runstate, followfuzz: actions per seed")
     ap.add_argument("--base", help="test this deployed site (e.g. https://d33.pl/minimal-kernel-build) instead of serving site/")
     args = ap.parse_args()

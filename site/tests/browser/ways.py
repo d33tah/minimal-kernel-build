@@ -52,7 +52,12 @@ DE = ["pauseff"]                 # Debian, paused on the fast-forward
 # ops: speed:V clock:V count:on|off cont pauseat:N pauseff pause wait:MS step:N
 # back runto:NAME save restore reload replay (Replay this run) download
 # replayfile (the run downloaded) restorelive (while it runs) reopen:QUERY end (Continue to the stop); says (the
-# page says it is, or Continue makes it, another run now) and quiet (it does not).
+# page says it is, or Continue makes or can make it, another run now) and
+# quiet (it does not); sure (it says it is one, not that it can be) and
+# text:T (the count line says T, with _ for a space).
+# stepn:N and backn:N are the Debugger's. A row whose run can get back to
+# the untouched run's state starts with that run, so the page has seen its stop.
+BACK5000 = ["stepn:5000", "backn:5000"]
 ROWS = {
     # speed
     "speed full": ("slow", P + ["speed:full", "end"], "same"),
@@ -81,6 +86,18 @@ ROWS = {
     "clock 100 at the reset vector": ("slow at 100/µs", ["reopen:&paused=1&mips=10", "count:off", "speed:100000", "clock:100", "quiet", "end"], "same"),
     "clock 100 at the reset vector, replay": ("slow at 100/µs", ["reopen:&paused=1&mips=10", "count:off", "speed:100000", "clock:100", "cont",
                                                                 "pauseat:1600000", "replay", "speed:full", "quiet", "end"], "same"),
+    # Stepped back to where the clock was changed: it is changed there (A3k).
+    "clock 100, Step, Step back, Save, Restore": ("slow", P + ["clock:100", *BACK5000, "says", "save", "restore", "sure", "end"], ""),
+    "clock 100, Step, Step back, Save, reload, Restore": ("slow", P + ["clock:100", *BACK5000, "save", "reload", "restore", "sure", "end"], ""),
+    "clock 100, Step, Step back, back": ("slow", P + ["clock:100", "step:1", "back", "says", "clock:10", "quiet", "end"], "same"),
+    "clock 100, Step, Step back, 1000, back": ("slow", P + ["clock:100", *BACK5000, "clock:1000", "stepn:1", "backn:1", "clock:10", "quiet", "end"],
+                                               "same"),
+    "clock 100, Step, Step back, Save, clock 10, reload, Restore": (
+        "slow", P + ["clock:100", *BACK5000, "save", "clock:10", "reload", "restore", "quiet", "end"], "same"),
+    "clock 100, Step, download, reload, replay": ("slow", P + ["clock:100", "stepn:1000", "download", "reload", "replayfile", "speed:full", "sure", "end"], ""),
+    "clock 100, Step, replay, back": ("slow", P + ["clock:100", "stepn:1000", "replay", "backn:500", "speed:full", "sure", "end"], ""),
+    # One Step at the reset vector gets back to the untouched JIT run.
+    "JIT: Step at the reset vector": ("JIT", ["end", "reopen:&paused=1&speed=full&count=0", "step:1", "end", "text:in_the_same_state"], "same"),
     # count
     "count on, live": ("slow", ["cont", "wait:2000", "count:on", "counts", "quiet", "stop"], "same"),
     "count off, slow": ("slow, counted", P + ["count:off", "quiet", "end"], "same"),
@@ -124,6 +141,9 @@ ROWS = {
     "download, reload, replay the file": ("slow", P + ["speed:full", "download", "reload", "replayfile", "speed:full", "quiet", "end"], "same"),
     "full, count off, replay": ("slow, counted", P + ["speed:full", "count:off", "replay", "speed:full", "says", "end"], ""),
     "Save at the reset vector": ("stepped at full", ["save", "quiet", "end"], "same"),
+    # In the BIOS: port 0x92's byte is not in v86's state (A3k).
+    "Save in the BIOS, reload, Restore": ("slow", ["stepn:1000000", "save", "reload", "restore", "quiet", "end"], "same"),
+    "Save in the BIOS, end, Restore": ("slow", ["stepn:700000", "save", "end", "restore", "quiet", "end"], "same"),
 }
 
 DEBIAN_ROWS = {
@@ -150,6 +170,9 @@ DEBIAN_ROWS = {
     "Save, download, reload, replay the file": ("Debian JIT", DP + ["save", "cont", "wait:1500", "pause", "download", "reload", "replayfile", "says",
                                                                     "end"], ""),
     "Run to schedule": ("Debian JIT", DP + ["runto:schedule", "says", "end"], ""),
+    "Step 1,000, back, Save, Restore": ("Debian JIT", DP + ["stepn:1000", "backn:1000", "save", "restore", "uncounted", "end"], ""),
+    "clock 100, Step 1,000, back, Save, reload, Restore": (
+        "Debian JIT", DP + ["clock:100", "stepn:1000", "backn:1000", "save", "reload", "restore", "sure", "text:the_clock_set_to_100/\u00b5s", "end"], ""),
     # on the fast-forward to the entry
     "fast-forward: pause": ("Debian JIT", DE + ["quiet", "end"], "same"),
     "fast-forward: speed there and back": ("Debian JIT", DE + ["speed:100000", "says", "speed:full", "quiet", "end"], "same"),
@@ -157,12 +180,16 @@ DEBIAN_ROWS = {
     "fast-forward: clock 100": ("Debian JIT", DE + ["clock:100", "says", "end"], ""),
     "fast-forward: Step": ("Debian JIT", DE + ["step:1", "says", "end"], ""),
     "fast-forward: Run to the entry": ("Debian JIT", DE + ["runto:0x1000000", "end"], "same"),
+    "fast-forward: Run to start_kernel": ("Debian JIT", ["stop", "reopen:&speed=full&count=0", *DE, "speed:10000000", "speed:full",
+                                                          "runto:start_kernel", "end", "text:in_the_same_state"], "same"),
     "fast-forward: count off": ("Debian counted", DE + ["count:off", "says", "end"], ""),
     "fast-forward: count off and on": ("Debian counted", DE + ["count:off", "says", "count:on", "quiet", "end"], "same"),
     "fast-forward: count on": ("Debian JIT", DE + ["count:on", "says", "count:off", "quiet", "end"], "same"),
     # stepped Debian
     "slow: full, clock there and back": ("Debian slow", ["cont", "pauseat:500000000", "speed:full", "clock:100", "clock:10", "quiet", "end"], "same"),
     "slow: Save, reload, full, Restore": ("Debian slow", ["cont", "pauseat:500000000", "save", "reload", "speed:full", "restore", "quiet", "end"], "same"),
+    "counted: clock 100, Step, Step back, Save, reload, Restore": (
+        "Debian counted", ["pauseat:420000000", "clock:100", *BACK5000, "save", "reload", "restore", "sure", "end"], ""),
     "slow: Step on the fast-forward": ("Debian slow", ["speed:full", "cont", "pauseff", "step:1", "end"], ""),
 }
 
@@ -270,6 +297,13 @@ class Row:
             page.click("#dbg_back")
             wait_for(lambda: steps(page) != was and not page.evaluate("MKB.REV.busy"), 120, 0.05)
             still(page)
+        elif k in ("stepn", "backn"):
+            was = steps(page)
+            show_tab(page, "debugger")
+            page.fill("#dbg_n", a)
+            page.click("#dbg_" + k)
+            wait_for(lambda: steps(page) != was and not page.evaluate("MKB.REV.busy"), 120, 0.05)
+            still(page)
         elif k == "runto":
             show_tab(page, "debugger")
             page.fill("#dbg_addr", a)
@@ -333,6 +367,15 @@ class Row:
             s = self.said()
             if s["box"] != s["counting"]:
                 self.bad(f"after {op}: the count box is {'on' if s['box'] else 'off'}, the run is {'' if s['counting'] else 'not '}counted")
+        elif k in ("sure", "text", "uncounted"):
+            page.wait_for_timeout(400)
+            s = self.said()
+            want = "This is another run" if k == "sure" else a.replace("_", " ")
+            if k == "uncounted":
+                if s["counting"] or s["box"] or s["full"] != "full (JIT)":
+                    self.bad(f"after {self.log[-1]}: counted {s['counting']}, box {s['box']}, menu {s['full']!r}: {s['count'][:300]!r}")
+            elif want not in s["count"]:
+                self.bad(f"after {self.log[-1]} at {s['steps']:,}: the page should say {want!r}: {s['count'][:500]!r}")
         elif k in ("says", "quiet", "counts"):
             page.wait_for_timeout(400)
             s = self.said()
@@ -347,7 +390,7 @@ class Row:
             self.stop(secs)
         else:
             raise ValueError(op)
-        if k not in ("says", "quiet", "counts"):
+        if k not in ("says", "quiet", "counts", "sure", "text", "uncounted"):
             page.wait_for_timeout(150)
             s = page.evaluate(SAID_JS) if page.locator("#count_text").count() else None
             if s:

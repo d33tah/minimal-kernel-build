@@ -3,12 +3,15 @@ pages made with their own buttons, which do not say what decides where
 their run goes (way.js, plan A3j): this page goes on as the run was, and
 says what it is or that it is not known.
 
-The older pages are built from git: 658155e08 (MKB_OLD_PAGE) and 8be32daf3,
-the last one before A3j (MKB_A3I_PAGE): their site directories with
+The older pages are built from git: 658155e08 (MKB_OLD_PAGE), 8be32daf3,
+the last one before A3j (MKB_A3I_PAGE), and 6276ca3ff, the last one before
+A3k (MKB_A3J_PAGE: its records keep the way, but not the end, and hold IRQ0
+periods as well as raises): their site directories with
 app.bundle.js, index.html, style.css, sw.js and snapworker.js, served on the
 same origin, so this page opens the storage they wrote."""
 
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -16,9 +19,10 @@ import time
 import jscov
 from tests.browser.common import report, show_tab, snap_rows, wait_for
 from tests.browser.hprun import DEBIAN, MINI, steps
-from tests.browser.pickway import ANOTHER
+from tests.browser.pickway import ANOTHER, INITRD
 from tests.browser.preentry_old import TYPES
 from tests.browser.restored import SAME, STATE_JS, restore
+from tests.browser.restoreway import RAISES_JS, TRUE_IRQ0_JS
 from tests.browser.ways import DEBIAN_ENTRY, DP, P, Row, play, still
 
 NOT_KNOWN = "Not known whether this is the untouched run"
@@ -39,7 +43,7 @@ def old_row(ctx, base, old, kernel, query, problems, tag, ops):
     # What that page says is not judged.
     row = Row(page, base, kernel, query, [], tag)
     row.open()
-    if page.evaluate("fetch('app.bundle.js').then((x) => x.text()).then((t) => t.includes('wayRecord'))"):
+    if page.evaluate("fetch('app.bundle.js').then((x) => x.text()).then((t) => t.includes('runRestore'))"):
         problems.append(f"{tag}: the page served is this one (test setup)")
         raise RuntimeError("test setup")
     for op in ops:
@@ -144,26 +148,17 @@ def ow_spacing(browser, base, problems, r):
         ctx.close()
 
 
-def ow_irq0(ctx, base, rid, irq0, problems, tag, r):
-    """8be32daf3's record at Debian's prompt, whose IRQ0 count was not known
-    (ow_restored): once this page's own record of the same boot is stored,
-    a page that has not booted it knows the count, irq0."""
-    jscov.hold()
-    try:
-        own = Row(ctx.new_page(), base, DEBIAN, "&speed=full&count=0", problems, tag)
-        own.open()
-        for op in DP + ["save"]:
-            own.do(op, 1500)
-    finally:
-        jscov.release()
-    row = restored(ctx, base, DEBIAN, "&paused=1", ["count:off", "speed:full"], rid, problems, tag)
-    r["prompt, with a newer record"] = line = row.page.text_content("#vclock")
-    if f"IRQ0 \u00d7{irq0:,}" not in line:
-        problems.append(f"{tag}: the prompt's record with a newer record of its boot: {line!r}, want {irq0:,}")
+def irq0_line(row, want, problems, tag):
+    """The clock line's IRQ0 count: want raises, or not known (None)."""
+    line = row.page.text_content("#vclock")
+    if (f"IRQ0 \u00d7{want:,}" if want is not None else "IRQ0 count not known") not in line:
+        problems.append(f"{tag}: {line!r}, want {want}")
+    return line
 
 
-def ow_restored(ctx, base, records, sha, problems, tag, r):
-    """Debian's records restored in a page with coverage (it only restores).
+def ow_restored(ctx, base, records, irq0, sha, problems, tag, r):
+    """Debian's records restored in a page with coverage (it only restores):
+    also its IRQ0 raises, irq0, where the record has them.
     658155e08 left the fast-forward at the pause: the JIT's first stretch
     began there, not at the kernel entry."""
     page_row = restored(ctx, base, DEBIAN, "&paused=1", ["count:off", "speed:full"], records["saved"], problems, tag)
@@ -178,14 +173,12 @@ def ow_restored(ctx, base, records, sha, problems, tag, r):
             problems.append(f"{tag}: {name}: {page.inner_text('#snap_status')[:300]!r}")
             continue
         s = page_row.said()
-        line = page.text_content("#vclock")
+        line = irq0_line(page_row, irq0[name], problems, f"{tag}: {name}, restored")
         r[f"{name}, restored"] = {"said": s["count"][:400], "menu": s["full"], "line": line}
         if want not in s["count"] or text not in s["count"] or (want == NOT_KNOWN and ANOTHER in s["count"]) or s["full"] != "full (JIT)":
             problems.append(f"{tag}: {name}, restored, menu {s['full']!r}: {s['count'][:500]!r}")
         if sha == "658155e08" and "the kernel entry," in s["count"]:
             problems.append(f"{tag}: {name}: not at the kernel entry: {s['count'][:500]!r}")
-        if "IRQ0 count not known" not in line:
-            problems.append(f"{tag}: {name}, restored in a page that has not booted it: {line!r}")
 
 
 def ow_jit(browser, base, old, sha, problems, r):
@@ -193,9 +186,10 @@ def ow_jit(browser, base, old, sha, problems, r):
     pause replays to its end and goes on to the untouched run's prompt (what
     was done to it before is not known); its Save after that reset the
     JIT's state, so the restored run is another one, and the page says so.
-    The record's IRQ0 count from its fast-forward boot is not known to a
-    page that has not seen that boot."""
+    The IRQ0 count of 8be32daf3's record is the raises (since A3g), so it
+    is shown (A3k); 658155e08's counted some twice, so it is not known."""
     tag = f"{sha}: a JIT run's records"
+    raised = (lambda row: row.page.evaluate("MKB.stepper.irq0")) if sha != "658155e08" else (lambda row: None)
     tmp = tempfile.mkdtemp(prefix="mkb-oldway-")
     held = [True]
     jscov.hold()  # Debian's boots (under coverage about 20 times slower)
@@ -205,18 +199,17 @@ def ow_jit(browser, base, old, sha, problems, r):
         try:
             old_page = old_row(ctx, base, old, DEBIAN, "&speed=full&count=0", problems, tag, DP + ["download", "save"])
             rid, at = old_page.saved[0], steps(old_page.page)
+            irq0 = {"saved": raised(old_page)}
             run_file = os.path.join(tmp, "old.mkbrun.json")
             shutil.copy(old_page.file, run_file)
             old_page.page.close()
 
             row = restored(ctx, base, DEBIAN, "&paused=1", ["count:off", "speed:full"], rid, problems, tag)
-            line = row.page.text_content("#vclock")
+            line = irq0_line(row, irq0["saved"], problems, f"{tag}: restored")
             s = row.said()
             r["saved, restored"] = {"at": at, "line": line, "menu": s["full"], "said": s["count"][:400]}
             if steps(row.page) != at or ANOTHER not in s["count"] or s["full"] != "full (JIT)":
                 problems.append(f"{tag}: restored at {steps(row.page)} (saved at {at}), menu {s['full']!r}: {s['count'][:400]!r}")
-            if "IRQ0 count not known" not in line:
-                problems.append(f"{tag}: restored in a page that has not booted it: {line!r}")
             got = ends(row)
             r["saved, end"] = {"steps": got["steps"], "said": got["said"][:300]}
             if all(got[k] == ref[k] for k in SAME) or ANOTHER not in got["said"]:
@@ -245,13 +238,15 @@ def ow_jit(browser, base, old, sha, problems, r):
             records = {"saved": rid}
             old_page = old_row(ctx, base, old, DEBIAN, "&speed=full&count=0", problems, tag, ["stop", "save"])
             records["prompt"] = old_page.saved[0]
+            irq0["prompt"] = raised(old_page)
+            if irq0["prompt"] not in (None, ref["irq0"]):
+                problems.append(f"{tag}: {irq0['prompt']:,} IRQ0 at its prompt, {ref['irq0']:,} here (test setup)")
             old_page = old_row(ctx, base, old, DEBIAN, "&speed=full&count=1", problems, tag, ["pauseff", "count:off", "cont"] + DP + ["save"])
             records["count off"] = old_page.saved[0]
+            irq0["count off"] = raised(old_page)
             jscov.release()
             held[0] = False
-            ow_restored(ctx, base, records, sha, problems, tag, r)
-            if sha != "658155e08":
-                ow_irq0(ctx, base, records["prompt"], ref["irq0"], problems, tag, r)
+            ow_restored(ctx, base, records, irq0, sha, problems, tag, r)
         finally:
             ctx.close()
     finally:
@@ -260,11 +255,71 @@ def ow_jit(browser, base, old, sha, problems, r):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def ow_merged(browser, base, old, sha, problems, r):
+    """Debian+initrd in 6276ca3ff's page, paused after the entry: its count
+    and record hold the 4 periods that the fast-forward ran over as well as
+    the raises (a hook counts those). Restored here, the raises are shown."""
+    tag = f"{sha}: added periods"
+    jscov.hold()
+    try:
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+        ctx.add_init_script(RAISES_JS)
+        try:
+            old_page = old_row(ctx, base, old, INITRD, "&speed=10000", problems, tag, [])
+            page = old_page.page
+            if not wait_for(lambda: page.evaluate("MKB.stepper.sinceEntry >= 0 && !MKB.ffActive"), 900, 0.5):
+                problems.append(f"{tag}: no entry: {page.evaluate('MKB.stepper.steps')}")
+                return
+            page.click("#dbg_pause")
+            still(page)
+            old_page.do("save", 600)
+            had = page.evaluate("[MKB.stepper.irq0, MKB.stepper.irq0Merged, MKB.stepper.steps]")
+            raised = page.evaluate(TRUE_IRQ0_JS)["raised"]
+            page.close()
+            row = restored(ctx, base, INITRD, "&paused=1", [], old_page.saved[0], problems, tag)
+            r["that page (shown, added, at), a hook, here"] = [had, raised, irq0_line(row, raised, problems, tag)]
+            if had[1] != 4 or had[0] != raised + had[1] or steps(row.page) != had[2]:
+                problems.append(f"{tag}: {had}, {raised} raises, restored at {steps(row.page)} (test setup)")
+        finally:
+            ctx.close()
+    finally:
+        jscov.release()
+
+
+def ow_whole(browser, base, old, sha, problems, r):
+    """6276ca3ff's records of two ends of the minified Linux have no end:
+    restored after another run's, they show their own, not that one."""
+    tag = f"{sha}: ends"
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        rids = []
+        for count in (1, 0):
+            old_page = old_row(ctx, base, old, MINI, f"&speed=full&count={count}", problems, tag, ["stop", "save"])
+            rids.append((old_page.saved[-1], steps(old_page.page)))
+            old_page.page.close()
+        row = restored(ctx, base, MINI, "&paused=1", [], rids[0][0], problems, tag)
+        for rid, at in (rids[0], rids[1], rids[0]):
+            restore(row.page, rid)
+            still(row.page)
+            show_tab(row.page, "machine")
+            rows = row.page.evaluate("[...document.querySelectorAll('#counters tbody tr')].map((tr) => [...tr.children].map((x) => x.textContent.trim()))")
+            banner = row.page.inner_text("#end_banner")
+            end = [x for x in rows if x[0] in ("panic, stopped", "halted")]
+            r[f"at {at:,}"] = [end, banner]
+            if steps(row.page) != at or not end or end[0][3] != f"{at:,}" or not banner or any(
+                    int(x[3].replace(",", "")) > at for x in rows if re.fullmatch(r"[\d,]+", x[3])):
+                problems.append(f"{tag}: restored at {steps(row.page):,} (saved at {at:,}): {rows}, {banner!r}")
+    finally:
+        ctx.close()
+
+
 def suite_oldway(ctx):
     failed = False
-    for sha, env in (("658155e08", "MKB_OLD_PAGE"), ("8be32daf3", "MKB_A3I_PAGE")):
+    older = (("ow_stepped", ow_stepped), ("ow_logs", ow_logs), ("ow_jit", ow_jit))
+    for sha, env, cases in (("658155e08", "MKB_OLD_PAGE", older), ("8be32daf3", "MKB_A3I_PAGE", older),
+                            ("6276ca3ff", "MKB_A3J_PAGE", (("ow_merged", ow_merged), ("ow_whole", ow_whole)))):
         old = os.environ.get(env, "")
-        for name, fn in (("ow_stepped", ow_stepped), ("ow_logs", ow_logs), ("ow_jit", ow_jit)):
+        for name, fn in cases:
             problems, r = [], {}
             t0 = time.monotonic()
             if not os.path.isfile(os.path.join(old, "app.bundle.js")):

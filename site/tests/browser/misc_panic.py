@@ -125,7 +125,7 @@ def count_give_up(browser, base, problems, r, errors):
         off_at = page.evaluate("window.mkbOffAt || null")
         r["count " + how + " at"] = off_at
         r["count " + how + " line"] = line
-        said = note.strip() == want and want + " This is another run than the untouched one from instruction " in line and (
+        said = note.strip() == want and want + " This can be another run than the untouched one from instruction " in line and (
             not off_at or off_at[0] != off_at[1] or "as after a boot at full speed with the count off" in line)
         if [ok, said, *r["count " + how][2:]] != [True, True, True, False]:
             problems.append(f"count ({how}): [the JIT took over, note, both lines, counting] {r['count ' + how]}")

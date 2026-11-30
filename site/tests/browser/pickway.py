@@ -11,6 +11,7 @@ import jscov
 from tests.browser.common import PHONE, report, rev_click, show_tab, wait_for
 from tests.browser.hprun import DEBIAN, MINI, still, steps
 from tests.browser.restored import STATE_JS, same_run
+from tests.browser.restoreway import RAISES_JS, TRUE_IRQ0_JS
 from tests.browser.reverse import REV_SAME, REV_STATE_JS
 from tests.browser.sameway import run_to, same_view, to_stop, true_stages
 
@@ -201,24 +202,27 @@ def pw_initrd_back(browser, base, shots, problems, r):
     boots, and paused at the reset vector, the same, Continue. The page steps
     both from the entry to the prompt; Step back 1 there takes under 10 s.
     The first has the fast-forward to the entry, the second steps from the
-    reset vector: the same machine at the prompt, its IRQ0 count and the
-    line that shows it too (A3j: 30,808 with the fast-forward, whose JIT
-    slices ran over four timer periods, for 30,812)."""
+    reset vector: the same machine at the prompt, but for the IRQ0 count.
+    That is the number of raises (A3k), 30,808 with the fast-forward, whose
+    JIT slices run over four timer periods, and 30,812 stepped: exact, shown,
+    and the same as a hook on every raise counts (RAISES_JS)."""
     jscov.hold()  # the stepped boot: these pages without coverage
     try:
         ends = [initrd_back(browser, base, shots, problems, r, way) for way in ("live", "paused")]
     finally:
         jscov.release()
     if all(ends):
-        same_run(ends[0], ends[1], problems, "Debian+initrd at its prompt, fast-forward against stepped")
-        for end in ends:
-            if f"IRQ0 ×{ends[1]['irq0']:,}" not in end["line"]:
-                problems.append(f"Debian+initrd at its prompt: {end['line']!r}, raised {ends[1]['irq0']:,} times")
+        same_run({**ends[0], "irq0": 0}, {**ends[1], "irq0": 0}, problems, "Debian+initrd at its prompt, fast-forward against stepped")
+        for way, end, want in zip(("live", "paused"), ends, (30808, 30812)):
+            if end["irq0"] != want or end["raised"] != want or f"IRQ0 ×{want:,}" not in end["line"]:
+                problems.append(f"Debian+initrd at its prompt ({way}): {end['irq0']:,} counted, {end['line']!r}, a hook counted "
+                                f"{end['raised']:,} raises, want {want:,}")
 
 
 def initrd_back(browser, base, shots, problems, r, way):
     tag = f"Debian+initrd stepped to the prompt ({way})"
     ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    ctx.add_init_script(RAISES_JS)
     try:
         page = ctx.new_page()
         t0 = time.monotonic()
@@ -239,7 +243,7 @@ def initrd_back(browser, base, shots, problems, r, way):
         if not wait_for(lambda: page.evaluate(at_prompt), 2400, 1) or not still(page):
             problems.append(f"{tag}: no stop at the prompt: {page.evaluate('[MKB.runState, MKB.stepper.steps]')}")
             return None
-        end = {**page.evaluate(STATE_JS), "line": page.text_content("#vclock")}
+        end = {**page.evaluate(STATE_JS), "line": page.text_content("#vclock"), "raised": page.evaluate(TRUE_IRQ0_JS)["raised"]}
         r[f"{way}: state"] = {k: end[k] for k in ("steps", "ram", "irq0", "clock")}
         n = steps(page)
         r[f"{way}: prompt"] = [n, f"{round(time.monotonic() - t0)} s", page.inner_text("#entry_info")[:120]]

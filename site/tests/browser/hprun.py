@@ -352,10 +352,75 @@ def hr_pick_race(browser, base, problems, r):
         ctx.close()
 
 
+def restore(page, row):
+    show_tab(page, "snapshots")
+    page.evaluate("document.getElementById('snap_status').removeAttribute('data-restored')")
+    snap_click(page, f"#snapshots tr[data-id='{row}'] button.restore", False)
+    wait_for(lambda: page.get_attribute("#snap_status", "data-restored") == row, 120)
+    still(page)
+
+
+def patch_said(page, at, what, problems, tag, r):
+    """The count line says where the run was hot-patched, and that it is another run."""
+    show_tab(page, "machine")
+    page.wait_for_timeout(400)
+    r[what] = said = page.inner_text("#count_text")
+    if "This is another run" not in said or f"hot-patched at {at:,}" not in said:
+        problems.append(f"{tag}: {what}, patched at {at:,}: {said[:400]!r}")
+
+
+def hr_said(browser, base, problems, r):
+    """A hot-patched run says so in the count line, and from which
+    instruction, at its end too, after Save, reload and Restore, and after a
+    Replay (A3k); one restored from before the patch does not."""
+    tag = "what a patched run says"
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    try:
+        page.goto(f"{base}/index.html?kernel={MINI}&paused=1&speed=full&count=0")
+        page.wait_for_function("() => window.MKB && MKB.stepper && MKB.runState === 'paused'", timeout=120000)
+        show_tab(page, "debugger")
+        page.fill("#dbg_addr", "start_kernel")
+        page.click("#dbg_runto")
+        page.wait_for_function("MKB.runState === 'paused' && !MKB.ffActive && MKB.stepper.steps > 1e6", timeout=120000)
+        still(page)
+        before = snap_save(page, 1, False)["rows"][0]["id"]
+        at = steps(page)
+        if patch_do_exit(page, problems, tag) is None:
+            return
+        page.click("#src_close")
+        patch_said(page, at, "patched", problems, tag, r)
+        page.click("#dbg_step")
+        page.wait_for_timeout(500)
+        still(page)
+        after = next(x["id"] for x in snap_save(page, 2, False)["rows"] if x["id"] != before)
+        show_tab(page, "snapshots")
+        page.click("#run_replay")
+        if not wait_for(lambda: page.get_attribute("#run_status", "data-replay") in ("match", "differ", "stopped", "error"), 300, 0.2):
+            problems.append(f"{tag}: the replay did not end")
+        still(page)
+        patch_said(page, at, "replayed", problems, tag, r)
+        restore(page, before)
+        show_tab(page, "machine")
+        page.wait_for_timeout(400)
+        said = page.inner_text("#count_text")
+        if "atched" in said:
+            problems.append(f"{tag}: restored from before the patch: {said[:300]!r}")
+        page.reload()
+        page.wait_for_function("() => window.MKB && MKB.stepper && MKB.runState === 'paused'", timeout=120000)
+        restore(page, after)
+        patch_said(page, at, "reloaded, restored", problems, tag, r)
+        if not run_to_end(page, problems, tag):
+            return
+        patch_said(page, at, "end", problems, tag, r)
+    finally:
+        ctx.close()
+
+
 def suite_hprun(ctx):
     failed = False
     only = [x for x in os.environ.get("MKB_HPRUN_ONLY", "").split(",") if x]
-    for fn in (hr_pick_race, hr_lost, hr_snapshot, hr_snapshot_end, hr_refusal, hr_debian):
+    for fn in (hr_pick_race, hr_lost, hr_snapshot, hr_snapshot_end, hr_said, hr_refusal, hr_debian):
         if only and fn.__name__ not in only:
             continue
         problems, r = [], {}

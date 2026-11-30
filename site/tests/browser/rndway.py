@@ -389,6 +389,8 @@ class Rnd(Row):
                     bad(f"the end banner says {v['end']!r}, {want:,} from {got[2]}")
             if end and self.own and re.search(r"after [\d,]+ instructions", v["end"]):
                 bad(f"the end banner counts what v86's own loop ran: {v['end']!r}")
+        if self.own and "counted from here" in v["entry"]:
+            bad(f"v86's own loop ran uncounted, the entry line says {v['entry']!r}")
         if v["counting"] and not v["box"]:
             bad(f"counted with the count box off: {v['count'][:300]!r}")
         if not v["steps"] and re.search(r"ran at full speed|the same run every time|Counted|instructions stepped", v["count"]):

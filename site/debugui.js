@@ -446,7 +446,7 @@ function entryPart() {
 	const text = "Entered the kernel at " + hex(st.entryAt) + (t && t.phys === st.entryAt ? " (" + t.name + ")" : "") +
 		(!st.entryKnown ? " at a count not known: the restored snapshot's record may hold the count at 0x100000 (an older page saved it)." :
 			" after " + num(st.sinceEntry) + " instructions from reset" + (st.entryHow === "restored" ? " (the restored snapshot's run)" : ff ?
-				" (fast-forwarded with the JIT in " + (ff.ms / 1000).toFixed(1) + " s: BIOS, setup, decompressor; counted from here)" : "") + ".");
+				" (fast-forwarded with the JIT in " + (ff.ms / 1000).toFixed(1) + " s: BIOS, setup, decompressor" + (st.uncounted ? ")" : "; counted from here)") : "") + ".");
 	return mvPut("entry", { text, ffMs: ff ? ff.ms : "", ffTarget: ff ? ff.target : "", steps: st.entryKnown ? st.sinceEntry : "" });
 }
 

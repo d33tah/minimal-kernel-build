@@ -341,6 +341,8 @@ def not_counted(row, what, r):
         row.bad(f"{what}: no stop in the rows {v['rows']}")
     if re.search(r"\d[\d,]* instructions", v["count"] + v["end"] + v["badge"]):
         row.bad(f"{what}: counts instructions: {v['count']!r} {v['end']!r} {v['badge']!r}")
+    if "counted from here" in v["entry"]:
+        row.bad(f"{what}: the entry line says {v['entry']!r}")
 
 
 def wr_real(browser, base, problems, r):
@@ -458,14 +460,27 @@ def wd_real(browser, base, problems, r):
 
 def wd_saved(browser, base, problems, r):
     """Debian's prompt, 29 MB, saved, and the page closed as soon as it says
-    Saved: the record must be readable in a new page (item 12: pages up to
-    6276ca3ff had not yet handed the bytes to the browser)."""
-    with Page(browser, base, DEBIAN, boot(count=0), problems, "a large record, the page closed") as row:
+    Saved: the record must be readable in a new page (item 12). Service
+    workers are blocked: 6276ca3ff's page lost the record each time so, and
+    never with them (why is not known)."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        saved_and_closed(browser, base, problems, r, ctx)
+    finally:
+        ctx.close()
+
+
+def saved_and_closed(browser, base, problems, r, ctx):
+    with Page(browser, base, DEBIAN, boot(count=0), problems, "a large record, the page closed", ctx) as row:
         prompt(row, "JIT", PROMPT_JIT)
-        row.act("save", 120)
-        rid = row.saved[0]
-        ctx = row.page.context
+        # Not row.act("save"): it waits after "Saved".
+        show_tab(row.page, "snapshots")
+        row.page.wait_for_timeout(800)
+        row.page.click("#snap_save")
+        row.page.wait_for_function("document.getElementById('snap_status').textContent.startsWith('Saved')", timeout=120000)
+        rid = row.page.evaluate("MKB.snapshots[0].id")
         row.page.close()
+        time.sleep(2)
         page = ctx.new_page()
         page.goto(f"{base}/index.html?kernel={DEBIAN}&paused=1")
         page.wait_for_function("(id) => window.MKB && MKB.snapById && MKB.snapById(id)", arg=rid, timeout=120000)

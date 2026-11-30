@@ -27,17 +27,33 @@
 // clock, the speed and the count picked and picked back leave the run as it
 // was. Every stretch the machine runs comes through wayMoved(), which
 // compares it with the stretch the untouched run has there: a difference is
-// a turn, and from there on it is another run. wayPending() is the turn
-// that Continue would make. Stepped back, the stretches and turns ahead of
-// the machine are not its own (active()), and wayBranch() drops them.
+// a turn. wayPending() is the turn that Continue would make. A clock that
+// the machine has not moved with yet (also after stepping back to where it
+// was changed) is taken back as a whole by picking the one before it.
 //
-// Snapshots (meta.stop.way), run files, bookmarks and replays (run.way)
-// keep it (wayRecord, wayRestore); wayOld() reads what an older page's
-// record says, and what that record does not say is said to be not known.
+// The way is part of the run's record (A3k: stepbase.js runTake, runPut),
+// so a snapshot, a checkpoint of the reverse history and the fast-forward's
+// slice each bring it back as it was there, with the stages, the end, the
+// entry and what is known of them. Stepped back, what was decided at a count
+// is of the stretch that starts there, unless the checkpoint already had it
+// (wayCatchUp). Run files, bookmarks and replays (run.way) keep it too;
+// wayOld() reads what an older page's record says, and what that record
+// does not say is said to be not known.
+//
+// What a turn makes of the run. Another clock makes another run for
+// certain (the clock is part of the state), and so does a hot patch (the
+// input log has it). Any other turn only moves the moments at which the
+// timer is checked, and nothing in the machine tells them apart until an
+// interrupt comes at another instruction. That need not happen: the JIT's
+// slices end where its compiled blocks do, so a run stepped for one
+// instruction from the reset vector ends its first slice at 100,005, as the
+// untouched run does, and is that run from there on (measured). Such a turn
+// "can" make another run. At the stop the page can know: it keeps where each
+// boot's untouched run stopped (STOPS_KEY, in this browser), and compares.
 
 import { CLOCK } from "./clock.js";
-import { num } from "./util.js";
-import { stepper, runState, counting, entryPhase, setEntryPhase, api, provide } from "./page.js";
+import { num, VERSION } from "./util.js";
+import { stepper, runState, counting, entryPhase, api, provide } from "./page.js";
 import { ffActive, ffWaits } from "./fastforward.js";
 import { MSET, CLOCKS } from "./machtab.js";
 
@@ -45,18 +61,22 @@ import { MSET, CLOCKS } from "./machtab.js";
 //   how the run went on from count at; bp: the JIT with breakpoints; stop:
 //   the prompt or the end (what comes after it is decided anew).
 // turns: [{ at, why: "step" | "jit" | "bp" | "clock" | "save" | "reset" |
-//   "ff" | "old", entry, text }].
+//   "ff" | "old", entry, text }]; a clock's also has t (when) and, changed
+//   from a virtual one, was (the clock before it).
 // boot: how the untouched run goes on ("step" or "jit"; "" before it runs).
+// ffBoot: it starts with the fast-forward. own: this page ran all of it.
+// stop: { at, state, same } at its stop: the state there, and whether the
+//   untouched run's is the same (null where this browser has not seen it).
 // counted: the count ran when the machine last moved; pick: the JIT may
 //   run it from here (the count switched off at full speed), null when
 //   the last stretch decides. phase: the boot steps to the entry (a slower
 //   speed), and on from it at full speed too. real: it ran on real time.
 //   past: it went on past its stop. old: what an older record does not say.
-//   replay: it follows a recorded run.
 const wayNew = () => ({ boot: "", hist: [], turns: [], counted: false, pick: null, phase: false, real: false, past: false, old: "",
-	replay: false });
+	ffBoot: false, own: true, stop: null });
 
-const active = (st, list) => (st.behind() ? list.filter((e) => e.at < st.steps) : list);
+// The page follows a recorded run (the machine's doing, not the run's).
+const replaying = () => api.step.replayActive();
 const lastOf = (list) => list[list.length - 1] || null;
 
 // At count at the machine is at the stop (the prompt, or the panic's last
@@ -71,7 +91,7 @@ function atStop(st, hist, at) {
 // The run's last stretch before count at: { kind, free }, breakpoints left
 // out (the run goes on as it did before them); kind "" before it ran.
 function wayLast(st, at = st.steps) {
-	const hist = active(st, st.way.hist);
+	const hist = st.way.hist;
 	if (atStop(st, hist, at))
 		return { kind: "stop", free: true };
 	return lastOf(hist.filter((e) => e.kind !== "bp")) || { kind: "", free: false };
@@ -80,10 +100,10 @@ function wayLast(st, at = st.steps) {
 // The untouched run ends at its stop: what is done there or after it (from
 // count at) is no turn.
 const wayPast = (st, at = st.steps) => st.way.past || (!!st.prompt && st.prompt.steps <= at) || (!!st.end && st.end.steps <= at) ||
-	active(st, st.way.hist).some((e) => e.kind === "stop");
+	st.way.hist.some((e) => e.kind === "stop");
 
 // The JIT ran some of this run past the fast-forward (not seen by the stepper).
-const wayJitRan = (st) => active(st, st.way.hist).some((e) => e.kind === "jit" || e.kind === "bp" || e.kind === "real");
+const wayJitRan = (st) => st.way.hist.some((e) => e.kind === "jit" || e.kind === "bp" || e.kind === "real");
 
 // Nothing has decided the way yet: before the first instruction and on the
 // fast-forward the controls do, when the machine gets to the entry.
@@ -105,6 +125,32 @@ const clockPicked = () => {
 	const mips = api.machine.clockMips();
 	return mips ? !(CLOCK.virtual && CLOCK.mips === mips) : CLOCK.virtual;
 };
+// The last change of the clock, if the machine has not moved with it, or
+// null. (Halted, it moves by the time alone.)
+function clockUndo(st) {
+	const t = lastOf(st.way.turns);
+	return t && t.why === "clock" && t.was && t.at === st.steps && CLOCK.virtual && CLOCK.now() === t.t ? t : null;
+}
+
+// The machine goes on with the clock mips (0: real time): a turn, or the
+// last one taken back. Returns that one or null.
+function wayClock(st, mips) {
+	const undo = clockUndo(st);
+	if (undo) {
+		Object.assign(CLOCK, undo.was);
+		st.way.turns = st.way.turns.filter((t) => t !== undo);
+		if (mips === CLOCK.mips)
+			return undo;
+	}
+	const was = CLOCK.virtual && mips ? { was: { mips: CLOCK.mips, base: CLOCK.base, baseSteps: CLOCK.baseSteps } } : {};
+	CLOCK.set(!!mips);
+	if (mips)
+		CLOCK.setMips(mips);
+	wayTurn(st, { why: "clock", text: clockName(mips ? String(mips) : "real"), t: CLOCK.now(), ...was });
+	st.jitMid = false;
+	return undo;
+}
+
 const clockName = (v) => (CLOCKS.find(([x]) => x === v) || ["", v])[1];
 
 // The turn that a stretch of kind would be from here, or null. clean: the
@@ -118,8 +164,8 @@ function turnFor(st, kind, clean = true, last = wayLast(st), at = st.steps) {
 		return (lastOf(w.hist) || {}).kind === "bp" ? null : { why: "bp" };
 	if (kind === "ff")
 		return k === "" && st.within === "ffto" && wayNext(st) === "jit" ? { why: "bp" } : null;
-	if (k === "")
-		return kind === wayNext(st) ? null : { why: kind };
+	if (k === "") // a replay starts as its run did
+		return replaying() || kind === wayNext(st) ? null : { why: kind };
 	if (k === "ff") {
 		// Held there and not gone on with: its slices are not repeated.
 		if (st.ffHeld)
@@ -129,7 +175,7 @@ function turnFor(st, kind, clean = true, last = wayLast(st), at = st.steps) {
 	if (k !== kind)
 		return { why: kind };
 	// After a Run to with breakpoints the JIT starts anew: that turn's doing.
-	return kind === "jit" && !clean && lastOf(active(st, w.hist)).kind !== "bp" ? { why: "reset" } : null;
+	return kind === "jit" && !clean && lastOf(w.hist).kind !== "bp" ? { why: "reset" } : null;
 }
 
 function wayTurn(st, turn, at = st.steps) {
@@ -139,7 +185,9 @@ function wayTurn(st, turn, at = st.steps) {
 
 // The machine ran from count from to here: how ("step": the stepper, "jit":
 // a slice of the JIT); clean as in turnFor. Re-runs of the recorded run
-// (stepped back) do not come here, nor does what is not this machine's.
+// (stepped back) do not come here, nor does what is not this machine's. A
+// replay's own stretches do: where it leaves its recording, the way is what
+// this machine ran.
 function wayMoved(st, how, from, clean) {
 	const w = st.way, R = api.step.REV;
 	if (st !== stepper || R.rerun)
@@ -149,10 +197,11 @@ function wayMoved(st, how, from, clean) {
 	const kind = /^ff/.test(st.within) && st.sinceEntry < 0 ? "ff" : /^ff/.test(st.within) ? "bp" : !jit ? "step" : st.within === "bp" ? "bp" : "jit";
 	const last = wayLast(st, from), stop = last.kind === "stop";
 	if (!w.hist.length) {
-		w.boot = wayNext(st);
+		w.boot = replaying() && kind !== "ff" ? kind : wayNext(st);
 		w.phase = entryPhase;
+		w.ffBoot = st.within === "ff";
 	}
-	const turn = w.replay ? null : turnFor(st, kind, clean || (how === "step" && jit), last, from);
+	const turn = turnFor(st, kind, clean || (how === "step" && jit), last, from);
 	// A Save (or the clock) here is the turn already, and its reset is this one.
 	if (turn && !(turn.why === "reset" && w.turns.some((t) => t.at === from && (t.why === "save" || t.why === "clock"))))
 		wayTurn(st, turn, from);
@@ -178,6 +227,7 @@ function wayReal(st) {
 	if ((lastOf(w.hist) || {}).kind !== "real")
 		w.hist.push({ at: st.steps, kind: "real", free: true });
 	w.real = true;
+	st.uncounted = true;
 	w.counted = counting;
 	w.pick = null;
 }
@@ -189,7 +239,7 @@ function wayCountOff(st) {
 }
 
 // The count can go on (or start at the entry): the stepper saw this run.
-const wayCountable = (st) => !st.way.replay && !st.end && wayLast(st).kind !== "stop" && !wayJitRan(st);
+const wayCountable = (st) => !replaying() && !st.end && wayLast(st).kind !== "stop" && !wayJitRan(st);
 
 // A snapshot is saved here: the turn it is, or null. The JIT's hidden state
 // is reset by it, which matters only in the middle of what the JIT runs.
@@ -199,11 +249,10 @@ const waySave = (st) => (st.jitMid && !wayPast(st) ? { at: st.steps, why: "save"
 
 // What a record keeps of it (turn: the Save's own, waySave()).
 function wayRecord(st, turn = null) {
-	const w = st.way, hist = active(st, w.hist).map((e) => ({ ...e })), last = wayLast(st);
+	const w = st.way, hist = w.hist.slice(), last = wayLast(st);
 	if (last.kind === "stop")
 		hist.push({ at: st.steps, ...last });
-	return { boot: w.boot, hist, turns: [...active(st, w.turns).map((t) => ({ ...t })), ...(turn ? [turn] : [])],
-		counting, counted: w.counted, pick: w.pick, phase: w.phase, real: w.real, past: wayPast(st), old: w.old, entryPhase, kJit: api.step.REV.kJit };
+	return { ...w, hist, turns: turn ? [...w.turns, turn] : w.turns.slice(), counting, past: wayPast(st), kJit: api.step.REV.kJit };
 }
 
 const isWay = (x) => !!x && Array.isArray(x.hist) && Array.isArray(x.turns) &&
@@ -274,10 +323,11 @@ function wayOld(run, stop, steps, stopAt, entry) {
 // recorded, then stopAt is where it had stopped). real: the record is of
 // real time.
 function wayRestore(st, way, run, stop, steps, { real = false, stopAt = Infinity } = {}) {
-	const w = isWay(way) ? { ...wayNew(), ...way, hist: way.hist.map((e) => ({ ...e })), turns: way.turns.map((t) => ({ ...t })), replay: false } :
-		wayOld(run, stop, steps, stopAt, entryAt(st));
-	if (isWay(way) && typeof way.entryPhase === "boolean" && st.sinceEntry < 0)
-		setEntryPhase(way.entryPhase);
+	const w = { ...wayNew(), ...(isWay(way) ? st.wayCopy(way) : wayOld(run, stop, steps, stopAt, entryAt(st))), own: false };
+	// A3j's records do not say how the boot started (its first stretch does,
+	// but for a Run to's fast-forward, which is a turn there).
+	if (isWay(way) && way.ffBoot === undefined)
+		w.ffBoot = !!w.hist.length && w.hist[0].kind === "ff" && !w.turns.some((t) => t.why === "bp" && t.at === w.hist[0].at);
 	if (!isWay(way))
 		w.counted = counting;
 	// ?revjitk= puts the JIT's checkpoints (and their resets) elsewhere.
@@ -285,7 +335,6 @@ function wayRestore(st, way, run, stop, steps, { real = false, stopAt = Infinity
 		w.turns.push({ at: steps, why: "old", text: "the JIT's checkpoints are kept at other counts here (?revjitk=)" });
 	delete w.counting;
 	delete w.kJit;
-	delete w.entryPhase;
 	if (real)
 		Object.assign(w, { real: true, old: "" });
 	st.way = w;
@@ -297,20 +346,65 @@ const entryAt = (st) => (st.entryKnown ? st.sinceEntry : -1);
 // Where the machine stopped by itself (the prompt or the end), or Infinity.
 const stopCount = (st) => Math.min(st.prompt ? st.prompt.steps : Infinity, st.end ? st.end.steps : Infinity);
 
-// A replay ended other than as recorded (stopped, or it differed): the turns
-// of its run up to here, then its own.
-function wayReplayLeft(st, run, why) {
-	const w = st.way, was = isWay(run.way) ? run.way : wayOld(run, null, run.end.at, stopCount(st), entryAt(st));
-	Object.assign(w, { replay: false, old: was.old, turns: was.turns.filter((t) => t.at <= st.steps).map((t) => ({ ...t })) });
-	if (why)
-		w.turns.push({ at: st.steps, why: "old", text: why });
+// A replay ended other than as recorded (stopped, or it differed): its own
+// way goes on. (A recording without one does not say which resets of the
+// JIT's state were a Save's.)
+function wayReplayLeft(st, run) {
+	const w = st.way;
+	if (!isWay(run.way)) {
+		w.old = wayOld(run, null, run.end.at, stopCount(st), entryAt(st)).old;
+		w.turns = w.turns.filter((t) => t.why !== "reset");
+	}
 }
 
-// The run goes another way after stepping back (revBranch): what is ahead is dropped.
-function wayBranch(st) {
+// Whether the reset e in a replayed run's log was one of the JIT's own
+// checkpoints, which the untouched run has too. (A3j's logs do not say it:
+// there a Save's reset is a turn.)
+const wayPlanned = (run, e) => e.planned === true || (isWay(run.way) && !run.way.turns.some((t) => t.at === e.at));
+
+// ---- where the untouched run stops --------------------------------------------------
+
+const STOPS_KEY = "mkb-stops"; // in localStorage: [[key, state], ...]
+const STOPS_MAX = 40;
+
+function stopsRead() {
+	try {
+		const list = JSON.parse(localStorage.getItem(STOPS_KEY));
+		return Array.isArray(list) ? list : [];
+	} catch (e) {
+		return []; // no storage: not known
+	}
+}
+
+// The machine is at its stop and has not moved since.
+const wayAtStop = (st) => stopCount(st) === st.steps && !st.way.hist.some((e) => e.at >= st.steps && e.kind !== "stop");
+
+// At the stop: compare with the untouched run of the same boot, or keep it
+// when this run is it. boot: what decides that run besides the way (the
+// boot settings), state(): the machine's state as text, untouched: no
+// inputs (keys, patches) went in.
+function wayStopped(st, boot, state, untouched) {
 	const w = st.way;
-	w.hist = w.hist.filter((e) => e.at < st.steps);
-	w.turns = w.turns.filter((t) => t.at < st.steps);
+	if (replaying() || w.real || !w.boot || !wayAtStop(st) || (w.stop && w.stop.at === st.steps && w.stop.same !== null))
+		return;
+	if (!w.stop || w.stop.at !== st.steps)
+		w.stop = { at: st.steps, state: state(), same: null };
+	const key = JSON.stringify([VERSION || "", ...boot, w.boot, w.boot === "jit" && w.ffBoot, w.boot === "jit" ? api.step.REV.kJit : 0]);
+	const list = stopsRead(), known = list.find(([k]) => k === key);
+	if (!untouched)
+		return;
+	if (w.turns.length || w.old) {
+		if (known)
+			w.stop = { ...w.stop, same: known[1] === w.stop.state };
+	} else if (w.own) {
+		w.stop = { ...w.stop, same: true };
+		if (!known || known[1] !== w.stop.state)
+			try {
+				localStorage.setItem(STOPS_KEY, JSON.stringify([...list.filter(([k]) => k !== key), [key, w.stop.state]].slice(-STOPS_MAX)));
+			} catch (e) {
+				// no storage: not known to the next run
+			}
+	}
 }
 
 // ---- what the page says -----------------------------------------------------------
@@ -325,6 +419,7 @@ const TURN_TEXT = {
 	save: (t) => "a snapshot saved at " + num(t.at) + " (it resets the JIT's state)",
 	reset: (t) => "the JIT's state reset at " + num(t.at) + " (a checkpoint was restored)",
 	ff: (t) => "the fast-forward to the kernel entry left at " + num(t.at),
+	patch: (t) => "hot-patched at " + num(t.at),
 	old: (t) => t.text + " (at " + num(t.at) + ")",
 };
 const TURNS_SHOWN = 4; // of more, the first three and the last
@@ -337,36 +432,53 @@ const TIMER_TEXT = " (Stepping and the JIT deliver the timer's interrupts at oth
 // first, so the last stretch of all counts.
 function wayPending(st) {
 	const w = st.way, again = api.step.revNeedsJit(st, Infinity);
-	const last = again ? lastOf(w.hist.filter((e) => e.kind !== "bp")) : wayLast(st), next = wayNext(st);
-	if (w.replay || runState !== "paused" || !last || !last.kind || (st.end && st.dead()))
+	const last = again ? lastOf(st.tip.way.hist.filter((e) => e.kind !== "bp")) : wayLast(st), next = wayNext(st), undo = clockUndo(st);
+	if (replaying() || runState !== "paused" || !last || !last.kind || (st.end && st.dead()))
 		return null;
 	const entry = last.kind === "ff" && (ffActive || ffWaits(st));
-	if (clockPicked() && !wayPast(st))
+	if (clockPicked() && !wayPast(st) && !(undo && undo.was.mips === api.machine.clockMips()))
 		return { why: "clock", entry, text: "the clock changes to " + clockName(MSET.clock) };
 	const t = entry ? (next === w.boot ? null : { why: next }) : turnFor(st, next, again || st.jitMid || next !== "jit", last);
 	return t && { why: t.why, entry, text: t.why === "step" ? "it is stepped" : t.why === "jit" ? "the JIT runs it" :
 		t.why === "ff" ? "the fast-forward to the kernel entry is left" : "the JIT's state was reset by restoring a checkpoint" };
 }
 
-const pendingText = (p) => (p.entry ? "From the kernel entry on this is another run than the untouched one: " :
-	"Continue makes this another run than the untouched one: ") + p.text + "." +
+const pendingText = (p) => (p.entry ? "From the kernel entry on this " + (p.why === "clock" ? "is" : "can be") + " another run than the untouched one: " :
+	"Continue " + (p.why === "clock" ? "makes" : "can make") + " this another run than the untouched one: ") + p.text + "." +
 	(p.why === "step" || p.why === "jit" ? TIMER_TEXT : "") + " ";
 
 // Whether this is the untouched run, as far as this page knows.
-const wayClean = (st) => !st.way.turns.length && !st.way.old && !st.way.real && !wayPast(st);
+const wayClean = (st) => !wayTurns(st).length && !st.way.old && !st.way.real && !wayPast(st);
+
+// What made this another run, or can have: the turns and, before the stop,
+// the hot patches, by count. A clock change that Continue takes back is none.
+function wayTurns(st) {
+	const undo = clockUndo(st), back = undo && undo.was.mips === api.machine.clockMips();
+	const patches = api.step.runPatches(st).filter((at) => at < stopCount(st)).map((at) => ({ at, why: "patch" }));
+	return [...st.way.turns.filter((t) => !back || t !== undo), ...patches].sort((a, b) => a.at - b.at);
+}
+
+const turnsText = (turns) => {
+	const all = turns.map((t) => (TURN_TEXT[t.why] || TURN_TEXT.old)(t)), more = all.length - TURNS_SHOWN;
+	return (more > 0 ? [...all.slice(0, TURNS_SHOWN - 1), "(" + more + " more)", all[all.length - 1]] : all).join(", ");
+};
 
 // The sentences about the run's way for the count line.
 function wayNote(st) {
-	const w = st.way;
-	if (w.replay)
-		return "";
-	const turns = active(st, w.turns), last = wayLast(st);
+	const w = st.way, patched = api.step.runPatches(st);
+	if (replaying())
+		return patched.length ? "Hot-patched at " + patched.map(num).join(", ") + ". " : "";
+	const turns = wayTurns(st), last = wayLast(st), stop = w.stop && st.steps >= w.stop.at ? w.stop : null;
 	let text = "";
-	if (turns.length) {
-		const all = turns.map((t) => (TURN_TEXT[t.why] || TURN_TEXT.old)(t)), more = all.length - TURNS_SHOWN;
-		const shown = more > 0 ? [...all.slice(0, TURNS_SHOWN - 1), "(" + more + " more)", all[all.length - 1]] : all;
-		text = "This is another run than the untouched one from instruction " + num(turns[0].at) + " on: " + shown.join(", ") + "." +
+	if (stop && stop.same && (turns.length || w.old)) {
+		text = "This run stopped exactly where the untouched one stops, in the same state (the instruction count, the registers, the RAM, the " +
+			"screen and the clock)" + (turns.length ? ", although it went another way: " + turnsText(turns) : "") + ". ";
+	} else if (turns.length) {
+		const sure = (stop && stop.same === false) || turns.some((t) => t.why === "clock" || t.why === "patch");
+		text = "This " + (sure ? "is" : "can be") + " another run than the untouched one from instruction " + num(turns[0].at) + " on: " + turnsText(turns) + "." +
 			(turns.some((t) => t.why === "step" || t.why === "jit" || t.why === "bp") ? TIMER_TEXT : "") + " ";
+	} else if (w.old && stop && stop.same === false) {
+		text = "This is another run than the untouched one: it stopped in another state. ";
 	} else if (w.old) {
 		text = w.old;
 	} else {
@@ -374,10 +486,14 @@ function wayNote(st) {
 		if (p)
 			text = pendingText(p);
 	}
+	const late = patched.filter((at) => at >= stopCount(st));
+	if (late.length)
+		text += "Hot-patched at " + late.map(num).join(", ") + ", after its stop. ";
 	// What full speed does with a run stepped so far (A3i); not at the end
 	// of a run the count stepped there.
 	if (MSET.speed === "full" && !counting && !(st.end && w.counted) && last.kind === "step" && !entryPhase && runState !== "jit" && wayFull(st) === "step")
-		text += "Full speed steps this run on, as it was stepped so far" + (!text && !w.real && !w.past ? ", so it stays the same run" : "") +
+		text += (wayJitRan(st) ? "Full speed steps this run on, as it was stepped apart from the Run to with the JIT" :
+			"Full speed steps this run on, as it was stepped so far" + (!text && !w.real && !w.past ? ", so it stays the same run" : "")) +
 			"; a boot at full speed with the count off runs the JIT. ";
 	if (MSET.count && !counting && !st.end && last.kind !== "stop" && wayJitRan(st))
 		text += "The count steps every instruction and the JIT ran some of this run: the count starts with the next boot. ";
@@ -388,12 +504,11 @@ function wayNote(st) {
 function wayFullText() {
 	if (!stepper)
 		return "full";
-	const w = stepper.way;
-	return "full (" + ((w.replay ? wayLast(stepper).kind !== "jit" : wayFull(stepper) === "step") ? "stepped" : "JIT") + ")";
+	return "full (" + ((replaying() ? wayLast(stepper).kind !== "jit" : wayFull(stepper) === "step") ? "stepped" : "JIT") + ")";
 }
 
 // The page API's entries of this module (page.js).
 provide({ wayMoved });
 
-export { wayNew, wayJitRan, wayFree, wayNext, clockPicked, wayTurn, wayReal, wayCountOff, wayCountable,
-	waySave, wayRecord, wayRestore, stopCount, wayReplayLeft, wayBranch, wayPending, wayClean, wayNote, wayFullText };
+export { wayNew, wayJitRan, wayFree, wayNext, clockPicked, wayClock, wayReal, wayCountOff, wayCountable, isWay,
+	waySave, wayTurn, wayRecord, wayRestore, stopCount, wayReplayLeft, wayPlanned, wayStopped, STOPS_KEY, wayPending, wayClean, wayNote, wayFullText };

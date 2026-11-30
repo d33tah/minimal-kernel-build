@@ -81,6 +81,10 @@ function frameDraw(now) {
 }
 
 function afterStop() {
+	// A CPU halted for good is the end, however it got there (A3k: also a
+	// replay or a Step that ended on the hlt, or an older page's record).
+	if (stepper && runState === "paused" && !stepper.behind() && stepper.dead())
+		stepper.markHalt();
 	// Baseline for the grid: pages written after this flash.
 	scan(false);
 	updateDebugUi();

@@ -17,10 +17,10 @@ import { srcFocusKeep, srcName } from "./srclinks.js";
 import { srcLineHtml } from "./source.js";
 import { liveDecode, iced, icedError, loadIced, bitnessAt, decodeLive, virtOffset } from "./livedis.js";
 import { ffActive, ffInfo, ffTarget } from "./fastforward.js";
-import { wayJitRan, wayClean, wayNote, wayFullText } from "./way.js";
+import { wayJitRan, wayClean, wayNote, wayFullText, STOPS_KEY } from "./way.js";
 import { opEnv, insnHtml } from "./varops.js";
 import { renderWatches, renderLocals } from "./vars.js";
-import { INPUT, replayActive, replayAfterStop } from "./replay.js";
+import { INPUT, replayActive, replayAfterStop, runStopped } from "./replay.js";
 import { REV, REVV, revBackPart } from "./reverse.js";
 import { DBGSTATUS, DBGCODE, dbgStatus, dbgStatusText } from "./dbgtab.js";
 import { bmCodeStar, bmMenuFit } from "./bookmarks.js";
@@ -248,6 +248,8 @@ function countersPart() {
 	if (!stepper)
 		return mvPut("counters", { rows: [], text: !emulator ? "" : "Not counted: " + (wasmPatchError || "no debugger") + ".",
 			ms: MV.counters.ms, eta: etaSec });
+	if (runState === "paused" && !ffActive && !REV.busy)
+		runStopped(stepper); // at its stop: compared with the untouched run's
 	const rows = stepper.milestones.map((m) => [m.text, m.found, m.text]);
 	rows.push([stepper.exit ? "exit(" + stepper.exit.code + ")" : "exit()", stepper.exit, "exit"]);
 	if (stepper.panicSym >= 0)
@@ -260,11 +262,17 @@ function countersPart() {
 	const jitRan = wayJitRan(stepper), note = (countNote ? countNote.trim() + " " : "") + wayNote(stepper);
 	const trs = rows.map(([label, c, key]) => {
 		const cells = c && c.jit ? [label, "run by the JIT", "", ""] :
-			c ? [label, c.entryUnknown ? "not known" : num(c.sinceEntry), c.uniqueOff ? "not known" : num(c.uniqueKernel) + "/" + num(c.unique - c.uniqueKernel), num(c.steps)] :
+			// v86's own loop ran some of it, or an older record does not say.
+			c && c.uncounted ? [label, "not counted", "not known", "not counted"] :
+			c && c.unknown ? [label, "not known", "not known", "not known"] :
+			// A3k: the JIT can have passed the entry, which only the stepper sees.
+			c ? [label, c.entryUnknown || (c.sinceEntry === null && jitRan) ? "not known" : num(c.sinceEntry),
+				c.uniqueOff ? "not known" : num(c.uniqueKernel) + "/" + num(c.unique - c.uniqueKernel), num(c.steps)] :
+			!stepper.stagesKnown ? [label, "not known", "", ""] :
 			// A3h: the JIT ran code the stepper did not watch: exit() and
 			// panic() may have been reached there.
 			[label, counting ? "counting..." : jitRan && (key === "exit" || key === "panic_entry") ? "not known (JIT)" : "not reached", "", ""];
-		return !c || c.jit ? { key, cells } : { key, cells, steps: c.steps, entry: c.sinceEntry === null ? "" : c.sinceEntry,
+		return !c || c.jit || c.uncounted || c.unknown ? { key, cells } : { key, cells, steps: c.steps, entry: c.sinceEntry === null ? "" : c.sinceEntry,
 			unique: c.uniqueOff ? "" : c.unique, kernel: c.uniqueOff ? "" : c.uniqueKernel,
 			title: "Reached by the instruction at physical " + hex(c.phys) +
 				(c.uniqueOff ? ". Unique EIPs not known: the addresses recorded include another run's (a restored snapshot, a step back, a run that went another way)" : "") };
@@ -272,7 +280,7 @@ function countersPart() {
 	const alive = stepper.milestones.find((m) => m.text === "Still alive");
 	// Once per measurement: after a Reset in the Settings tab the next redraw
 	// does not write it back.
-	if (alive && alive.found && alive.found.sinceEntry && !alive.found.jit && image && refSaved !== alive.found)
+	if (alive && alive.found && alive.found.sinceEntry && !alive.found.jit && !alive.found.uncounted && image && refSaved !== alive.found)
 		try {
 			setRefSaved(alive.found);
 			localStorage.setItem(REF_KEY + image.name + "-" + (clockMips() || "real"), alive.found.sinceEntry);
@@ -291,18 +299,23 @@ function countersPart() {
 		return put("Fast-forwarding to the kernel entry (" + ffInfo.name + "): " + num(stepper.steps) +
 			" instructions from reset so far: the BIOS stepped, then the JIT. " +
 			(counting ? "Counting by stepping goes on from the kernel entry. " : "") + note);
+	// A3k: v86's own loop ran some of it: no count of the run.
+	if (stepper.uncounted)
+		return put((CLOCK.virtual || runState !== "jit" ? "" : "Running at full speed on real time now. ") +
+			"Not counted: v86's own loop ran some of this run on real time, and what it runs is not counted. " + note);
 	if (runState === "stepped" && !fastStepping() && !countDone()) {
-		const text = (stepper.entryKnown ? "Counting from the kernel entry: " + num(stepper.steps - Math.max(0, stepper.sinceEntry)) :
-			"Counting from reset (the entry's count is not known): " + num(stepper.steps)) + " instructions so far. " + eta() + note;
-		return put(text);
+		const n = num(stepper.entryKnown ? stepper.steps - Math.max(0, stepper.sinceEntry) : stepper.steps) + " instructions so far. ";
+		const from = stepper.entryKnown ? "from the kernel entry: " : "from reset (the entry's count is not known): ";
+		return put((counting ? "Counting " + from : "Stepping, " + from) + n + eta() + note);
 	}
+	// A3k: nothing has run: no word of what was counted, or how.
+	if (!stepper.steps && !stepper.way.hist.length)
+		return put((counting ? "Counting (paused): nothing has run yet. " : (MSET.count ? "" : "Counting is off. ") + "Nothing has run yet. ") + note);
 	return put((counting ? (runState === "paused" ? "Counting (paused): " : "Counting: ") : stepper.steps ? "Counted " : "") +
 		(stepper.steps ? num(stepper.steps) + (stepper.jitBeforeEntry || jitRan ? " instructions (stepped and run by the JIT)" : " instructions stepped") +
 			(countMs ? ", " + (countMs / 1000).toFixed(2) + " s of JavaScript stepping time (" + rate.toFixed(1) + " M/s)" : "") + ". " : "") +
-		(!MSET.count && !stepper.way.hist.length && !stepper.way.real ? "Counting is off. Nothing has run yet. " : "") +
-		(runState === "jit" && !countDone() && stepper.steps ? (CLOCK.virtual ? "Running at full speed on the virtual clock: counted" +
-			(wayClean(stepper) ? ", the same run every time. " : ". ") :
-			"Running at full speed on real time now: not counting. ") : "") +
+		(runState === "jit" && !countDone() && stepper.steps ? "Running at full speed on the virtual clock: counted" +
+			(wayClean(stepper) ? ", the same run every time. " : ". ") : "") +
 		// The state line is one line: why full speed is stepping is said here (A3d).
 		(runState === "stepped" && counting && speed() === "full" && !entryPhase ?
 			"Full speed with the count on steps each instruction, slower than the JIT; the JIT takes over after the stop at the prompt or the end. " : "") +
@@ -383,7 +396,9 @@ function clockPart() {
 		(stepper.idleMs ? " \u00b7 idle " + (stepper.idleMs / 1000).toFixed(3) + " s" : "");
 	const title = "Instructions per second actually executed (v86's instruction counter: JIT and stepping), over the last " +
 		(speedWindowMs() / 1000) + " s since the last Boot, Pause, Continue or speed change (\"measuring\" for the first half of that); " +
-		"the speed menu sets the target, which JavaScript stepping may not reach.";
+		"the speed menu sets the target, which JavaScript stepping may not reach. IRQ0: how many times the emulator raised the timer " +
+		"interrupt. It raises it at most once per timer check, so the fast-forward to the kernel entry can raise it fewer times " +
+		"than stepping does, with the same guest state.";
 	const a = mvPut("clock", { text, title, speed: realSpeed === null ? "" : Math.round(realSpeed), irq0: stepper.irq0Known ? stepper.irq0 : "", ms: t,
 		virtual: String(CLOCK.virtual) });
 	return renderGuestInputs() || a;
@@ -399,52 +414,39 @@ function renderGuestInputs() {
 		"RTC and RDRAND: the browser's date and random numbers (real time)"));
 }
 
-// The line about the way to the kernel entry (#entry_info); fields not
-// given stay as they were (a boot leaves the last fast-forward's).
-function entryInfo(text, fields = { steps: undefined }) {
-	if (mvPut("entry", { ...MV.entry, ...fields, text }))
-		MV.changed();
-}
-
 // At the kernel's 32-bit entry (or past it): from here on at the chosen speed.
+let entryFf = null; // the last fast-forward there: { ms, target }
 function finishEntry() {
 	// The boot that stepped to the entry steps on from it (way.js phase).
 	setEntryPhase(false);
 	speedReset(); // the fast part before the entry is not this speed
-	const n = stepper.sinceEntry >= 0 ? stepper.sinceEntry : stepper.steps;
-	const ff = ffInfo && ffInfo.stopPhys !== undefined && !ffInfo.runTo;
-	entryInfo(entryText(n) +
-		(ff ? " (fast-forwarded with the JIT in " + (ffInfo.ms / 1000).toFixed(1) + " s: BIOS, setup, decompressor; counted from here)" : "") +
-		".", { ffMs: ff ? Math.round(ffInfo.ms) : "", ffTarget: ff ? ffInfo.target : "", steps: n });
+	if (stepper.sinceEntry < 0)
+		stepper.sinceEntry = stepper.steps; // the next instruction is the entry's
+	if (stepper.entryHow === "ff")
+		entryFf = { ms: Math.round(ffInfo.ms), target: ffInfo.target };
 	updateDebugUi();
 }
 
-// A3h: where the kernel was entered, the same with and without the
-// fast-forward: the stepper's entry (the link entry from the symbols, else
-// 1 MiB) and its name. ?fastforward=0 said 0x100000 after 1,475,578 for
-// Debian (the bzImage's decompressor) and the fast-forward 0x1000000
-// (startup_32) after 390,976,943, and "from 1 MiB" counted from either.
-function entryText(n) {
-	const t = ffTarget(), at = stepper.entryAt;
-	return "Entered the kernel at " + hex(at) + (t && t.phys === at ? " (" + t.name + ")" : "") + " after " + num(n) + " instructions from reset";
-}
-
-// A3h: a snapshot past the entry restored (after a reload the line was
-// empty until the end): the line says where its run entered.
-function entryRestored() {
-	setEntryPhase(false);
-	// A3i: an older page's record counted from 1 MiB, and this page has not
-	// seen the link entry's count for that kernel and boot.
-	if (!stepper.entryKnown) {
-		const t = ffTarget(), at = stepper.entryAt;
-		entryInfo("Entered the kernel at " + hex(at) + (t && t.phys === at ? " (" + t.name + ")" : "") + " at a count not known: the restored " +
-			"snapshot's record may hold the count at 0x100000 (an older page saved it).",
-		{ ffMs: "", ffTarget: "", steps: "" });
-		updateDebugUi();
-		return;
-	}
-	entryInfo(entryText(stepper.sinceEntry) + " (the restored snapshot's run).", { ffMs: "", ffTarget: "", steps: stepper.sinceEntry });
-	updateDebugUi();
+// The line about the kernel entry (#entry_info), of the run as it is now
+// (A3k: stepped back before the entry, or with a snapshot from before it
+// restored, it said where another point of the run, or another run, had
+// entered). A3h: the same with and without the fast-forward: the stepper's
+// entry (the link entry from the symbols, else 1 MiB) and its name.
+// ?fastforward=0 said 0x100000 after 1,475,578 for Debian (the bzImage's
+// decompressor) and the fast-forward 0x1000000 (startup_32) after
+// 390,976,943, and "from 1 MiB" counted from either. A3i: an older page's
+// record counted from 1 MiB, and this page may not have seen the entry's
+// count for that kernel and boot.
+function entryPart() {
+	const st = stepper;
+	if (!st || st.sinceEntry < 0)
+		return mvPut("entry", { ...MV.entry, steps: undefined, text: st && entryPhase ? "Stepping BIOS and setup to the kernel entry..." : "" });
+	const t = ffTarget(), ff = st.entryHow === "ff" ? entryFf : null;
+	const text = "Entered the kernel at " + hex(st.entryAt) + (t && t.phys === st.entryAt ? " (" + t.name + ")" : "") +
+		(!st.entryKnown ? " at a count not known: the restored snapshot's record may hold the count at 0x100000 (an older page saved it)." :
+			" after " + num(st.sinceEntry) + " instructions from reset" + (st.entryHow === "restored" ? " (the restored snapshot's run)" : ff ?
+				" (fast-forwarded with the JIT in " + (ff.ms / 1000).toFixed(1) + " s: BIOS, setup, decompressor; counted from here)" : "") + ".");
+	return mvPut("entry", { text, ffMs: ff ? ff.ms : "", ffTarget: ff ? ff.target : "", steps: st.entryKnown ? st.sinceEntry : "" });
 }
 
 // Time to "Still alive" at the current speed, from the count this browser
@@ -478,8 +480,9 @@ function endText() {
 	if (!e)
 		return "";
 	// Nothing was stepped (full JIT speed, count off): no count to report.
-	const after = !e.steps ? "" : e.entryUnknown ? " after " + num(e.steps) + " instructions from reset" :
-		" after " + num(e.sinceEntry !== null ? e.sinceEntry : e.steps) + " instructions from the kernel entry";
+	// A3k: the entry not seen (the JIT ran past it), the count is from reset.
+	const after = !e.steps || e.uncounted ? "" : e.entryUnknown || e.sinceEntry === null ? " after " + num(e.steps) + " instructions from reset" :
+		" after " + num(e.sinceEntry) + " instructions from the kernel entry";
 	if (e.kind === "panic-budget")
 		return "panic() entered, no end-of-panic text in the next " + num(stepper.panicBudget) + " instructions. Stopped" + after + ".";
 	if (e.kind === "panic-text")
@@ -596,8 +599,10 @@ function flushScreen() {
 // machine's state, initRunBadge subscribes), so it costs nothing per
 // instruction.
 function runBadgeState() {
-	if (!stepper || runState === "off")
+	if (runState === "off")
 		return "off";
+	if (!stepper) // no debugger: v86's own loop runs (A3k: it said "off")
+		return runState === "jit" ? "run" : "paused";
 	if (ffActive)
 		return "ff";
 	if (runState === "stepped" || runState === "jit")
@@ -615,7 +620,7 @@ function renderRunBadge() {
 		run: (runState === "jit" ? "running at full speed (JIT)" : (entryPhase ? "stepping to the kernel entry, then " + speed : "running at " + speed)) +
 			behindText() }[state];
 	const newer = PWA.newer ? PWA.newer : "";
-	const text = words + (stepper && runState !== "off" ? " \u00b7 " + num(stepper.steps) + " instructions" : "");
+	const text = words + (stepper && runState !== "off" ? " \u00b7 " + (stepper.uncounted ? "instructions not counted" : num(stepper.steps) + " instructions") : "");
 	box.dataset.state = state;
 	box.dataset.vm = ffActive ? "ff" : runState;
 	box.dataset.steps = stepper ? stepper.steps : 0;
@@ -701,6 +706,7 @@ function drawDebugUi() {
 	if (runState !== "jit")
 		flushScreen();
 	let changed = renderEnd();
+	changed = entryPart() || changed;
 	changed = clockPart() || changed;
 	changed = runPart() || changed;
 	changed = revBackPart() || changed;
@@ -769,8 +775,14 @@ state.subscribe(() => {
 
 // The page API's entries of this module (page.js).
 provide({ currentPhys, renderContext, speedReset, updateDebugUi, syncSrcToggle, clockMips, flushScreen, FLAG_BITS,
-	runBadgeOpen, renderRunBadgePwa, entryRestored });
+	runBadgeOpen, renderRunBadgePwa });
 
-export { REF_KEY, regsView, renderContext, updateDebugUi, clockMips, finishEntry, entryRestored, speed, speedReset, flushScreen, watchJitEnd,
-	endText, fastStepping, highRate, COUNT_LIMIT_MS, SPEED_KEY, renderClock, MIPS_KEY, COUNT_KEY, entryInfo,
+// Another tab has seen where an untouched run stops (way.js).
+window.addEventListener("storage", (ev) => {
+	if (ev.key === STOPS_KEY)
+		updateDebugUi();
+});
+
+export { REF_KEY, regsView, renderContext, updateDebugUi, clockMips, finishEntry, speed, speedReset, flushScreen, watchJitEnd,
+	endText, fastStepping, highRate, COUNT_LIMIT_MS, SPEED_KEY, renderClock, MIPS_KEY, COUNT_KEY,
 	syncSrcToggle, watchPanicText, sampleSpeed, SPEED_SAMPLE_MS, loadVersion, initRunBadge };

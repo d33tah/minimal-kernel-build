@@ -44,10 +44,10 @@ import { jitPending, jitFlush, ffStop, ffUnsaved } from "./fastforward.js";
 import { v86ResetHidden, v86Restore } from "./cpustate.js";
 import { inputReset, INPUT, inputRestore } from "./replay.js";
 import { REV, RESTORED_WHY, revReset } from "./reverse.js";
-import { snapWorker, sha256Hex, SNAP_STORE, SNAP_DB, snapRecord, snapshots, snapKernelName, snapCount, snapById,
+import { snapWorker, sha256Hex, SNAP_STORE, SNAP_DB, snapRecord, snapshots, snapKernelName, snapCountText, snapRun, snapById,
 	snapDepth, SNAP_DELTA_MAX, snapMeta, SNAP_LZ4_LEVEL, MAX_SNAPSHOTS, snapPagesText, snapFmtSize, snapBlob,
 	SNAP_EXT, snapCodec, setSnapshots, snapHow, snapRefused, snapIrq0, snapEntryTrue } from "./snaprecord.js";
-import { waySave, wayTurn, wayRestore } from "./way.js";
+import { waySave, wayTurn, wayRestore, wayCountable, isWay } from "./way.js";
 import { snapDiff, pageSnapView, renderSnapDiff, setSnapDiff } from "./snapdiff.js";
 import { buildFamily, recFamily, imageLabel } from "./buildmap.js";
 import { dbgStatus } from "./dbgtab.js";
@@ -215,7 +215,7 @@ async function snapLoad() {
 }
 
 function snapDefaultName(meta, time) {
-	return snapKernelName() + " @" + snapCount(meta).toLocaleString("en") + (meta.sym ? " " + meta.sym : " " + hex(meta.eip)) +
+	return snapKernelName() + " @" + snapCountText(meta) + (meta.sym ? " " + meta.sym : " " + hex(meta.eip)) +
 		" " + new Date(time).toLocaleTimeString("en-GB");
 }
 
@@ -345,10 +345,8 @@ async function restoreSnapshot(s) {
 		// The calls open now end where this timeline stops (the furthest
 		// count, also when stepped back): closed later, at the snapshot's
 		// earlier count, they would end before they began.
-		if (stepper) {
+		if (stepper)
 			stepper.closeStack(stepper.behind() ? stepper.ahead : stepper.steps);
-			stepper.unrewind();
-		}
 		INPUT.redo = [];
 		revReset(RESTORED_WHY);
 		// A delta comes back as a full state, rebuilt in the Worker, with
@@ -391,49 +389,41 @@ async function restoreSnapshot(s) {
 		// snapshot's, so the count goes on from where it was.
 		if (s.meta && emulator.v86)
 			emulator.v86.cpu.instruction_counter[0] = s.meta.icount;
-		// What the stepper watches for its stops (R4): the text written, the
-		// lines seen, and no stop recorded past the snapshot, so the run from
-		// here stops where it stopped from there the first time (the
-		// (initramfs) prompt), as a replay from boot does.
-		if (stepper && s.meta && s.meta.stop && typeof s.meta.steps === "number") {
-			stepper.restoreStops(s.meta.steps, s.meta.stop);
+		// A3k: the run of the snapshot comes back as a whole (stepbase.js
+		// RUN_NEW, way.js): its way, the stages it had reached, its entry and
+		// its end, the text written and the lines seen (R4: it then stops
+		// where it stopped the first time, as a replay from boot does), its
+		// IRQ0 count. Nothing of the run this machine was stays; what an
+		// older record does not have is not known.
+		const stop = s.meta && s.meta.stop;
+		if (stepper) {
+			if (!s.meta || typeof s.meta.steps !== "number")
+				stepper.steps = s.meta ? s.meta.icount : 0;
+			const irq0 = snapIrq0(s);
+			stepper.runRestore(snapRun(s, stepper));
+			Object.assign(stepper, { irq0: irq0 || 0, irq0Known: irq0 !== null, entryHow: stepper.sinceEntry >= 0 ? "restored" : "" });
+			wayRestore(stepper, stop && stop.way, s.meta && s.meta.run, stop, stepper.steps,
+				{ real: !!s.meta && !!s.meta.clockExact && typeof s.meta.rtcStart !== "number" });
 			// A3i: past the entry, the link entry's count (an older page's
 			// record may hold the count at 1 MiB) or not known.
 			if (stepper.sinceEntry >= 0)
 				stepper.entrySet(snapEntryTrue(s));
-			else
-				stepper.entryKnown = true;
-		}
-		// A3h: past the entry, the entry line says where (after a reload it
-		// stayed empty until the end).
-		if (stepper && stepper.sinceEntry >= 0 && typeof s.meta.steps === "number" && stepper.sinceEntry <= s.meta.steps)
-			api.show.entryRestored();
-		// A3g: a count an older page may have got wrong is shown as not known.
-		if (stepper) {
-			const q = snapIrq0(s);
-			stepper.irq0Known = q !== null;
-			if (q !== null)
-				Object.assign(stepper, { irq0: q, irq0Merged: q - s.meta.stop.irq0 || stepper.irq0Merged });
 		}
 		// The run goes on from the snapshot's input log (J4).
 		inputRestore(s.meta);
 		api.step.speedReset();
 		if (stepper)
 			stepper.jumpForget();
-		// A run that was being stepped goes on stepped up to its next stop:
-		// under the JIT its timer interrupts would land elsewhere and it
-		// would be another run (A3c: Debian's prompt 6 M instructions early).
-		if (stepper && CLOCK.virtual && s.meta && s.meta.stop && s.meta.stop.stepped && !stepper.prompt && !stepper.end) {
-			setCounting(true);
-			setCountNote("A snapshot was restored: the count goes on from it, stepped as this run was.");
-		} else if (counting || (stepper && stepper.steps)) {
-			setCounting(false);
-			setCountNote("A snapshot was restored: the counters stopped there.");
-		}
-		// The run goes the way its record says (A3j).
-		if (stepper && s.meta)
-			wayRestore(stepper, s.meta.stop && s.meta.stop.way, s.meta.run, s.meta.stop, stepper.steps,
-				{ real: !!s.meta.clockExact && typeof s.meta.rtcStart !== "number" });
+		// It is counted as its run was, and the count box says so (A3k: one
+		// saved while stepped back was counted whatever its run was). An older
+		// record says only whether its run was being stepped (A3c).
+		const way = stop && isWay(stop.way) ? stop.way : null, can = !!stepper && wayCountable(stepper);
+		const counts = can && (way ? way.counting === true : CLOCK.virtual && !!stop && !!stop.stepped && !stepper.prompt);
+		if (can && (way || counts))
+			setSettings({ count: counts });
+		setCountNote(counts ? "A snapshot was restored: the count goes on from it, stepped as this run was." :
+			counting || (stepper && stepper.steps) ? "A snapshot was restored: it is not counted from there." : "");
+		setCounting(counts);
 		// The Debugger's note (shown over the screen while paused) said why
 		// the machine stopped where it was before ("Paused at the reset
 		// vector.", a Run to): now it is here because of the Restore.
@@ -631,7 +621,7 @@ function snapRow(s) {
 		cells: [
 			"#" + s.seq + ", " + (day.toDateString() === new Date().toDateString() ? day.toLocaleTimeString("en-GB") :
 				day.toLocaleString("en-GB")),
-			s.meta ? "instruction " + snapCount(s.meta).toLocaleString("en") + ", " + (s.meta.sym || "EIP " + hex(s.meta.eip)) : "",
+			s.meta ? "instruction " + snapCountText(s.meta) + ", " + (s.meta.sym || "EIP " + hex(s.meta.eip)) : "",
 			match === "build" ? s.kernel + ", " + kib(s.ram) + ", " + snapOfBuild(s) :
 				(match === "other" ? (recFamily(s) === buildFamily() ? "for the shipped build: " : "for another kernel: ") : "") +
 				(s.build && match === "match" ? s.build : s.kernel) + ", " + kib(s.ram),

@@ -9,9 +9,10 @@
 // the Worker as a delta of the checkpoint before it (R1; every REV_GROUP-th
 // one full), and what lives outside v86's state: the stepper's count, the
 // clock exactly (base, count and rate, not a rounded time), J2's RTC start
-// and generator, v86's instruction counter, the VGA text and lines the
-// stepper mirrors, the idle time, the IRQ0 count and the length of the
-// input log (J4). The last REV_MAX are kept, in memory only.
+// and generator, v86's instruction counter, the run's record (A3k,
+// stepbase.js runTake: the way, the stages reached, the VGA text mirrored,
+// the IRQ0 count, ...) and the length of the input log (J4). The last
+// REV_MAX are kept, in memory only.
 //
 // Step back n: restore the last checkpoint at or before the count n back
 // and step forward to it. The stepper runs those instructions again without
@@ -53,7 +54,6 @@ import { MV, mvPut } from "./machtab.js";
 import { stepper, emulator, emuReady, runState, api, provide } from "./page.js";
 import { ffActive, jitPending, jitFlush, jitChunk } from "./fastforward.js";
 import { v86ResetHidden, v86Restore } from "./cpustate.js";
-import { wayBranch } from "./way.js";
 import { INPUT, inputReset, replayActive, inputRewind, inputRedo, inputRoom, replayStop, inputPatchHere } from "./replay.js";
 import { controller } from "./ui.jsx";
 import { dbgStatus, runToText } from "./dbgtab.js";
@@ -85,7 +85,7 @@ const REV_JIT_KMAX = 1.5e9;  // and at most this many instructions
 
 const REV = {
 	st: null,       // the stepper the checkpoints are of
-	cps: [],        // { key, steps, clock, guest, icount, text, textSeen, idleMs, irq0, logLen, full, ready, ... }, by count
+	cps: [],        // { key, steps, clock, guest, icount, run (stepbase.js runTake), logLen, full, ready, ... }, by count
 	seq: 0,
 	rate: 4000,     // instructions per ms of stepping (measured), for k
 	k: 2e6,         // instructions between checkpoints
@@ -194,7 +194,7 @@ function revCapture(st, jit = false) {
 	if (jit) {
 		st.jitPlanned = st.jitMid;
 		v86ResetHidden(emulator, "save");
-		inputReset(st, "a reverse checkpoint was taken");
+		inputReset(st, "a reverse checkpoint was taken", st.jitPlanned);
 	}
 	const prev = REV.cps[REV.cps.length - 1];
 	const sinceFull = prev ? REV.cps.length - 1 - REV.cps.map((c) => c.full).lastIndexOf(true) : -1;
@@ -202,8 +202,7 @@ function revCapture(st, jit = false) {
 	const cp = {
 		key: "rev" + (++REV.seq), steps: st.steps, full,
 		clock: { base: CLOCK.base, baseSteps: CLOCK.baseSteps, mips: CLOCK.mips },
-		guest: GUEST.state(), icount: st.cpu.instruction_counter[0] >>> 0, text: st.text.slice(), textSeen: st.textSeen,
-		idleMs: st.idleMs, irq0: st.irq0, logLen: INPUT.log.length, saveMs: realNow() - t0, jit,
+		guest: GUEST.state(), icount: st.cpu.instruction_counter[0] >>> 0, run: st.runTake(), logLen: INPUT.log.length, saveMs: realNow() - t0, jit,
 		base: null, data: null, size: 0, stored: 0, pages: -1, hashes: null,
 	};
 	cp.ready = (async () => {
@@ -402,6 +401,7 @@ async function revRestore(st, cp, from) {
 	const raw = REV.cache.raw.slice(0); // v86 reads the copy
 	if (st !== stepper)
 		throw new Error("the machine was replaced");
+	st.tipKeep(from);
 	// The count and the clock first: restore_state sets the TSC offset
 	// from the clock it reads (25b6c3a04). The clock's own fields, so that
 	// the re-run reads the very same times.
@@ -412,11 +412,7 @@ async function revRestore(st, cp, from) {
 	await v86Restore(emulator, raw);
 	GUEST.setState(cp.guest);
 	st.cpu.instruction_counter[0] = cp.icount;
-	st.text.set(cp.text);
-	st.textSeen = cp.textSeen;
-	st.idleMs = cp.idleMs;
-	st.irq0 = cp.irq0;
-	st.vgaDirty = false;
+	st.rewind(cp.run);
 	// A checkpoint ahead of the machine (R5: forward on the recorded run):
 	// the log's entries before it come back from INPUT.redo first.
 	if (INPUT.log.length < cp.logLen)
@@ -431,7 +427,6 @@ async function revRestore(st, cp, from) {
 	const last = INPUT.log[INPUT.log.length - 1];
 	if (CLOCK.virtual && !(last && last.reset && last.at === cp.steps))
 		INPUT.log.push({ at: cp.steps, t: CLOCK.now(), reset: true });
-	st.rewind(cp.steps, from);
 }
 
 // One slice of the JIT again, to until at most (R5), the logged inputs
@@ -448,7 +443,11 @@ async function revJitSlice(st, until) {
 	} finally {
 		REV.rerun = false;
 	}
+	// The lines it wrote: the first run found them at its slice's end, which
+	// can be past the count stepped back to (A3k).
+	st.jitMilestones();
 	st.catchUp();
+	st.wayCatchUp();
 	return st.steps - s0;
 }
 
@@ -649,7 +648,6 @@ function revBackTo(targets, label) {
 function revBranch(st, why) {
 	if (!st || (!st.behind() && !st.future.length && !INPUT.redo.length))
 		return;
-	wayBranch(st);
 	REV.cps = REV.cps.filter((c) => c.steps <= st.steps);
 	REV.segs = REV.segs.filter((s) => s.at <= st.steps);
 	revTrim();
@@ -717,6 +715,6 @@ function initReverse() {
 	revRender();
 }
 
-provide({ revMark, revJit, REV, REV_JIT_MS_PER_INSN, REV_JIT_MS_PER_CALL, revBranch, revNeedsJit });
+provide({ revMark, revJit, revReset, REV, REV_JIT_MS_PER_INSN, REV_JIT_MS_PER_CALL, revBranch, revNeedsJit });
 export { REV, REVV, RESTORED_WHY, revView, revBackToField, revReset, revRate, revTick, revRoom, revStepRoom, revJitTick, revFind, revBlob, revStepBack,
 	revStepTo, revNeedsJit, revBranch, revRender, revBackPart, initReverse };

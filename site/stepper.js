@@ -513,6 +513,7 @@ class Stepper extends StepperBase {
 		// (stepped back, the recorded run comes first): way.js.
 		const from = this.behind() ? this.ahead : this.steps, idle = this.idleMs;
 		const r = this.runOn(n, stopPhys, budgetMs, leave);
+		this.wayCatchUp();
 		const moved = this.steps > from || (this.idleMs !== idle && this.steps === from);
 		if ((moved || this.steps < from) && !api.step.REV.inJit)
 			this.jitMid = false;
@@ -714,6 +715,7 @@ class Stepper extends StepperBase {
 		let i = 0;
 		for (; i < n; i++) {
 			if (this.steps >= this.ahead) {
+				this.wayCatchUp(); // what is recorded from here on is of the whole run
 				this.iters = i;
 				return "ahead";
 			}

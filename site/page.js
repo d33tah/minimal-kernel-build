@@ -142,11 +142,11 @@ const API_ENTRIES = {
 	events: ["MEV"],
 	// Run, pause, step, Run to, and reverse execution (rewind).
 	step: ["pause", "resume", "pauseAll", "afterStop", "runToTargets", "runToLine", "runToStopped", "speedReset",
-		"revMark", "revJit", "revBranch", "revNeedsJit", "wayMoved", "REV", "REV_JIT_MS_PER_INSN", "REV_JIT_MS_PER_CALL"],
+		"revMark", "revJit", "revReset", "revBranch", "revNeedsJit", "wayMoved", "runPatches", "replayActive", "REV", "REV_JIT_MS_PER_INSN", "REV_JIT_MS_PER_CALL"],
 	// What the page shows: tabs, the page listing, jumps, the status line,
 	// bookmarks, popovers.
 	show: ["showTab", "selectPage", "inspect", "renderPage", "renderContext", "renderSymbols",
-		"updateDebugUi", "entryRestored", "navJump", "jumpTo", "openFunction", "writeHash", "listingHold", "listingKeep",
+		"updateDebugUi", "navJump", "jumpTo", "openFunction", "writeHash", "listingHold", "listingKeep",
 		"navListingAnchor", "setLive", "runBadgeOpen",
 		"renderRunBadgePwa", "bmLineStar", "bmFnNames", "bmTip"],
 };

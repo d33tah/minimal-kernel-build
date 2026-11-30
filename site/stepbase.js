@@ -2,17 +2,41 @@
 
 // The stepper's setup and its cold methods (stepper.js extends them with
 // the ones that run per instruction): the constructor and the VGA text
-// window it copies, symbols and the call graph's reset, rewind and branch
-// bookkeeping, milestones, the registers and the next instruction.
+// window it copies, symbols and the call graph's reset, the run's record
+// (runTake, runPut), rewind and branch bookkeeping, milestones, the
+// registers and the next instruction.
 
 import { Frames } from "./frames.js";
+import { entryPhase, setEntryPhase } from "./page.js";
 
-const PIT_KHZ = 1193.1816666; // v86's src/pit.js OSCILLATOR_FREQ, per ms
 const VGA_TEXT = 0xb8000;
 const VGA_TEXT_BYTES = 80 * 25 * 2;
 // The whole 32 KiB text window: Linux's vgacon scrolls by moving the
 // display start, so its text lands anywhere in 0xb8000-0xbffff.
 const VGA_WINDOW_BYTES = 0x8000;
+const PORT_A20 = 0x92; // System Control Port A: its bit 1 is the A20 gate
+
+// A3k: what belongs to the run the machine is, besides v86's own state, the
+// count, the clock and the input log (and, kept with them, the milestones
+// found, the VGA text, the way (way.js) and whether the page still steps to
+// the entry). Whatever takes the machine somewhere else takes all of it
+// (runTake) and puts all of it back (runPut): a snapshot, a checkpoint of
+// the reverse history, the fast-forward's slice. Each had copied its own
+// choice of these fields, and the rest stayed another run's: a Restore kept
+// this machine's end, Step back lost a turn at the count it went back to,
+// the fast-forward kept the screen's text from past its target.
+// A record that lacks a field gets its value here. (port92, the byte of
+// v86's port 0x92, is kept with them: v86 has it in a closure, not in
+// save_state(). SeaBIOS reads it at each call of 16-bit code, and after a
+// reload and a Restore in the BIOS it read 0 for 2, another run; after a
+// Restore or a Step back in the same page it was this machine's last one.)
+const RUN_STAGES = ["exit", "panicEntered", "prompt", "end"];
+const RUN_NEW = {
+	sinceEntry: -1, entryKnown: true, entryHow: "", jitBeforeEntry: false,
+	exit: null, panicEntered: null, prompt: null, end: null, stagesKnown: true,
+	uncounted: false, stepToEnd: false, panicTextFrom: -1, jitPlanned: false,
+	textSeen: 0, idleMs: 0, irq0: 0, irq0Known: true,
+};
 
 class StepperBase {
 	constructor(emulator, kernelLo, kernelHi) {
@@ -58,6 +82,15 @@ class StepperBase {
 		this.textSeen = 0;       // TEXT_* lines written so far
 		this.vgaDirty = false;
 		this.milestones = [];    // { text, found: null | {...} }
+		// How the entry was reached: "ff" (the fast-forward), "restored" or "".
+		this.entryHow = "";
+		// false after restoring an older record that does not say which
+		// stages its run had reached.
+		this.stagesKnown = true;
+		// v86's own loop (real time) ran some of this run: the count misses
+		// what it ran, so no count of the run from there on is known.
+		this.uncounted = false;
+		this.panicTextFrom = -1; // the JIT's slice with the panic's first line ended here
 		this.exit = null;        // first exit/exit_group syscall: { code, ...snapshot }
 		this.end = null;         // { kind: "panic" | "halt", ...snapshot }
 		this.stepToEnd = false;  // A3b: endAhead() after the run went another way
@@ -74,17 +107,22 @@ class StepperBase {
 		// "ff" or "ffto" while the fast-forward to the entry runs (the boot's,
 		// a Run to's), "bp" while a Run to runs the JIT with breakpoints.
 		this.within = "";
+		this.runToNote = "";     // what the page knew of the targets as the last Run to started
 		// The boot's fast-forward was held and has not gone on.
 		this.ffHeld = false;
 		this.panicEntered = null; // snapshot when EIP first entered panic()
 		this.panicBudget = 50e6;  // instructions after that without an end
 		this.lastTimers = 0;
 		this.idleMs = 0;         // virtual time skipped while halted
-		this.irq0 = 0;           // timer interrupts (IRQ0) raised by the PIT
+		// Timer interrupts (IRQ0) v86's PIT raised: one per timer check,
+		// however many of its periods have passed since the last one (pit.js
+		// timer(): did_rollover, then one device_raise_irq). Stepping checks
+		// every 1,024 instructions, the JIT between two slices, so the same
+		// guest state can have another count: Debian+initrd's way to the entry
+		// raises 4,221 in the fast-forward and 4,225 stepped, and the guest
+		// takes the same 2. Stepping can pass over periods too (a short reload).
+		this.irq0 = 0;
 		this.irq0Known = true;   // A3g: false after restoring a record whose count may be wrong
-		// A3j: the periods of the PIT the fast-forward to the entry ran over
-		// with another one (countMerged()): in irq0 already.
-		this.irq0Merged = 0;
 		// Reverse execution (R2, reverse.js): after stepping back, the
 		// instructions up to `ahead` (the furthest count reached) run again
 		// without being recorded again (rerun); what was recorded after the
@@ -92,39 +130,16 @@ class StepperBase {
 		// by count) until the count gets there.
 		this.ahead = 0;
 		this.future = [];
+		// A3k: the run as it was at ahead (runTake), or null when the machine is there.
+		this.tip = null;
 		const raise = cpu.device_raise_irq;
 		cpu.device_raise_irq = (irq) => {
 			if (irq === 0)
 				this.irq0++;
 			raise(irq);
 		};
-		this.countMerged(cpu.devices.pit);
 		this.setSymbols([]);
 		this.hookVga();
-	}
-
-	// A3j: v86's PIT raises IRQ0 once per timer check, however many of its
-	// periods have passed since the last one (pit.js timer(): did_rollover,
-	// then one device_raise_irq). Stepping checks every 1,024 instructions,
-	// so it raises one for each. The fast-forward to the kernel entry checks
-	// between two slices of the JIT, and some run longer than a period (the
-	// BIOS's 54.9 ms, 549,254 instructions at 10/us): Debian+initrd's
-	// decompressor has four checks with two periods behind them (at
-	// 1,264,167,373, 1,267,236,376, 1,625,679,301 and 1,630,412,715), and its
-	// count was 4,221 at the entry for the 4,225 of the same run stepped. No
-	// guest code takes those interrupts (they are off there): only the count
-	// differs, so the periods run over are counted.
-	countMerged(pit) {
-		const timer = pit.timer;
-		pit.timer = (now, noIrq) => {
-			if (!noIrq && (this.within === "ff" || this.within === "ffto") && pit.counter_enabled[0] && pit.counter_mode[0] !== 0) {
-				const ticks = Math.floor(PIT_KHZ * (now - pit.counter_start_time[0])) - pit.counter_start_value[0];
-				const n = ticks > 0 ? Math.floor((ticks - 1) / pit.counter_reload[0]) : 0;
-				this.irq0 += n;
-				this.irq0Merged += n;
-			}
-			return timer.call(pit, now, noIrq);
-		};
 	}
 
 	// Code symbols ({paddr, size, name}, sorted by paddr) for the symbol
@@ -251,11 +266,52 @@ class StepperBase {
 	// went another way (a patch, a restored snapshot).
 	endAhead() { return !this.end && (!!this.stepToEnd || this.future.some((f) => f.key === "end")); }
 
-	// A3b: the stages reached so far, kept in a snapshot (restoreStops).
-	stagesNow() {
-		return { endAhead: this.endAhead(), found: this.milestones.map((m) => m.found), sinceEntry: this.sinceEntry,
-			exit: this.exit, panicEntered: this.panicEntered, irq0: this.irq0, irq0Exact: this.irq0Known, irq0Merged: this.irq0Merged, jitBeforeEntry: this.jitBeforeEntry,
-			entryKnown: this.entryKnown };
+	// ---- the run's record (A3k, RUN_NEW) ----------------------------------------
+
+	// The run as it is here. (Its lists only grow at their end and what is in
+	// them does not change, so the copies are short.)
+	runTake() {
+		const run = { found: this.milestones.map((m) => m.found), text: this.text.slice(), way: this.wayCopy(this.way), entryPhase };
+		for (const key of Object.keys(RUN_NEW))
+			run[key] = this[key];
+		run.port92 = this.cpu.io.ports[PORT_A20].read8.call(null);
+		return run;
+	}
+
+	// The run becomes run: nothing of the one before it stays.
+	runPut(run) {
+		for (const [key, v] of Object.entries(RUN_NEW))
+			this[key] = run[key] === undefined ? v : run[key];
+		this.milestones.forEach((m, i) => { m.found = (run.found && run.found[i]) || null; });
+		this.text.fill(0);
+		if (run.text && run.text.length === this.text.length)
+			this.text.set(run.text);
+		this.way = this.wayCopy(run.way);
+		if (typeof run.port92 === "number") // not in older records
+			this.cpu.io.ports[PORT_A20].write8.call(null, run.port92);
+		if (entryPhase !== !!run.entryPhase)
+			setEntryPhase(!!run.entryPhase);
+		this.vgaDirty = false;
+	}
+
+	wayCopy(way) {
+		return way && { ...way, hist: way.hist.slice(), turns: way.turns.slice() };
+	}
+
+	// What a snapshot keeps of the run (meta.stop, with way.js's wayRecord):
+	// all of it (whole), under the names older pages gave some of it.
+	runRecord(way) {
+		return { ...this.runTake(), whole: true, endAhead: this.endAhead(), irq0Exact: this.irq0Known, way };
+	}
+
+	// A snapshot was restored: run is its run. What was recorded ahead of the
+	// machine was another's.
+	runRestore(run) {
+		this.future = [];
+		this.ahead = 0;
+		this.tip = null;
+		this.runPut(run);
+		this.uniqueOff = true;
 	}
 
 	// A3i: the count at the kernel's link entry after a Restore (at: the
@@ -296,29 +352,36 @@ class StepperBase {
 		return hit;
 	}
 
-	// R2: a checkpoint at count t was restored (reverse.js), coming from
-	// count from. What was recorded after t (the end, the prompt, the exit,
-	// panic() entered, milestones) waits in this.future; the kernel entry
-	// is found again by the re-run. The recordings of paths, symbols, calls
-	// and coverage stay as they were at the furthest count.
-	rewind(t, from) {
+	// R2: the machine is about to go back to a checkpoint (reverse.js), coming
+	// from count from: the run as it is at the furthest count is kept.
+	tipKeep(from) {
+		if (!this.tip)
+			this.tip = this.runTake();
 		this.ahead = Math.max(this.ahead, from);
-		const keep = (key, rec, i) => {
-			if (!rec || rec.steps <= t)
-				return false;
-			this.future.push({ steps: rec.steps, key, i, rec });
-			return true;
+	}
+
+	// The checkpoint was restored: run is the run as it was there (A3k: also
+	// a turn made at that very count before the checkpoint, and not one made
+	// there after it). What was reached after it (the end, the prompt, the
+	// exit, panic() entered, milestones) waits in this.future, its way in
+	// this.tip; they come back as the count gets there. The recordings of
+	// paths, symbols, calls and coverage stay as they were at the furthest
+	// count. A count switched off, not gone on with, is gone.
+	rewind(run) {
+		const tip = this.tip;
+		this.runPut(run);
+		this.way.pick = null;
+		tip.way.pick = null;
+		this.future = [];
+		const ahead = (key, rec, had, i) => {
+			if (rec && !had)
+				this.future.push({ steps: rec.steps, key, i, rec });
 		};
-		for (const key of ["end", "prompt", "exit", "panicEntered"])
-			if (keep(key, this[key]))
-				this[key] = null;
-		this.milestones.forEach((m, i) => {
-			if (keep("milestone", m.found, i))
-				m.found = null;
-		});
+		for (const key of RUN_STAGES)
+			ahead(key, tip[key], run[key]);
+		tip.found.forEach((rec, i) => ahead("milestone", rec, run.found[i], i));
 		this.future.sort((a, b) => a.steps - b.steps);
-		if (this.sinceEntry >= t)
-			this.sinceEntry = -1;
+		this.catchUp();
 	}
 
 	// R2: the re-run is at this.steps: what was recorded up to here comes
@@ -342,67 +405,33 @@ class StepperBase {
 		return why;
 	}
 
-	// R2: back to the furthest count's recordings without going there (a
-	// snapshot restored: it goes on from the recordings as they were).
-	unrewind() {
-		for (const f of this.future) {
-			if (f.key === "milestone")
-				this.milestones[f.i].found = f.rec;
-			else
-				this[f.key] = f.rec;
+	// A3k: the same for the run's way and its entry: what was decided before
+	// this count is the run's here; at the furthest count all of it is. What
+	// was decided at a count is of the stretch that starts there.
+	wayCatchUp() {
+		const tip = this.tip;
+		if (!tip)
+			return;
+		if (!this.behind()) {
+			this.catchUp();
+			this.future = [];
+			this.tip = null;
+			this.way = tip.way;
+			for (const key of ["stepToEnd", "panicTextFrom", "panicEntered", "sinceEntry", "entryKnown", "entryHow"])
+				this[key] = tip[key];
+			if (entryPhase !== tip.entryPhase)
+				setEntryPhase(tip.entryPhase);
+			return;
 		}
-		this.future = [];
-		this.ahead = 0;
-	}
-
-	// R4: a snapshot taken at count t was restored: the stops recorded after
-	// t (the end, the prompt, the exit, panic() entered) are not this
-	// machine's yet, and the text mirror and the lines seen are the
-	// snapshot's ({ text, textSeen, idleMs } from snapshots.js).
-	restoreStops(t, stop) {
-		// A3g: whether an end lies ahead is the snapshot's run's, which its
-		// record keeps (since A3b; also after a reload, when this machine has
-		// recorded nothing): this machine's own end, recorded by a run on from
-		// there, made a run that went on under the JIT step after a Restore
-		// (the minified Linux's end at 2,129,674 for 2,129,295). Older
-		// records have only this machine's.
-		if (typeof stop.endAhead === "boolean")
-			this.stepToEnd = stop.endAhead;
-		else if (this.end && this.end.steps > t)
-			this.stepToEnd = true;
-		for (const key of ["end", "prompt", "exit", "panicEntered"])
-			if (this[key] && this[key].steps > t)
-				this[key] = null;
-		if (this.panicTextFrom !== undefined && this.panicTextFrom > t)
-			this.panicTextFrom = undefined;
-		// A3d: a stage reached after t is not reached yet on this machine.
-		for (const m of this.milestones)
-			if (m.found && m.found.steps > t)
-				m.found = null;
-		if (stop.found)
-			stop.found.forEach((f, i) => {
-				if (f && f.steps <= t && this.milestones[i] && !this.milestones[i].found)
-					this.milestones[i].found = f;
-			});
-		// The snapshot's: this machine's may be another boot's (A3d).
-		if (typeof stop.sinceEntry === "number")
-			this.sinceEntry = stop.sinceEntry;
-		// A3e: whether the JIT ran the snapshot's way to the entry; this
-		// machine's own boot may have done otherwise.
-		if (typeof stop.jitBeforeEntry === "boolean")
-			this.jitBeforeEntry = stop.jitBeforeEntry;
-		for (const key of ["exit", "panicEntered"])
-			if (!this[key] && stop[key])
-				this[key] = stop[key];
-		if (stop.text && stop.text.length === this.text.length)
-			this.text.set(stop.text);
-		this.textSeen = stop.textSeen;
-		this.idleMs = stop.idleMs;
-		if (typeof stop.irq0 === "number")
-			this.irq0 = stop.irq0;
-		this.irq0Merged = stop.irq0Merged || 0;
-		this.uniqueOff = true;
-		this.vgaDirty = false;
+		for (const key of ["hist", "turns"])
+			while (this.way[key].length < tip.way[key].length && tip.way[key][this.way[key].length].at < this.steps)
+				this.way[key].push(tip.way[key][this.way[key].length]);
+		if (tip.sinceEntry >= 0 && tip.sinceEntry <= this.steps) {
+			this.sinceEntry = tip.sinceEntry;
+			this.entryHow = tip.entryHow;
+			if (entryPhase)
+				setEntryPhase(false);
+		}
 	}
 
 	// R2: the run goes another way from this count than it went before
@@ -419,6 +448,7 @@ class StepperBase {
 		this.stepToEnd = this.stepToEnd || this.future.some((f) => f.key === "end");
 		this.future = [];
 		this.ahead = 0;
+		this.tip = null;
 		const fr = this.fr;
 		let k = fr.n;
 		while (k > 0 && fr.start(k - 1) > t)
@@ -474,6 +504,7 @@ class StepperBase {
 			steps: this.steps,
 			sinceEntry: this.sinceEntry < 0 || !this.entryKnown ? null : this.steps - this.sinceEntry,
 			...(this.sinceEntry >= 0 && !this.entryKnown ? { entryUnknown: true } : {}),
+			...(this.uncounted ? { uncounted: true } : {}),
 			unique: this.unique,
 			uniqueKernel: this.uniqueKernel,
 			phys,
@@ -516,4 +547,4 @@ class StepperBase {
 	}
 }
 
-export { VGA_TEXT, VGA_TEXT_BYTES, VGA_WINDOW_BYTES, StepperBase };
+export { VGA_TEXT, VGA_TEXT_BYTES, VGA_WINDOW_BYTES, RUN_NEW, StepperBase };

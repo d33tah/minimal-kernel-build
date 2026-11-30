@@ -20,7 +20,7 @@ import { showTab } from "./tabs.jsx";
 import { navJump } from "./nav.js";
 import { afterStop } from "./symview.js";
 import { pause, resume, clockGo } from "./run.js";
-import { wayCountOff, wayCountable } from "./way.js";
+import { wayCountOff, wayCountable, wayJitRan } from "./way.js";
 import { snapEntrySeen } from "./snaprecord.js";
 import { dbgStatus, runToText, setRunToText } from "./dbgtab.js";
 import { setSettings } from "./machtab.js";
@@ -171,6 +171,14 @@ async function runToTargets(text) {
 	return why ? { why: "Run to " + why + "." } : { targets: [phys], label: hex(phys) };
 }
 
+// A3k: what is known of the targets before a Run to starts. Most functions
+// of a boot run once, and Run to stops only where the CPU gets to one again.
+function ranBefore(st, targets) {
+	if (!st.steps || st.uniqueOff || st.behind() || wayJitRan(st))
+		return st.steps && (st.uniqueOff || wayJitRan(st)) ? " (not known whether it ran before: the page did not step all of this run)" : "";
+	return targets.some((pa) => st.executed(pa)) ? " (an instruction there ran before: it stops when one runs again)" : "";
+}
+
 // "Run to file:line" from the Source panel: the Debugger's own Run to.
 function runToLine(where) {
 	setRunToText(where);
@@ -197,6 +205,7 @@ async function doRunTo() {
 	// Run to from a target goes on to its next hit, stepped or with the JIT.
 	setRunToFrom(stepper.nextPhys());
 	setRunToMoved(false);
+	stepper.runToNote = ranBefore(stepper, targets);
 	// Fast run-to (JIT + breakpoints) for kernel code: first to the
 	// kernel's entry when it has not run yet (its code is not in memory
 	// before the decompressor), then to the targets.
@@ -210,7 +219,7 @@ async function doRunTo() {
 	if (t && (sameSec || targets.every((a) => inText(a) && a >= V86_KERNEL_ADDR))) {
 		setFfInfo(null);
 		inputTaint(stepper, "a Run to with the JIT and breakpoints");
-		dbgStatus("Running to " + label + " with the JIT...");
+		dbgStatus("Running to " + label + " with the JIT" + stepper.runToNote + "...");
 		let ok = true;
 		if (stepper.sinceEntry < 0 || stepper.nextPhys() < V86_KERNEL_ADDR) {
 			// On the boot's fast-forward the clock picked counts from the entry.
@@ -244,7 +253,7 @@ async function doRunTo() {
 	}
 	setRunTo(at);
 	setRunToLabel(label);
-	dbgStatus("Running to " + (targets.length > 1 ? label + " (" + targets.length + " addresses)" : "physical " + hex(targets[0])) + "...");
+	dbgStatus("Running to " + (targets.length > 1 ? label + " (" + targets.length + " addresses)" : "physical " + hex(targets[0])) + stepper.runToNote + "...");
 	resume();
 }
 
@@ -262,7 +271,8 @@ function machContinue() {
 // machine that is not running changes nothing by a pick (A3j): what
 // Continue will do is said.
 function chooseSpeed(v) {
-	setSettings({ speed: v });
+	// (Remembered for the next boot; without the stepper there is only full.)
+	setSettings({ speed: !stepper && runState !== "off" ? "full" : v });
 	setPrefSpeed(v);
 	try {
 		localStorage.setItem(SPEED_KEY, prefSpeed);

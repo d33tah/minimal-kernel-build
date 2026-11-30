@@ -22,7 +22,7 @@ import { symbols, stepper, emulator, disasm, api } from "./page.js";
 import { STEP_CONST } from "./stepper.js";
 import { MEV } from "./memevents.js";
 
-const { TEXT_END } = STEP_CONST;
+const { TEXT_END, TEXT_PANIC, TEXT_PROMPT } = STEP_CONST;
 const FF_SLICE = 20e6;
 const FF_STEP_FIRST = 2e6;
 let ffActive = false;    // a fast-forward or fast run-to is running
@@ -313,7 +313,7 @@ async function fastForward(target, name, go = null, hold = null) {
 				}
 				if (!snap || gone())
 					break;
-				at = { steps: st.steps, base: CLOCK.base, baseSteps: CLOCK.baseSteps, rng: GUEST.rng, irq0: st.irq0, merged: st.irq0Merged };
+				at = { steps: st.steps, base: CLOCK.base, baseSteps: CLOCK.baseSteps, rng: GUEST.rng, run: st.runTake() };
 				ffInfo.slices++;
 				ran = 0;
 			}
@@ -336,28 +336,28 @@ async function fastForward(target, name, go = null, hold = null) {
 				// (by a JIT-dependent number of chunks: Firefox and WebKit then
 				// reached the entry with another TSC, D0/D1).
 				// RDRAND's generator too: the slice's RDRANDs run again.
-				// A3g: and the IRQ0 count, else the timer interrupts the PIT
-				// raised in the slice's stretch before the entry were counted
-				// twice (Debian's prompt said 25,664; every way of running it
-				// raises 25,649, measured with a hook on each raise).
-				const ranTo = { steps: st.steps, base: CLOCK.base, baseSteps: CLOCK.baseSteps, rng: GUEST.rng, irq0: st.irq0, merged: st.irq0Merged };
+				// A3k: and the run as it was there: the IRQ0 count (A3g: else
+				// the raises of the slice were counted twice, Debian's prompt
+				// said 25,664 for 25,649), and the screen's text, which the
+				// slice can have run far past the entry to write (at 1000/us
+				// the minified Linux ran to its end in it, and "Hello, World!"
+				// was found at 2,000,001, before the kernel).
+				const ranTo = { steps: st.steps, base: CLOCK.base, baseSteps: CLOCK.baseSteps, rng: GUEST.rng, run: st.runTake() };
 				st.steps = at.steps;
 				CLOCK.base = at.base;
 				CLOCK.baseSteps = at.baseSteps;
 				GUEST.rng = at.rng;
-				st.irq0 = at.irq0;
-				st.irq0Merged = at.merged;
 				try {
 					await api.machine.v86Restore(em, snap);
 				} catch (e) {
 					Object.assign(CLOCK, { base: ranTo.base, baseSteps: ranTo.baseSteps });
 					st.steps = ranTo.steps;
 					GUEST.rng = ranTo.rng;
-					st.irq0 = ranTo.irq0;
-					st.irq0Merged = ranTo.merged;
+					st.runPut(ranTo.run);
 					ffInfo.error = "restore_state failed (" + e + "): stopped past the target";
 					break;
 				}
+				st.runPut(at.run);
 				st.jumpForget();
 				ffInfo.restores++;
 				ffInfo.jitSteps = st.steps - ffInfo.start;
@@ -400,8 +400,10 @@ async function fastForward(target, name, go = null, hold = null) {
 	if (st.ffHeld)
 		ffHold = { st, steps: st.steps, inputs: go.inputs(), mips: CLOCK.mips, target, name, go, snap, at, ran, exact, info: ffInfo };
 	// The kernel entry is where we stopped: "from entry" counts start here.
-	if (ok && !ffInfo.runTo)
+	if (ok && !ffInfo.runTo) {
 		st.sinceEntry = st.steps;
+		st.entryHow = "ff";
+	}
 	ffInfo.reached = ok;
 	return ok;
 }
@@ -415,7 +417,14 @@ async function fastForward(target, name, go = null, hold = null) {
 // (with one HLT, the middle of the target instruction: Run to
 // kernel_execve in the -O0 minified Linux ran into garbage and oopsed).
 // With the next byte a HLT too the CPU halts there; nothing of the target
-// instruction has run, the interrupt came just before it.
+// instruction has run, the interrupt came just before it. That needs the
+// instruction's length, and one longer than a byte. A3k: v86's HLT looks for
+// that interrupt by running the timers, which raise an IRQ0 that is due
+// since the slice's start (at 250 Hz: in most slices), and Debian has no
+// disassembly here, so one byte. At run_init_process an IRQ0 came at the
+// HLT (1,192,493,660) and returned to the rest of its first instruction,
+// which does nothing alone: the Run to never stopped. So the timers wait
+// while the CPU is halted on one of these HLTs.
 // The build's bytes of the instruction at phys (disasm.json), or null.
 function expectedBytes(phys) {
 	if (!disasm || !disasm.insns)
@@ -489,12 +498,20 @@ async function fastRunTo(targets, label) {
 		}
 	};
 	let hit = -1;
+	const timers = cpu.run_hardware_timers;
+	cpu.run_hardware_timers = function (acpi, now) {
+		return cpu.in_hlt[0] && bp.has(st.nextPhys() - 1) ? 100 : timers.call(cpu, acpi, now);
+	};
+	// The stop's text is on the screen: the caller steps from here, to the
+	// target or the exact stop (jitExactStop's rule). A3k: this ran on past
+	// the prompt for a function that had run already (Debian's rest_init).
+	const stopNear = () => ((st.textSeen & TEXT_PROMPT) && !st.prompt) || ((st.textSeen & TEXT_PANIC) && !st.end);
 	try {
 		ffBreaks = bp; // a listing drawn meanwhile says why these bytes differ
 		st.within = "bp";
 		arm();
 		let n = 0;
-		while (!ffAbort && !gone() && !st.dead()) {
+		while (!ffAbort && !gone() && !st.dead() && !stopNear()) {
 			if (jitPending(st)) {
 				await jitFlush(st);
 				if (ffAbort || gone())
@@ -518,6 +535,7 @@ async function fastRunTo(targets, label) {
 			}
 		}
 	} finally {
+		cpu.run_hardware_timers = timers;
 		for (const [a, [, b]] of bp)
 			if (em.read_memory(a, 1)[0] === 0xf4)
 				em.write_memory(new Uint8Array([b]), a);
@@ -530,6 +548,9 @@ async function fastRunTo(targets, label) {
 	}
 	if (gone())
 		return false;
+	// (panic() was entered under the JIT: as in jitExactStop.)
+	if ((st.textSeen & TEXT_PANIC) && !st.end && !st.panicEntered)
+		st.panicEntered = { jit: true, steps: st.steps };
 	ffInfo = Object.assign(ffInfo || {}, { runTo: label, runToMs: realNow() - t0 });
 	return hit >= 0;
 }

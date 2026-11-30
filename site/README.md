@@ -3824,7 +3824,7 @@ entry; before, picking another clock dropped the JIT's checkpoints at once
 1,508,693,176), and real time ran on while paused. Every stretch the machine
 runs goes through `wayMoved`, which compares it with the untouched run's
 there. A difference is a turn (`way.turns`), kept with its count and
-reason. `wayPending` is the turn Continue would make: it is said while the
+reason (what it makes of the run: below). `wayPending` is the turn Continue would make: it is said while the
 machine is paused and gone when the control is picked back. A count
 switched off and on again goes on counting; once the JIT has run, the count
 line says that the count starts with the next boot. Saving in the middle
@@ -3844,16 +3844,102 @@ reads its log, its clock change and, since A3i, `stop.jitRan`. One saved
 under the JIT was reset by its Save. What such a record does not say is said
 to be not known.
 
-v86's PIT raises IRQ0 once per timer check, however many of its periods have
-passed. Stepping checks every 1,024 instructions, so it raises each one. The
-fast-forward checks between JIT slices, and some are longer than a period
-(549,254 instructions at 10/µs, the BIOS's 54.9 ms). Measured on
-Debian+initrd with a hook on each check: four checks with two periods behind
-them, 4,221 raises at the kernel entry for 4,225 stepped, with the same RAM
-and clock (30,808 and 30,812 at the prompt). The fast-forward now counts the
-periods it runs over (`Stepper.irq0Merged`). A count in a record from a
-fast-forward boot of a page before A3j is known only where this page has
-seen that boot's number or another record of it has it.
+The IRQ0 count is the number of times v86's PIT raised IRQ0, however the
+run got there (plan A3k; A3j's page added periods, see below). v86 raises it
+once per timer check, however many of its periods have passed. Stepping
+checks every 1,024 instructions, the JIT and the fast-forward between two
+slices, which can be longer than a period (549,254 instructions at 10/µs, the
+BIOS's 54.9 ms). So two ways to the same state can raise it a different
+number of times. Measured on Debian+initrd with a hook on each raise: the
+fast-forward raises 4,221 times on the way to the kernel entry, stepping
+4,225, with the same RAM, registers and clock, and the guest takes the same 2
+of them (30,808 and 30,812 at the prompt; `pickway` checks both). Stepping
+can pass over periods too, when the guest has set a short reload. Records of
+A3j's page hold the raises and the periods added (`irq0Merged`), so the page
+shows their raises.
+
+What belongs to a run has one record (plan A3k, `RUN_NEW` in stepbase.js):
+its way, the stages it has reached, its end and prompt, its kernel entry, the
+IRQ0 count, the screen's text, and what of these is not known.
+`Stepper.runTake` takes all of it and `runPut` puts all of it back, and
+nothing else copies these fields. Snapshots (`meta.stop`, `whole`),
+checkpoints of the reverse history (`cp.run`) and the start of the
+fast-forward's slice keep it. Stepped back, `Stepper.tip` holds the run as
+it was at the furthest count; its stages and way come back as the count gets
+to them, and all of it at that count, and another way drops it. Each place
+had copied its own choice of fields before, and the rest stayed another
+run's. Found by the tests below on 6276ca3ff:
+
+- Restore kept this machine's end and prompt ("Kernel panic ... after
+  -2,967,859 instructions", "end: not reached" on a halted CPU);
+- turns were kept by their count, so stepped back to where the clock had been
+  changed, the machine ran on at the new clock and the page did not say so,
+  and a Save there lost the change. The checkpoint now has the turns made
+  before it, also at its own count;
+- the fast-forward went back to its slice's start with the screen's text
+  from past its target: at 1000/µs the minified Linux runs to its end in that
+  slice, and "Hello, World!" was found at 2,000,001, before the kernel;
+- a replay to a halted end showed no end, and stepped back inside the JIT's
+  slice that wrote the lines, their rows said "not reached";
+- v86 keeps the byte of its port 0x92 (the A20 gate) in a closure that
+  `save_state()` does not have. SeaBIOS reads it at each call of 16-bit code:
+  a snapshot saved in the BIOS and restored after a reload was another run
+  with nothing said (first different at 1,070,840 at 10/µs, `in al, 0x92`
+  reading 0 for 2). The record has it (`port92`). Older records do not: there
+  a Restore leaves it as it is.
+
+Older records have no end and no prompt. Where their state or their way says
+that the run had got there (a CPU halted for good, the panic's last line on
+the screen, a stop in the way), it is shown, with the count where it is
+known. Nothing is taken from the machine that restores them.
+
+Changes between two virtual clocks are in the input log (`clock`), so a
+replay makes them. A change keeps the clock before it (`was`). While the
+machine has not moved with the new clock, picking the old one restores it
+exactly, also after stepping back to it, and the run is the one before the
+change. A replay keeps its own turns: if it leaves its recording, the page
+says what this machine ran.
+
+A change of clock and a hot patch make another run, and the count line says
+"This is another run". Any other turn only moves the moments at which the
+timer is checked, and the run can come back to the untouched one's state.
+The JIT's slices end where compiled blocks do. One Step at the minified
+Linux's reset vector still ends the first slice at 100,005, as the untouched
+run's does, and everything after it is the same; Debian's entry stepped to
+start_kernel, then the JIT, ends as the JIT from the entry does. Before the
+stop the page cannot tell, and says "This can be another run". At its stop
+it can: it keeps where untouched runs stopped, up to 40 boots
+(`mkb-stops` in localStorage, per deployed build), compares the count, EIP,
+registers, RAM, screen and clock, and then says that this is another run or
+that it stopped in the same state. Where this browser has not seen that boot
+untouched, it stays "can be". Typed keys and patches are not compared. The
+count line says at which instruction a run was hot-patched, from the log, so
+also after a Save, a reload, a Restore and a Replay.
+
+v86's own loop (real time at full speed) runs instructions the page does not
+count. From there on the run's counts say "not counted": rows, end, menu and
+snapshots, also after a Restore (`uncounted`). When the JIT ran past the
+entry unseen, "from entry" says "not known", and the end's count is the one
+from reset (it was called "from the kernel entry"). A Restore counts as the
+saved run did, and sets the count box to it; the box is off where a boot is
+not counted, also at a slow speed.
+
+Run to with the JIT holds v86's timers while the CPU is halted on one of its
+breakpoints. v86's HLT runs them at once, and a due IRQ0 returned past a
+one-byte breakpoint: at 1,192,493,660 Debian's run_init_process ran on over
+the rest of its first instruction, so Run to never stopped. Debian's
+rest_init had run already (at 462,775,005). Such a Run to now stops at the
+prompt or the end, and the page says when an instruction at the target ran
+before, or that it does not know.
+
+Suites `wholerun` and `wholerun_debian` check these through the page. Suites
+`rndway` (minified Linux) and `rndway_debian` run seeded random sequences of
+3 to 8 controls, then Continue. They check the rows, end, entry, menus, count
+line and IRQ0 after every control, and the end and the notice against the
+untouched run of the same boot. The test keeps its own record of which boot
+each machine, snapshot, bookmark and run file is of. `--fuzz-from` and
+`--fuzz-seeds` run other seeds, `MKB_RND_OPS` other steps. On real time there
+is no untouched run, so only the texts are checked.
 
 Beside the Source panel the Quests tab has one column up to 1835 px, and the
 About tab's legend follows its own width. The Machine tab's lines keep the
@@ -3861,8 +3947,8 @@ menu toggle's column free at every width. Suites `ways` and `ways_debian`
 drive a table of speed, clock, count, Step, Step back, Run to, Save, Restore
 and reload through the page's own controls, and compare each end (count, EIP,
 RAM, registers, clock, IRQ0) and what the page says with the untouched run
-of the same boot. Suite `oldway` (job `kit`) does it with records that 658155e08 and
-8be32daf3, the last page before A3j, made with their own buttons. Suite
+of the same boot. Suite `oldway` (job `kit`) does it with records that 658155e08,
+8be32daf3 (the last page before A3j) and 6276ca3ff made with their own buttons. Suite
 `narrow` checks every tab at three sizes, with and without the panel, and
 `pickway` compares Debian+initrd's two ways.
 

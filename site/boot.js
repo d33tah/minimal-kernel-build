@@ -6,7 +6,7 @@
 import { CLOCK, GUEST, realNow } from "./clock.js";
 import { withV, $, V86_KERNEL_ADDR, V86_INITRD_ADDR, kib } from "./util.js";
 import { wasmPatchError, setWasmPatchError, image, setStepper, setEmuReady, setRunState, emulator, setUsedPages,
-	setChangedPages, setEmuRam, initrd, setEmulator, emuRam, stepper, prefSpeed, entryPhase, setEntryPhase,
+	setChangedPages, setEmuRam, initrd, setEmulator, emuRam, stepper, prefSpeed, setEntryPhase,
 	setCounting, setCountStart, setCountMs, setCountSteps, startPaused, disasm, setStartPaused,
 	provide } from "./page.js";
 import { patchV86Wasm } from "./v86patch.js";
@@ -24,7 +24,7 @@ import { ram, checkImage, kernelEnd } from "./header.js";
 import { setScanCopy, setAutoscan } from "./scan.js";
 import { computePageClasses, drawGrid } from "./memview.js";
 import { setLive, inspect, insnIndex } from "./listing.js";
-import { updateDebugUi, clockMips, finishEntry, entryInfo } from "./debugui.js";
+import { updateDebugUi, clockMips, finishEntry } from "./debugui.js";
 import { MSET, setSettings, cmdline, setStatus } from "./machtab.js";
 import { vmKeys } from "./tabs.jsx";
 import { wayNew } from "./way.js";
@@ -199,11 +199,11 @@ async function boot() {
 		// Default: step BIOS and setup at full stepping speed to the kernel
 		// entry, then continue at prefSpeed (1k/s) and count live. With
 		// "full", count the whole boot in the background, then run the JIT.
-		setSettings({ speed: prefSpeed });
+		// A3k: without the stepper v86's own loop runs it, at full speed.
+		setSettings({ speed: stepper ? prefSpeed : "full" });
 		setEntryPhase(!!stepper && prefSpeed !== "full");
-		setCounting(!!stepper && (entryPhase || MSET.count));
+		setCounting(!!stepper && MSET.count);
 		initrdNote();
-		entryInfo(entryPhase ? "Stepping BIOS and setup to the kernel entry..." : "");
 		setCountStart(realNow());
 		setCountMs(0);
 		setCountSteps(0);

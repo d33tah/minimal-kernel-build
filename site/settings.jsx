@@ -24,6 +24,7 @@ import { useStore, useController } from "./ui.jsx";
 import { MSET, SPEEDS, CLOCKS, setCmdline } from "./machtab.js";
 import { chooseSpeed, chooseClock, chooseCount } from "./runto.js";
 import { REF_KEY } from "./debugui.js";
+import { STOPS_KEY } from "./way.js";
 
 const SET_PREFIX = "mkb-";
 const SET_IDB_ROW = "idb:" + "mkb-dwarf";
@@ -88,6 +89,8 @@ function setDescribe(k) {
 		return "Instructions from the kernel entry to Still alive measured for " + rest.slice(0, i) + " with the " +
 			(clock === "real" ? "real-time" : clock + "/µs") + " clock: " + num(Number(v)) + ". The ETA while counting uses it.";
 	}
+	if (k === STOPS_KEY)
+		return "Where untouched runs stopped, of up to 40 boots: the count line of a run that went another way says at its stop whether it got there.";
 	return k + ": \"" + (v.length > 40 ? v.slice(0, 40) + "…" : v) + "\". Kept by this page (no description yet).";
 }
 

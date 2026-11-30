@@ -28,18 +28,19 @@
 // compares. Keys typed during a replay are ignored.
 //
 // What a replay cannot follow is marked in the run (taint), from where it
-// happened: a Run to with the JIT's breakpoints, the clock changed. With the
-// real-time clock nothing is recorded.
+// happened: a Run to with the JIT's breakpoints, real time. With the
+// real-time clock nothing is recorded. A change from one virtual clock to
+// another is in the log (A3k: { at, t, clock }), and a replay makes it.
 
 import { CLOCK, GUEST } from "./clock.js";
 import { VERSION } from "./util.js";
 import { controller } from "./ui.jsx";
 import { emulator, stepper, runState, image, initrd, emuRam, prefSpeed, startPaused, kernels, setPrefSpeed,
-	setStartPaused, setCounting, api } from "./page.js";
+	setStartPaused, setCounting, api, provide } from "./page.js";
 import { setCmdlineFromUrl } from "./symimport.js";
 import { ffEnabled, ffOnTheWay } from "./fastforward.js";
 import { v86ResetHidden } from "./cpustate.js";
-import { wayRecord, wayRestore, wayReplayLeft, wayCountable, stopCount } from "./way.js";
+import { wayRecord, wayRestore, wayReplayLeft, wayCountable, wayClock, wayPlanned, wayStopped, stopCount } from "./way.js";
 import { showHeader } from "./header.js";
 import { imageLabel, RB_SUFFIX } from "./buildmap.js";
 import { MSET, CLOCKS, SPEEDS, setSettings, cmdline, setCmdline, addRam, setGuestKeys } from "./machtab.js";
@@ -51,7 +52,7 @@ const RUN_FORMAT = "mkb-run";
 const RUN_VERSION = 2;
 
 const INPUT = {
-	log: [],       // { at, t, keys: [scancodes] }, { at, t, mode: "jit" | "stepped" } and { at, t, reset: true }
+	log: [],       // { at, t, keys: [scancodes] }, { at, t, mode: "jit" | "stepped" }, { at, t, reset: true, planned }, { at, t, clock } and { at, t, patch }
 	pending: [],   // scancodes typed, held for the next boundary
 	mode: null,    // the last mode in the log
 	taint: null,   // { at, t, why }: from here on a replay from boot is not this run
@@ -147,6 +148,7 @@ function inputPatch(st, patch) {
 	// Also on the real-time clock: the patches the machine has are the log's.
 	INPUT.log.push({ at: st.steps, t: CLOCK.now(), patch });
 	renderRunInfo();
+	api.show.updateDebugUi(); // the count line says it at once
 }
 
 // The machine is between two slices: put the inputs that are due in. Returns
@@ -169,6 +171,13 @@ function inputFlush(st) {
 					INPUT.send(c);
 			if (e.reset)
 				v86ResetHidden(emulator, "save");
+			if (e.reset)
+				st.jitPlanned = wayPlanned(rp.run, e);
+			if (e.clock) {
+				wayClock(st, Number(e.clock));
+				api.step.revReset("the clock was changed at instruction " + st.steps.toLocaleString("en"));
+				setSettings({ clock: e.clock });
+			}
 			if (e.patch) {
 				inputPatchWrite(e.patch);
 				patched = true;
@@ -177,8 +186,7 @@ function inputFlush(st) {
 				rp.mode = INPUT.mode = e.mode;
 				mode = e.mode;
 			}
-			INPUT.log.push(e.keys ? { at: e.at, t: e.t, keys: e.keys.slice() } : e.reset ? { at: e.at, t: e.t, reset: true } :
-				e.patch ? { at: e.at, t: e.t, patch: e.patch } : { at: e.at, t: e.t, mode: e.mode });
+			INPUT.log.push({ ...e });
 		}
 		renderRunInfo();
 		if (patched)
@@ -226,6 +234,26 @@ function inputMark(st, mode) {
 	}
 }
 
+// The clock is now mips (0: real time), changed from here on, or undo: the
+// last change, which the machine has not moved with, was taken back.
+function inputClock(st, mips, undo) {
+	if (replayActive())
+		replayStop("stopped: the clock was changed");
+	if (undo) {
+		const i = INPUT.log.findLastIndex((e) => e.clock && e.at === st.steps);
+		if (i >= 0)
+			INPUT.log.splice(i, 1);
+	}
+	if (!mips)
+		inputTaint(st, "the clock was changed to real time");
+	else if (!undo || undo.was.mips !== mips)
+		INPUT.log.push({ at: st.steps, t: CLOCK.now(), clock: String(mips) });
+	renderRunInfo();
+}
+
+// The counts at which this run was hot-patched.
+const runPatches = (st) => INPUT.log.filter((e) => e.patch && e.at <= st.steps).map((e) => e.at);
+
 // From here on a replay from boot would not be this run. A replay running
 // stops following its run.
 function inputTaint(st, why) {
@@ -240,8 +268,9 @@ function inputTaint(st, why) {
 
 // v86's hidden state was reset here (v86ResetHidden, a snapshot saved):
 // part of the run. A replay running stops following its run, which had no
-// reset here.
-function inputReset(st, why) {
+// reset here. planned: one of the JIT's own checkpoints in the middle of
+// what it runs, which the untouched run has too.
+function inputReset(st, why, planned = false) {
 	if (!st || st !== stepper)
 		return;
 	if (replayActive())
@@ -249,7 +278,7 @@ function inputReset(st, why) {
 	if (CLOCK.virtual) {
 		const last = INPUT.log[INPUT.log.length - 1];
 		if (!(last && last.reset && last.at === st.steps))
-			INPUT.log.push({ at: st.steps, t: CLOCK.now(), reset: true });
+			INPUT.log.push({ at: st.steps, t: CLOCK.now(), reset: true, ...(planned ? { planned: true } : {}) });
 	}
 	renderRunInfo();
 }
@@ -272,7 +301,11 @@ function inputRestore(meta) {
 		INPUT.settings = s;
 		const modes = INPUT.log.filter((e) => e.mode);
 		INPUT.mode = modes.length ? modes[modes.length - 1].mode : null;
-	} else if (stepper && !INPUT.taint) {
+	} else if (stepper) {
+		// A3k: this machine's log was another run's. Of the snapshot's (on real
+		// time, or of a page before J4) the patches are known, if kept.
+		INPUT.log = ((meta && meta.stop && meta.stop.patches) || []).map((e) => ({ ...e }));
+		INPUT.mode = null;
 		INPUT.taint = { at: stepper.steps, t: CLOCK.now(), why: "a snapshot without an input log was restored" };
 	}
 	if (stepper && CLOCK.virtual)
@@ -322,8 +355,6 @@ function inputBoot(em) {
 	if (INPUT.next) {
 		INPUT.replay = { run: INPUT.next, i: 0, mode: null, late: [], ignored: 0, done: false };
 		INPUT.next = null;
-		if (stepper)
-			stepper.way.replay = true;
 		runStatus("Replaying " + runLabel(INPUT.replay.run) + "...", "running");
 	}
 	renderRunInfo();
@@ -370,6 +401,20 @@ function runEnd(st) {
 		ram: runRamHash(c), screen: runScreenHash(st) };
 }
 
+// At its stop the run is compared with the untouched one's (way.js): what
+// decides that one besides its way, and the machine's state. Typed keys and
+// patches belong to neither.
+const STOP_KEYS = ["kernel", "initrd", "ram", "cmdline", "clock", "rtc", "seed", "panicbudget"];
+function runStopped(st) {
+	const s = INPUT.settings, key = api.machine.snapKernelKey();
+	if (!s || !key || s.clock === "real")
+		return;
+	wayStopped(st, [key, ...STOP_KEYS.map((k) => s[k])], () => {
+		const { at, t, eip, ram, screen } = runEnd(st), r = st.regs();
+		return JSON.stringify([at, t, eip, ram, screen, r]);
+	}, !INPUT.log.some((e) => e.keys || e.patch));
+}
+
 // This run up to now, or null (no machine, or real time).
 function runNow() {
 	if (!stepper || !emulator || !INPUT.settings || INPUT.settings.clock === "real")
@@ -413,7 +458,7 @@ function runCheck(run) {
 	for (let i = 0; i < run.log.length; i++) {
 		const e = run.log[i], p = run.log[i - 1];
 		if (typeof e.at !== "number" || typeof e.t !== "number" || !(Array.isArray(e.keys) || e.mode === "jit" || e.mode === "stepped" || e.reset === true ||
-			(e.patch && Array.isArray(e.patch.writes))) ||
+			(e.patch && Array.isArray(e.patch.writes)) || CLOCKS.some(([v]) => v === e.clock && v !== "real")) ||
 			(p && (e.at < p.at || (e.at === p.at && e.t < p.t))))
 			return "the log's entry " + (i + 1) + " is not readable or out of order";
 	}
@@ -487,6 +532,9 @@ function replayFinish() {
 	if (!rp || rp.done || !st)
 		return;
 	rp.done = true;
+	// A3k: the run ended on the hlt its recording ended on: the machine has stopped.
+	if (st.dead())
+		st.markHalt();
 	const want = rp.run.end, got = runEnd(st);
 	const names = { at: "instruction count", t: "virtual clock", icount: "v86's counter", eip: "EIP", ram: "RAM", screen: "screen" };
 	const diff = Object.keys(names).filter((k) => got[k] !== want[k]);
@@ -508,7 +556,7 @@ function replayFinish() {
 	if (rp.ok)
 		wayRestore(st, rp.run.way, rp.run, null, st.steps, { stopAt: stopCount(st) });
 	else
-		wayReplayLeft(st, rp.run, "the replay differed from its recording");
+		wayReplayLeft(st, rp.run);
 	// Counted where it was, and the count box says so (the replay's boot
 	// had set it as the run's boot was).
 	if (rp.ok && rp.run.way && wayCountable(st)) {
@@ -532,7 +580,6 @@ function replayEndsBeforeEntry() {
 	rp.done = true;
 	rp.ok = false;
 	rp.why = "it ends before the kernel entry";
-	st.way.replay = false;
 	const why = runPreEntryWhy(rp.run.end.at, st.sinceEntry);
 	runStatus("Cannot replay " + runLabel(rp.run) + ": " + why + ". The machine is at the kernel entry of a new boot " +
 		"with the run's settings; Continue runs that boot.", "error");
@@ -550,7 +597,7 @@ function replayStop(why) {
 	rp.ok = false;
 	rp.why = why;
 	if (stepper)
-		wayReplayLeft(stepper, rp.run, "");
+		wayReplayLeft(stepper, rp.run);
 	runStatus("Replay " + why + " at instruction " + (stepper ? stepper.steps.toLocaleString("en") : "?") + ".", "stopped");
 	INPUT.taint = { at: stepper ? stepper.steps : 0, t: CLOCK.now(), why: "replay " + why };
 }
@@ -668,7 +715,9 @@ function initReplay() {
 	renderRunInfo();
 }
 
-export { INPUT, replayActive, replayMode, inputRedo, inputRewind, inputFlush, inputRoom, inputMark,
+provide({ runPatches, replayActive });
+
+export { INPUT, replayActive, replayMode, inputRedo, inputRewind, inputFlush, inputRoom, inputMark, inputClock, runStopped,
 	inputTaint, inputReset, inputRestore, inputBoot, inputPatch, inputPatchHere, runScreenHash, runNow, runCheck, replayRun, replayFinish,
 	replayEndsBeforeEntry, replayStop,
 	replayAfterStop, runStatus, initReplay, RUN, downloadRun, replayNow, replayFile };

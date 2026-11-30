@@ -5,13 +5,12 @@
 
 import { CLOCK, realNow } from "./clock.js";
 import { $, num } from "./util.js";
-import { wayNext, wayFree, wayReal, wayCountOff, wayTurn, wayPending, clockPicked } from "./way.js";
-import { clockText } from "./machtab.js";
+import { wayNext, wayFree, wayReal, wayCountOff, wayClock, wayPending, clockPicked } from "./way.js";
 import { setCounting, countMs, setCountMs, countSteps, setCountSteps, setCountNote, runTo, setRunTo, setPrevRegs,
 	setFlashes, stepper, counting, entryPhase, emulator, emuReady, setRunState, runState, jitLoopId, setJitLoopId,
 	runToMoved, runToFrom, setRunToMoved, api, runToLabel, provide } from "./page.js";
 import { jitPending, jitFlush, JIT, jitChunk, ffActive, setFfAbort, ffResume } from "./fastforward.js";
-import { INPUT, replayMode, inputFlush, replayFinish, inputMark, inputTaint, inputRoom, replayAfterStop, replayActive, inputPatchHere } from "./replay.js";
+import { INPUT, replayMode, inputFlush, replayFinish, inputMark, inputClock, inputRoom, replayAfterStop, replayActive, inputPatchHere } from "./replay.js";
 import { REV, revNeedsJit, revStepTo, revJitTick, revTick, revRoom, revStepRoom, revRate, revBranch, revReset } from "./reverse.js";
 import { STEP_CONST } from "./stepper.js";
 import { speed, speedReset, updateDebugUi, clockMips, flushScreen, watchJitEnd, endText, finishEntry,
@@ -53,7 +52,9 @@ function wantStepped() {
 // here on. Picked and picked back while nothing moved, it changes nothing:
 // changed at once, the JIT's checkpoints started anew (another run) and the
 // time rounded, and real time ran on meanwhile. Before the first instruction
-// a virtual clock is the boot's own.
+// a virtual clock is the boot's own. A change the machine has not moved
+// with yet is taken back first (A3k, way.js: stepped back to where it was
+// made, the clock before it picked again goes on with the run before it).
 function clockGo(st) {
 	if (!clockPicked())
 		return;
@@ -61,11 +62,10 @@ function clockGo(st) {
 	if (st && !st.way.hist.length && mips && CLOCK.virtual && INPUT.settings) {
 		INPUT.settings.clock = String(mips);
 	} else if (st) {
-		inputTaint(st, "the clock was changed to " + clockText());
 		revBranch(st, "the clock was changed");
+		inputClock(st, mips, wayClock(st, mips));
 		revReset("the clock was changed at instruction " + num(st.steps));
-		wayTurn(st, { why: "clock", text: clockText() });
-		st.jitMid = false;
+		return;
 	}
 	CLOCK.set(!!mips);
 	if (mips)
@@ -120,7 +120,7 @@ async function resume(now = false) {
 	const turn = stepper && wayPending(stepper);
 	clockGo(stepper);
 	if (turn)
-		dbgStatus("From here on this is another run than the untouched one: " + turn.text + ".");
+		dbgStatus("From here on this " + (turn.why === "clock" ? "is" : "can be") + " another run than the untouched one: " + turn.text + ".");
 	if (wantStepped()) {
 		if (emulator.is_running())
 			await emulator.stop();
@@ -293,12 +293,12 @@ async function jitExactStop(st, live, end0) {
 	}
 	// The stepper takes over until one of them. A panic without its last
 	// line (another kernel's) ends after panicBudget instructions.
-	if (st.panicTextFrom === undefined)
+	if (st.panicTextFrom < 0)
 		st.panicTextFrom = st.steps;
 	// panic() was entered under the JIT: the stepper would take its first
 	// return into panic() for the entry.
 	if (!prompt && !st.panicEntered)
-		st.panicEntered = { jit: true };
+		st.panicEntered = { jit: true, steps: st.steps };
 	let n = 0;
 	for (;;) {
 		if (inputFlush(st) === "end")
@@ -446,14 +446,14 @@ function driverTick() {
 	if (reason === "prompt") {
 		setCounting(false);
 		flushScreen(); // v86 draws the screen only while it runs
-		pause((runTo !== null ? "Run to " + runToLabel + ": not reached before the prompt. " : "") + "at the (initramfs) prompt").then(replayAfterStop);
+		pause((runTo !== null ? "Run to " + runToLabel + ": not reached before the prompt" + stepper.runToNote + ". " : "") + "at the (initramfs) prompt").then(replayAfterStop);
 		return;
 	}
 	if (reason === "hlt" && stepper.dead())
 		stepper.markHalt();
 	if (reason === "end" || (reason === "hlt" && stepper.dead())) {
 		setCounting(false);
-		pause((runTo !== null ? "Run to " + runToLabel + ": not reached before the end. " : "") + endText()).then(replayAfterStop);
+		pause((runTo !== null ? "Run to " + runToLabel + ": not reached before the end" + stepper.runToNote + ". " : "") + endText()).then(replayAfterStop);
 		return;
 	}
 	if (counting && fastStepping() && countMs > COUNT_LIMIT_MS) {

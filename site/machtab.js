@@ -63,7 +63,6 @@ function addRam(v) {
 
 const ramSizes = () => MSET.rams.map(([v]) => Number(v));
 const speedText = () => (SPEEDS.find(([v]) => v === MSET.speed) || ["", MSET.speed])[1];
-const clockText = () => (CLOCKS.find(([v]) => v === MSET.clock) || ["", MSET.clock])[1];
 
 const cmdline = () => (MSET.cmdlineEl ? MSET.cmdlineEl.value : MSET.cmdlineSet ?? DEFAULT_CMDLINE);
 
@@ -137,5 +136,5 @@ function setGuestKeys(text) {
 		MV.changed();
 }
 
-export { MSET, SPEEDS, CLOCKS, DEFAULT_CMDLINE, setSettings, ramHas, addRam, ramSizes, speedText, clockText, cmdline, setCmdline,
+export { MSET, SPEEDS, CLOCKS, DEFAULT_CMDLINE, setSettings, ramHas, addRam, ramSizes, speedText, cmdline, setCmdline,
 	symOffset, MHEAD, setStatus, MIMP, setImp, MV, mvPut, setGuestKeys };

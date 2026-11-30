@@ -270,18 +270,32 @@ def wr_older(browser, base, problems, r):
         r["Hello stepped, Still alive by the JIT"] = [rows["Hello, World!"], rows["Still alive"]]
         if num(rows["Hello, World!"][2]) is None or rows["Still alive"][0] != "run by the JIT":
             row.bad(f"the lines: {rows['Hello, World!']}, {rows['Still alive']}")
-    with Page(browser, base, MINI, boot(paused=1, speed="10"), problems, "slowly before the entry") as row:
-        row.act("speed:full", 60)
-        row.act("stepn:1000", 60)
-        row.act("speed:10", 60)
-        row.page.click("#dbg_continue")
-        wait_for(lambda: row.page.evaluate("MKB.runState === 'stepped' && MKB.stepper.steps > 1000"), 30, 0.05)
-        row.page.wait_for_timeout(500)
-        said, entry = row.page.text_content("#count_text"), row.page.evaluate("MKB.stepper.sinceEntry")
-        r["before the entry"] = said
-        if entry < 0 and "from the kernel entry" in said:
-            row.bad(f"before the entry ({entry}): {said[:200]!r}")
-        row.pause()
+
+
+SEEN_JS = """() => { window.SEEN = []; const el = document.getElementById('count_text');
+  const look = () => { const s = MKB.stepper;
+    if (s.sinceEntry < 0 && s.steps > 0 && MKB.runState === 'stepped' && !window.SEEN.includes(el.textContent)) window.SEEN.push(el.textContent); };
+  new MutationObserver(look).observe(el, { childList: true, characterData: true, subtree: true });
+  setInterval(look, 5); }"""
+
+
+def wr_before_entry(browser, base, problems, r):
+    """Slow runs step BIOS and setup as fast as they can, so the lines from
+    before the entry are read inside the page: none counts from the entry."""
+    for speed in ("10", "100000"):
+        tag = f"before the entry at {speed}/s"
+        with Page(browser, base, MINI, boot(paused=1, speed=speed), problems, tag) as row:
+            row.page.evaluate(SEEN_JS)
+            row.page.click("#dbg_continue")
+            wait_for(lambda: row.page.evaluate("MKB.stepper.sinceEntry >= 0"), 120, 0.05)
+            seen = row.page.evaluate("window.SEEN")
+            r[tag] = [len(seen), seen[:2]]
+            if not seen:
+                row.bad("no count line was seen before the entry (test setup)")
+            wrong = [t for t in seen if "from the kernel entry" in t]
+            if wrong:
+                row.bad(f"before the entry: {wrong[:2]}")
+            row.pause()
 
 
 def wr_clock_in_replay(browser, base, problems, r):
@@ -669,7 +683,7 @@ def run_cases(ctx, label, cases):
 
 
 def suite_wholerun(ctx):
-    return run_cases(ctx, "wholerun", (wr_two_ends, wr_mixed_pause, wr_fast_forward, wr_ff_held, wr_replayed_end, wr_back_rows, wr_texts, wr_older,
+    return run_cases(ctx, "wholerun", (wr_two_ends, wr_mixed_pause, wr_fast_forward, wr_ff_held, wr_replayed_end, wr_back_rows, wr_texts, wr_before_entry, wr_older,
                                        wr_clock_in_replay, wr_keys, wr_real, wr_real_halted,
                                        wr_stop_known, wr_run_to, wr_no_debugger, wr_look))
 

@@ -182,6 +182,8 @@ DEBIAN_ROWS = {
     "fast-forward: clock there and back": ("Debian JIT", DE + ["clock:100", "says", "clock:10", "quiet", "end"], "same"),
     "fast-forward: clock 100": ("Debian JIT", DE + ["clock:100", "says", "end"], ""),
     "fast-forward: Step": ("Debian JIT", DE + ["step:1", "says", "end"], ""),
+    # Stepped back to where the fast-forward was held: its slices do not go on (A3k).
+    "fast-forward: Step, Step back": ("Debian JIT", DE + ["stepn:1", "backn:1", "says", "end"], ""),
     "fast-forward: Run to the entry": ("Debian JIT", DE + ["runto:0x1000000", "end"], "same"),
     "fast-forward: Run to start_kernel": ("Debian JIT", ["stop", "reopen:&speed=full&count=0", *DE, "speed:10000000", "speed:full",
                                                           "runto:start_kernel", "end", "text:in_the_same_state"], "same"),

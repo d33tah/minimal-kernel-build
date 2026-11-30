@@ -35,7 +35,7 @@ const RUN_STAGES = ["exit", "panicEntered", "prompt", "end"];
 const RUN_NEW = {
 	sinceEntry: -1, entryKnown: true, entryHow: "", jitBeforeEntry: false,
 	exit: null, panicEntered: null, prompt: null, end: null, stagesKnown: true,
-	uncounted: false, stepToEnd: false, panicTextFrom: -1, jitPlanned: false,
+	uncounted: false, stepToEnd: false, panicTextFrom: -1, jitPlanned: false, ffHeld: false,
 	textSeen: 0, idleMs: 0, irq0: 0, irq0Known: true,
 };
 
@@ -418,7 +418,7 @@ class StepperBase {
 			this.future = [];
 			this.tip = null;
 			this.way = tip.way;
-			for (const key of ["stepToEnd", "panicTextFrom", "panicEntered", "sinceEntry", "entryKnown", "entryHow"])
+			for (const key of ["stepToEnd", "ffHeld", "panicTextFrom", "panicEntered", "sinceEntry", "entryKnown", "entryHow"])
 				this[key] = tip[key];
 			if (entryPhase !== tip.entryPhase)
 				setEntryPhase(tip.entryPhase);
@@ -427,6 +427,9 @@ class StepperBase {
 		for (const key of ["hist", "turns"])
 			while (this.way[key].length < tip.way[key].length && tip.way[key][this.way[key].length].at < this.steps)
 				this.way[key].push(tip.way[key][this.way[key].length]);
+		// Its first move decided what its untouched run is.
+		if (this.way.hist.length && !this.way.boot)
+			Object.assign(this.way, { boot: tip.way.boot, ffBoot: tip.way.ffBoot, phase: tip.way.phase });
 		if (tip.sinceEntry >= 0 && tip.sinceEntry <= this.steps) {
 			this.sinceEntry = tip.sinceEntry;
 			this.entryHow = tip.entryHow;

@@ -42,7 +42,9 @@ MINI_SPEEDS = ["full", "1000000", "100000"]
 DEBIAN_SPEEDS = ["full", "10000000"]
 CLOCKS = ["10", "100", "1000"]
 # Instructions from each row to the end, in every stepped run of the minified
-# Linux on a virtual clock (on real time the timer interrupts between them vary).
+# Linux on a virtual clock (on real time the timer interrupts between them
+# vary; a Run to can run the rest under the JIT, whose count of the same
+# instructions differs a little from stepping's, here and on 6276ca3ff).
 TO_END = {"Hello, World!": 2372, "Still alive": 502, "exit(0)": 106, "panic() entered": 3}
 
 VIEW_JS = """() => { const st = MKB.stepper, c = st.cpu, t = (id) => document.getElementById(id).textContent;
@@ -72,9 +74,12 @@ class Machine:
     def __init__(self, boot, first=None, real=False, past=False, reclocked=False):
         self.boot, self.first, self.real, self.past = boot, first, real, past
         self.reclocked = reclocked  # it moved with another clock than its boot's
+        self.ran_to = False  # a Run to ran in it
 
     def copy(self):
-        return Machine(dict(self.boot), None if self.first is None else dict(self.first), self.real, self.past, self.reclocked)
+        m = Machine(dict(self.boot), None if self.first is None else dict(self.first), self.real, self.past, self.reclocked)
+        m.ran_to = self.ran_to
+        return m
 
     def key(self):
         return tuple(sorted(self.boot.items())), tuple(sorted((self.first or {}).items()))
@@ -205,6 +210,7 @@ class Rnd(Row):
     def moved(self, k, picks, before, after, stopped):
         """Who decided the machine's boot, real time, and what went on past its stop."""
         m = self.m
+        m.ran_to = m.ran_to or k == "runto"
         if k in ("stepn", "step", "run", "toend", "end", "runto", "pauseat"):
             if m.first is None and after[0] > 0:
                 m.first = picks
@@ -218,6 +224,10 @@ class Rnd(Row):
             m.reclocked = False
         if not self.page.evaluate("MKB.CLOCK.virtual"):
             m.real = True
+        # v86's own loop can reach the end between two looks: halted for good
+        # with fewer instructions counted than the kernel's entry takes.
+        if m.real and self.kernel == MINI and after[0] < 1.4e6 and self.page.evaluate("MKB.stepper.dead()"):
+            self.own = True
         # Picked while it ran, a clock is the run's at once.
         m.reclocked = m.reclocked or (before[1] != "paused" and self.picks()["clock"] != (m.first or m.boot)["clock"])
 
@@ -371,7 +381,7 @@ class Rnd(Row):
                 if numbers.get(end[0]) != v["steps"]:
                     bad(f"the end row says {end}")
                 for label, n in TO_END.items():
-                    if not self.m.real and label in numbers and v["steps"] - numbers[label] != n:
+                    if not self.m.real and not self.m.ran_to and label in numbers and v["steps"] - numbers[label] != n:
                         bad(f"row {label!r} says {numbers[label]:,}, {v['steps'] - numbers[label]:,} before the end, not {n}")
                 got = re.search(r"after ([\d,]+) instructions from (the kernel entry|reset)", v["end"])
                 want = None if not got or entry is None else v["steps"] - (entry if got[2] == "the kernel entry" else 0)

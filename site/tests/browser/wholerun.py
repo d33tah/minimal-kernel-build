@@ -130,6 +130,38 @@ def wr_fast_forward(browser, base, problems, r):
         r["end"] = [v["steps"], v["end"]]
 
 
+HOLD_JS = """() => new Promise((done) => { const t = setInterval(() => {
+  if (!MKB.ffActive || !MKB.stepper || MKB.stepper.steps < 200000) return;
+  clearInterval(t);
+  document.getElementById('dbg_pause').click();
+  done(MKB.stepper.steps); }, 1);
+  document.getElementById('boot').click(); })"""
+
+
+def wr_ff_held(browser, base, problems, r):
+    """Pause on the fast-forward (pressed inside the page, so it lands there),
+    then Step: the way there is left, and the page says so, also after Step
+    back, Save, Restore and Step again."""
+    with Page(browser, base, MINI, boot(count=0, clock="1000"), problems, "a held fast-forward") as row:
+        row.act("toend", 120)
+        show_tab(row.page, "machine")
+        at = row.page.evaluate(HOLD_JS)
+        still(row.page)
+        row.booted(False)
+        held = row.page.evaluate("[MKB.stepper.steps, MKB.stepper.sinceEntry, MKB.stepper.ffHeld]")
+        r["pressed at, held"] = [at, held]
+        if held[1] >= 0 or not held[2]:
+            row.bad(f"Pause at {at:,} did not hold the fast-forward: {held} (test setup)")
+            return
+        for what, ops in (("Step", ("step",)), ("Step back, Save, Restore, Step", ("back", "save", "restore:0", "step"))):
+            for op in ops:
+                row.act(op, 60)
+            said = row.view()["count"]
+            r[what] = said
+            if "another run than the untouched one" not in said or f"the fast-forward to the kernel entry left at {held[0]:,}" not in said:
+                row.bad(f"{what} at {steps(row.page):,}: {said[:400]!r}")
+
+
 def wr_replayed_end(browser, base, problems, r):
     """A replay of a run up to its halted end ends halted too: the page says so."""
     with Page(browser, base, MINI, boot(), problems, "replay to the end") as row:
@@ -637,7 +669,7 @@ def run_cases(ctx, label, cases):
 
 
 def suite_wholerun(ctx):
-    return run_cases(ctx, "wholerun", (wr_two_ends, wr_mixed_pause, wr_fast_forward, wr_replayed_end, wr_back_rows, wr_texts, wr_older,
+    return run_cases(ctx, "wholerun", (wr_two_ends, wr_mixed_pause, wr_fast_forward, wr_ff_held, wr_replayed_end, wr_back_rows, wr_texts, wr_older,
                                        wr_clock_in_replay, wr_keys, wr_real, wr_real_halted,
                                        wr_stop_known, wr_run_to, wr_no_debugger, wr_look))
 

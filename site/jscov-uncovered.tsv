@@ -375,11 +375,9 @@ snapdiff.js	149	f8bff038	a newer diff started while the hexdump's page was read:
 snapdiff.js	151-153	554449e5	reading a page after the diff succeeded: the worker keeps both sides of the pages the diff lists; it fails only if the worker died in between
 snapdiff.js	198-202	cdd115a7	same as snapdiff.js:151-153 for the Page tab buttons
 snapdiff.js	204	f8bff038	same race as snapdiff.js:149 for the Page tab buttons
-snaprecord.js	141	fe877665	a record without a run (saved before J4) judged by paging with no known entry: the suites store only records that keep their run
 snaprecord.js	144	6ac92603	sometimes: ran in runs 45328458253 and 45332459845, not in 45345939297 (kit job, preentry_old po_old_page: the rows are drawn after this page's fast-forward reached the entry, on a page whose coverage starts at jscov.release() after Debian's long counted run; the case passed in all three)
 snaprecord.js	146	7e255b7d	sometimes: an entry known from a newer snapshot of the same kernel and boot before this page's own fast-forward reached the entry: preentry_old's rows are drawn first with only the older page's records, then after the entry (entriesSeen answers first)
 snaprecord.js	153	17fd1935	sometimes: an older record drawn while the page does not have the running kernel's SHA-256 yet: preentry_old's last page (A3i, with coverage) draws the older records when IndexedDB answers, before or after that hash; ran in run 46213942984, the first with that page, not in 45568240282, before it
-snaprecord.js	165	df2de00d	a record from before A3b (no stop.sinceEntry): the suites store none
 snaprecord.js	281	18df6ba7	a worker answer for an id nobody waits for: only after onerror cleared the waiters and a late message of that worker still arrives
 snapshots.js	197-199	11a71088	navigator.storage.estimate() rejecting: it resolves in every secure context; Chromium offers no way to make it reject
 snapshots.js	216-219	f442ec7f	getAll() of the snapshot store failing after open() succeeded: a browser-internal IndexedDB error (corrupt LevelDB files) that a page cannot cause

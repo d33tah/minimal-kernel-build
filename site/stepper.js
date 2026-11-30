@@ -652,7 +652,8 @@ class Stepper extends StepperBase {
 			this.lastPhys = phys;
 			if (exitCode !== null)
 				this.exit = { code: exitCode, ...this.snapshot(phys) };
-			if (this.panicEntered && !this.end && this.steps - this.panicEntered.steps >= this.panicBudget) {
+			// (Not for one the JIT was in: run.js jitExactStop has its own budget.)
+			if (this.panicEntered && !this.end && !this.panicEntered.jit && this.steps - this.panicEntered.steps >= this.panicBudget) {
 				this.end = { kind: "panic-budget", ...this.snapshot(phys) };
 				return "end";
 			}
@@ -721,8 +722,6 @@ class Stepper extends StepperBase {
 			}
 			if (i32.length === 0)
 				fresh();
-			if (this.future.length && this.future[0].steps <= this.steps && this.catchUp() === "prompt")
-				return "prompt";
 			if (u8[IN_HLT]) {
 				let t = this.timers();
 				for (let k = 0; k < 64 && u8[IN_HLT] && typeof CLOCK === "object" && CLOCK.virtual &&

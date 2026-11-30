@@ -169,6 +169,13 @@ async function snapStore(s) {
 	}
 	try {
 		await snapTx("readwrite", (st) => st.put(snapRecord(s)));
+		// A3k: the browser can still be taking a large Blob's bytes from this
+		// page when the put is done. A tab closed then lost them: Debian's
+		// 29 MB record, saved by 6276ca3ff's page or 8be32daf3's, was listed
+		// and could not be read ("The requested file could not be read"). It
+		// took those pages 3 s more. Reading a byte of the stored one waits.
+		const got = await snapTx("readonly", (st) => snapReq(st.get(s.id)));
+		await got.data.slice(-1).arrayBuffer();
 		s.where = "stored";
 		if (snapPersist === null && navigator.storage && navigator.storage.persist)
 			navigator.storage.persist().then((p) => {

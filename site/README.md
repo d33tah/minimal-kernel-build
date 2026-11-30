@@ -3888,6 +3888,17 @@ run's. Found by the tests below on 6276ca3ff:
   reading 0 for 2). The record has it (`port92`). Older records do not: there
   a Restore leaves it as it is.
 
+A save is done when the browser has its bytes. A stored record's data is a
+Blob, and the browser can still be taking a large one's bytes from the page
+after IndexedDB's put is done. A tab closed then lost them. Debian's 29 MB
+record saved by 8be32daf3's or 6276ca3ff's page, with the page closed right
+after "Saved", was listed and could not be read ("The requested file could
+not be read"). Closed 3 s later it could. The page now reads a byte of the
+stored record before it says "Saved". Suite `wholerun_debian` closes the page
+at once. (Pages before this one can have lost records this way: they stay
+listed and Restore says why it failed. This page's records read back when it
+was closed at once before the change too, and why that differs is not known.)
+
 The page reads the guest's page tables itself (pagewalk.js), also for
 `Stepper.nextPhys`, the physical address of the next instruction, which most
 drawing asks for. v86's own walk traps inside its wasm on a page that is not

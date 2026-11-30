@@ -6,6 +6,7 @@ back; and what Run to says and does where it cannot stop. Driven with the
 page's own controls; tables of control combinations are in ways.py, random
 ones in rndway.py."""
 
+import json
 import re
 import time
 
@@ -187,6 +188,109 @@ def wr_texts(browser, base, problems, r):
         row.pause()
 
 
+def old_record(row, i, js):
+    """The i-th snapshot saved by row, made in the page's list as an older
+    page wrote it, by js (a function of its meta)."""
+    row.page.evaluate("([id, f]) => eval(f)(MKB.snapById(id).meta)", [row.saved[i], js])
+
+
+def wr_older(browser, base, problems, r):
+    """Records as older pages wrote them (edited in this page's list, as in
+    suite restoreway): one past its prompt says that it is, not where; one
+    without a count says that it is not counted; one whose untouched run has
+    stopped in another state here says so. And the stages: a line the JIT
+    writes after one the stepper found, the text before the entry."""
+    b = boot(paused=1, count=0)
+    with Page(browser, base, MINI, b, problems, "older records") as row:
+        for op in ("runto:start_kernel", "save", "save"):
+            row.act(op, 120)
+        old_record(row, 0, "(m) => { m.stop.whole = false; m.stop.textSeen |= 4; m.stop.way = { ...m.stop.way, past: true, hist: [{ at: 0, kind: 'step', free: false }] }; }")
+        old_record(row, 1, "(m) => { m.steps = null; delete m.stop; delete m.run; }")
+        row.act("restore:0", 60)
+        rows = {x[0]: x[1:] for x in row.view()["rows"]}
+        r["past its prompt"] = rows.get("(initramfs) prompt")
+        if rows.get("(initramfs) prompt") != ["not known", "not known", "not known"]:
+            row.bad(f"a record past its prompt: {rows}")
+        row.act("restore:1", 60)
+        v = row.view()
+        r["no count"] = [v["rows"][-1], v["count"], v["badge"]]
+        if v["rows"][-1][1:] != ["not counted", "not known", "not counted"] or "Not counted" not in v["count"] or "not counted" not in v["badge"]:
+            row.bad(f"a record without a count: {r['no count']}")
+    # An older page's run only stepped, its Run to not told from one with
+    # the JIT. What this browser keeps of the untouched run's stop is made
+    # another one's, so that the run's stop differs from it.
+    with Page(browser, base, MINI, boot(paused=1, speed="1000000"), problems, "an older stepped run") as row:
+        for op in ("stepn:1000000", "save", "toend"):
+            row.act(op, 120)
+        kept = row.page.evaluate("""() => { const k = 'mkb-stops', list = JSON.parse(localStorage.getItem(k) || '[]');
+          localStorage.setItem(k, JSON.stringify(list.map(([key]) => [key, 'another one']))); return list.length; }""")
+        old_record(row, 0, "(m) => { m.stop.whole = false; delete m.stop.way; m.run.taint = { at: 0, t: 0, why: 'a Run to with the JIT and breakpoints' }; }")
+        row.act("restore:0", 60)
+        row.act("toend", 120)
+        r["another state"] = [kept, row.view()["count"]]
+        if kept != 1 or "it stopped in another state" not in r["another state"][1]:
+            row.bad(f"an older run that ended elsewhere: {r['another state']}")
+    with Page(browser, base, MINI, b, problems, "a line after the JIT") as row:
+        # After "Hello, World!" (at 2,127,302), before "Still alive" (at 2,129,172).
+        for op in ("stepn:1000000", "stepn:1000000", "stepn:128500", "toend"):
+            row.act(op, 60)
+        rows = {x[0]: x[1:] for x in row.view()["rows"]}
+        r["Hello stepped, Still alive by the JIT"] = [rows["Hello, World!"], rows["Still alive"]]
+        if num(rows["Hello, World!"][2]) is None or rows["Still alive"][0] != "run by the JIT":
+            row.bad(f"the lines: {rows['Hello, World!']}, {rows['Still alive']}")
+    with Page(browser, base, MINI, boot(paused=1, speed="10"), problems, "slowly before the entry") as row:
+        row.act("speed:full", 60)
+        row.act("stepn:1000", 60)
+        row.act("speed:10", 60)
+        row.page.click("#dbg_continue")
+        wait_for(lambda: row.page.evaluate("MKB.runState === 'stepped' && MKB.stepper.steps > 1000"), 30, 0.05)
+        row.page.wait_for_timeout(500)
+        said, entry = row.page.text_content("#count_text"), row.page.evaluate("MKB.stepper.sinceEntry")
+        r["before the entry"] = said
+        if entry < 0 and "from the kernel entry" in said:
+            row.bad(f"before the entry ({entry}): {said[:200]!r}")
+        row.pause()
+
+
+def wr_clock_in_replay(browser, base, problems, r):
+    """Another clock picked during a replay: the replay stops there and the
+    page says so, also for a run file of an older page, without a way."""
+    for what, js in (("this run", None), ("an older page's file", "way")):
+        with Page(browser, base, MINI, boot(speed="1000000"), problems, f"clock in a replay, {what}") as row:
+            row.act("toend", 120)
+            page = row.page
+            row.save_file()
+            if js:
+                with open(row.file) as f:
+                    run = json.load(f)
+                run.pop("way", None)
+                row.file = str(row.file) + ".old"
+                with open(row.file, "w") as f:
+                    json.dump(run, f)
+            cdp = page.context.new_cdp_session(page)
+            cdp.send("Emulation.setCPUThrottlingRate", {"rate": 6})
+            page.evaluate("document.getElementById('run_status').setAttribute('data-replay', '')")
+            if js:
+                page.set_input_files("#run_file", row.file)
+            else:
+                page.click("#run_replay")
+            show_tab(page, "machine")
+            wait_for(lambda: page.evaluate("MKB.runState === 'stepped' && MKB.stepper.steps > 1000"), 60, 0.005)
+            at = steps(page)
+            page.select_option("#clock_mips", "100")
+            cdp.send("Emulation.setCPUThrottlingRate", {"rate": 1})
+            wait_for(lambda: page.evaluate("document.getElementById('run_status') && document.getElementById('run_status').dataset.replay === 'stopped'"), 20, 0.1)
+            show_tab(page, "snapshots")
+            r[what] = [at, page.inner_text("#run_status")]
+            if page.get_attribute("#run_status", "data-replay") != "stopped" or "the clock was changed" not in r[what][1]:
+                row.bad(f"a clock picked at {at:,} of a replay: {r[what]}")
+            row.pause()
+            said = row.view()["count"]
+            r[what + ", after"] = said
+            if "the clock set to 100/µs" not in said:
+                row.bad(f"after the replay stopped: {said[:300]!r}")
+
+
 def wr_keys(browser, base, problems, r):
     """The typed keys the clock line counts are the run's: after a Save,
     a Restore, a reload, a replay, and stepped back before them."""
@@ -352,6 +456,25 @@ def wd_real(browser, base, problems, r):
         not_counted(row, "from a pause", r)
 
 
+def wd_saved(browser, base, problems, r):
+    """Debian's prompt, 29 MB, saved, and the page closed as soon as it says
+    Saved: the record must be readable in a new page (item 12: pages up to
+    6276ca3ff had not yet handed the bytes to the browser)."""
+    with Page(browser, base, DEBIAN, boot(count=0), problems, "a large record, the page closed") as row:
+        prompt(row, "JIT", PROMPT_JIT)
+        row.act("save", 120)
+        rid = row.saved[0]
+        ctx = row.page.context
+        row.page.close()
+        page = ctx.new_page()
+        page.goto(f"{base}/index.html?kernel={DEBIAN}&paused=1")
+        page.wait_for_function("(id) => window.MKB && MKB.snapById && MKB.snapById(id)", arg=rid, timeout=120000)
+        r["read back"] = got = page.evaluate("""async (id) => { const s = MKB.snapById(id);
+          try { return [(await s.data.arrayBuffer()).byteLength, s.data.size]; } catch (e) { return [e.name, s.data.size]; } }""", rid)
+        if got[0] != got[1]:
+            row.bad(f"the record of {got[1]:,} bytes, saved and the page closed: {got[0]}")
+
+
 def wd_run_to(browser, base, problems, r):
     """Run to with the JIT past 500M: rest_init ran at 462,775,005, so it
     cannot stop there; the page says that it may have run and stops at the
@@ -470,7 +593,8 @@ def run_cases(ctx, label, cases):
 
 
 def suite_wholerun(ctx):
-    return run_cases(ctx, "wholerun", (wr_two_ends, wr_mixed_pause, wr_fast_forward, wr_replayed_end, wr_back_rows, wr_texts, wr_keys, wr_real,
+    return run_cases(ctx, "wholerun", (wr_two_ends, wr_mixed_pause, wr_fast_forward, wr_replayed_end, wr_back_rows, wr_texts, wr_older,
+                                       wr_clock_in_replay, wr_keys, wr_real,
                                        wr_stop_known, wr_run_to, wr_no_debugger, wr_look))
 
 
@@ -478,6 +602,6 @@ def suite_wholerun_debian(ctx):
     # (Debian's boots under coverage take about 20 times as long: site/jscov.py.)
     jscov.hold()
     try:
-        return run_cases(ctx, "wholerun_debian", (wd_prompts, wd_real, wd_run_to))
+        return run_cases(ctx, "wholerun_debian", (wd_prompts, wd_real, wd_saved, wd_run_to))
     finally:
         jscov.release()

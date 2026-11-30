@@ -304,8 +304,9 @@ function countersPart() {
 		return put((CLOCK.virtual || runState !== "jit" ? "" : "Running at full speed on real time now. ") +
 			"Not counted: on real time at full speed v86's own loop runs the machine, and what it runs is not counted. " + note);
 	if (runState === "stepped" && !fastStepping() && !countDone()) {
-		const n = num(stepper.entryKnown ? stepper.steps - Math.max(0, stepper.sinceEntry) : stepper.steps) + " instructions so far. ";
-		const from = stepper.entryKnown ? "from the kernel entry: " : "from reset (the entry's count is not known): ";
+		// (Before the entry the count is from reset.)
+		const past = stepper.sinceEntry >= 0, n = num(stepper.steps - (past && stepper.entryKnown ? stepper.sinceEntry : 0)) + " instructions so far. ";
+		const from = !past ? "from reset: " : stepper.entryKnown ? "from the kernel entry: " : "from reset (the entry's count is not known): ";
 		return put((counting ? "Counting " + from : "Stepping, " + from) + n + eta() + note);
 	}
 	// A3k: nothing has run: no word of what was counted, or how.

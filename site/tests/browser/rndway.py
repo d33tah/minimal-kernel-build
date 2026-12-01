@@ -188,7 +188,10 @@ class Rnd(Row):
         said = CONTINUE_RE.search(pre["count"])
         if said and not WENT_RE.search(v["count"]) and (said[0].startswith("Continue") or page.evaluate("MKB.stepper.sinceEntry >= 0")):
             self.bad(f"{at}: the page foretold another run, and none came: {pre['count'][:400]!r}, then {v['count'][:300]!r}")
-        if ANOTHER not in pre["count"] and "Not known whether this is the untouched run" not in pre["count"] and WENT_RE.search(v["count"]):
+        # "Another run" has to be foretold as that. A run ahead known to stop as the untouched one, "although it
+        # went another way", is foretold with these words.
+        told = ANOTHER in pre["count"] if ANOTHER in v["count"] else WENT_RE.search(pre["count"])
+        if not told and "Not known whether this is the untouched run" not in pre["count"] and WENT_RE.search(v["count"]):
             self.bad(f"{at}: the page foretold nothing: {pre['count'][:400]!r}, then {v['count'][:400]!r}")
 
     def replay_on(self, secs):
@@ -476,6 +479,10 @@ class Rnd(Row):
             raise RuntimeError("the replay did not end")
         still(page)
         got = page.get_attribute("#run_status", "data-replay")
+        # The machine is the replay's now. Where it follows the run only to a Run to with the JIT, that part is not
+        # in it: whether the JIT ran is what ran in the replay (seed 3029 of A3l, stepped all the way).
+        ran = page.evaluate(RAN_TAKE_JS)
+        self.m.jitted = (self.m.jitted and not taint) or ran["jit"] + ran["bp"] > 0
         if got != "match" and not taint:
             self.bad(f"replay: {page.inner_text('#run_status')[:300]!r}")
 

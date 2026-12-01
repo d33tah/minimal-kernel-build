@@ -131,7 +131,8 @@ def wr_fast_forward(browser, base, problems, r):
         r["end"] = [v["steps"], v["end"]]
 
 
-HOLD_JS = """() => new Promise((done) => { const t = setInterval(() => {
+HOLD_JS = """() => new Promise((done) => { const t0 = Date.now(), t = setInterval(() => {
+  if (Date.now() - t0 > 60000) { clearInterval(t); done(null); return; }
   if (!MKB.ffActive || !MKB.stepper || MKB.stepper.steps < 200000) return;
   clearInterval(t);
   document.getElementById('dbg_pause').click();

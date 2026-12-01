@@ -567,8 +567,9 @@ function wayNote(st) {
 	// What full speed does with a run stepped so far (A3i); not at the end
 	// of a run the count stepped there.
 	if (MSET.speed === "full" && !counting && !(st.end && w.counted) && last.kind === "step" && !entryPhase && runState !== "jit" && plan.kind === "step")
-		text += (wayJitRan(st) ? "Full speed steps this run on, as it was stepped apart from the Run to with the JIT" :
-			"Full speed steps this run on, as it was stepped so far" + (!text && !w.real && !w.past ? ", so it stays the same run" : "")) +
+		text += (wayJitRan(st) ? "Full speed steps this run on, as it was stepped apart from the " + (st.jitBeforeEntry ? "fast-forward and the " : "") + "Run to with the JIT" :
+			"Full speed steps this run on, as it was stepped " + (st.jitBeforeEntry ? "since the fast-forward with the JIT" : "so far") +
+			(!text && !w.real && !w.past ? ", so it stays the same run" : "")) +
 			"; a boot at full speed with the count off runs the JIT. ";
 	if (MSET.count && !counting && !st.end && last.kind !== "stop" && wayJitRan(st))
 		text += "The count steps every instruction and the JIT ran some of this run: the count starts with the next boot. ";

@@ -280,7 +280,8 @@ def wl_back_from_end(browser, base, problems, r):
                 row.bad(f"after Continue to the recorded end: {said!r}")
 
 
-CUT_JS = """(n) => new Promise((done) => { const was = MKB.stepper, t = setInterval(() => {
+CUT_JS = """(n) => new Promise((done) => { const was = MKB.stepper, t0 = Date.now(), t = setInterval(() => {
+    if (Date.now() - t0 > 600000) { clearInterval(t); done(null); return; }
     if (!MKB.stepper || MKB.stepper === was || MKB.stepper.steps < n || document.getElementById('dbg_pause').disabled) return;
     clearInterval(t);
     document.getElementById('dbg_pause').click();
@@ -332,23 +333,26 @@ def wl_replay_cut(browser, base, problems, r):
         r[name] = out
 
 
-JIT_HOLD_JS = """() => new Promise((done) => { const was = MKB.stepper, t = setInterval(() => {
-    const st = MKB.stepper;
-    if (!st || st === was || MKB.runState !== 'jit' || MKB.ffActive || st.sinceEntry < 0) return;
-    clearInterval(t);
-    document.getElementById('dbg_pause').click();
-    done(st.steps); }, 0);
-  document.getElementById('boot').click(); })"""
+# Pause, pressed where the JIT's loop yields next after n instructions. (A
+# timer could miss the run, over in milliseconds, and wait for it for ever.)
+JIT_PAUSE_JS = """(n) => { const c = MKB.emulator.v86.cpu, main = c.main_loop; let pressed = false;
+  c.main_loop = function (...a) {
+    if (!pressed && MKB.stepper.steps >= n) {
+      pressed = true;
+      queueMicrotask(() => document.getElementById('dbg_pause').click());
+    }
+    return main.apply(this, a); }; }"""
 MODES_JS = "MKB.INPUT.log.filter((e) => e.mode).map((e) => [e.mode, e.at])"
 
 
 def wl_replay_modes(browser, base, problems, r):
     """The JIT, a Step in the middle, the JIT again: the replay changes from
     the JIT to stepping at that count too, and ends as it was recorded."""
-    with Page(browser, base, MINI, boot(count=0), problems, "replay modes") as row:
-        row.act("toend", 120)
+    with Page(browser, base, MINI, boot(count=0, paused=1), problems, "replay modes") as row:
         show_tab(row.page, "machine")
-        row.page.evaluate(JIT_HOLD_JS)
+        row.page.evaluate(JIT_PAUSE_JS, 1450000)
+        row.page.click("#dbg_continue")
+        wait_for(lambda: row.page.evaluate("MKB.runState === 'paused' && MKB.stepper.steps > 0"), 60, 0.1)
         still(row.page)
         at = steps(row.page)
         row.act("stepn:1000", 60)
@@ -556,7 +560,8 @@ def prompt_back(row, n, want, r):
             return
         text = row.page.inner_text("#vm_reason")
         r[f"{how} {n:,}, stopped"] = text
-        if not text.startswith("At the (initramfs) prompt. Continue: forward"):
+        # Run forward with the JIT, how it got there comes after that; stepped there, the text is the prompt's alone.
+        if text != "at the (initramfs) prompt" and not text.startswith("At the (initramfs) prompt. Continue: forward"):
             row.bad(f"stopped at the prompt, the screen says {text!r}")
 
 
@@ -580,6 +585,26 @@ def wd_replay_cut(browser, base, problems, r):
         r[kernel] = out
 
 
+def wd_stepped_text(browser, base, problems, r):
+    """Debian's fast-forward runs the JIT (the minified kernel's is stepped
+    again from its slice's start): stepped from the entry and then at full
+    speed, the page said that it was stepped so far (rndway_debian seed 5)."""
+    with Page(browser, base, DEBIAN, boot(speed="10000000", count=0), problems, "stepped after the fast-forward") as row:
+        page = row.page
+        if not wait_for(lambda: page.evaluate("MKB.stepper.sinceEntry >= 0 && !MKB.ffActive && MKB.runState === 'stepped'"), 300, 0.05):
+            row.bad(f"not stepped from the entry: {page.evaluate('[MKB.runState, MKB.stepper.steps, MKB.stepper.sinceEntry]')} (test setup)")
+            return
+        page.click("#dbg_pause")
+        still(page)
+        row.act("speed:full", 60)
+        v = row.view()
+        r["full speed"] = [v["steps"], v["full"], v["count"]]
+        if not page.evaluate("MKB.stepper.jitBeforeEntry") or "Full speed steps this run on" not in v["count"]:
+            row.bad(f"the fast-forward ran no JIT, or the page does not say that it steps on: {v['count']!r} (test setup)")
+        if "stepped so far" in v["count"] or "stepped since the fast-forward with the JIT" not in v["count"]:
+            row.bad(f"the JIT ran it up to the entry, the page says {v['count']!r}")
+
+
 def suite_willrun(ctx):
     return run_cases(ctx, "willrun", (wl_same_size, wl_slow_bookmark, wl_no_crypto, wl_box_time, wl_keys, wl_patch_ahead, wl_back_from_end, wl_replay_cut,
                                       wl_replay_modes, wl_no_debugger, wl_unique, wl_run_to_again, wl_run_to_back, wl_run_to_text))
@@ -589,6 +614,6 @@ def suite_willrun_debian(ctx):
     # (Debian's boots under coverage take about 20 times as long: site/jscov.py.)
     jscov.hold()
     try:
-        return run_cases(ctx, "willrun_debian", (wd_prompt_back, wd_replay_cut))
+        return run_cases(ctx, "willrun_debian", (wd_prompt_back, wd_replay_cut, wd_stepped_text))
     finally:
         jscov.release()

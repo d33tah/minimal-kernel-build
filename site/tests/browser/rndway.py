@@ -342,7 +342,8 @@ class Rnd(Row):
                     self.m.past = True
                     page.wait_for_timeout(200)
                     said, at = self.view()["count"], steps(page)
-                    if f"Hot-patched at {at:,}, after its stop" not in said:
+                    # (Others made after the stop are listed before it: seed 5058 of A3l.)
+                    if not re.search(rf"Hot-patched at ([\d,]+, )*{at:,}, after its stop", said):
                         self.bad(f"patched at {at:,}, after its stop: {said[:400]!r}")
         elif k == "backto":
             show_tab(page, "debugger")
@@ -488,6 +489,7 @@ class Rnd(Row):
 
     def mark(self):
         page = self.page
+        paused = page.evaluate("MKB.runState === 'paused' && !MKB.ffActive")
         self.menu(True)
         page.click("#bm_here")
         page.wait_for_selector("#bm_dialog:not([hidden])")
@@ -500,7 +502,8 @@ class Rnd(Row):
         page.wait_for_timeout(2000)
         self.marks.append((name, self.m.copy(), self.own))
         self.menu(False)
-        self.shown_at[name] = self.box_time()
+        # (A running machine went on after the bookmark was saved: seed 4003 of A3l.)
+        self.shown_at[name] = self.box_time() if paused else None
 
     def use_mark(self, k, secs):
         page = self.page

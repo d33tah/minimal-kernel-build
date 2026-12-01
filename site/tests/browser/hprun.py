@@ -417,10 +417,52 @@ def hr_said(browser, base, problems, r):
         ctx.close()
 
 
+def hr_ahead(browser, base, problems, r):
+    """Stepped back before a hot patch, Continue makes it again and ends
+    elsewhere (2,129,988 for 2,129,674): the page says so before Continue,
+    with the patch's instruction, and never "stays the same run" (A3l)."""
+    tag = "a patch ahead"
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = ctx.new_page()
+    try:
+        page.goto(f"{base}/index.html?kernel={MINI}&paused=1&speed=1000000&count=1")
+        page.wait_for_function("() => window.MKB && MKB.stepper && MKB.runState === 'paused'", timeout=120000)
+        show_tab(page, "debugger")
+        page.fill("#dbg_addr", "start_kernel")
+        page.click("#dbg_runto")
+        page.wait_for_function("MKB.runState === 'paused' && !MKB.ffActive && MKB.stepper.steps > 1e6", timeout=120000)
+        still(page)
+        at = steps(page)
+        if patch_do_exit(page, problems, tag) is None:
+            return
+        page.click("#src_close")
+        for button, n in (("#dbg_stepn", 2000), ("#dbg_backn", 2500)):
+            show_tab(page, "debugger")
+            page.fill("#dbg_n", str(n))
+            page.click(button)
+            page.wait_for_timeout(700)
+            still(page)
+        show_tab(page, "machine")
+        # (At the slow speed: at full speed the JIT would go on from here.)
+        page.click("#count")
+        page.select_option("#dbg_speed", "full")
+        page.wait_for_timeout(500)
+        r["paused before it"] = said = page.inner_text("#count_text")
+        if steps(page) >= at or f"hot-patched at {at:,}" not in said or "Continue goes forward on the recorded run" not in said or \
+                "stays the same run" in said:
+            problems.append(f"{tag}: at {steps(page):,}, the patch at {at:,} is ahead: {said[:500]!r}")
+        if not run_to_end(page, problems, tag):
+            return
+        r["end"] = steps(page)
+        patch_said(page, at, "at the end", problems, tag, r)
+    finally:
+        ctx.close()
+
+
 def suite_hprun(ctx):
     failed = False
     only = [x for x in os.environ.get("MKB_HPRUN_ONLY", "").split(",") if x]
-    for fn in (hr_pick_race, hr_lost, hr_snapshot, hr_snapshot_end, hr_said, hr_refusal, hr_debian):
+    for fn in (hr_pick_race, hr_lost, hr_snapshot, hr_snapshot_end, hr_said, hr_ahead, hr_refusal, hr_debian):
         if only and fn.__name__ not in only:
             continue
         problems, r = [], {}

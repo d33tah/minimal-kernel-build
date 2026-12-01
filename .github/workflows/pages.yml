@@ -926,12 +926,134 @@ jobs:
 
     - uses: actions/configure-pages@v5
 
+    # Without stops.json (job stops-all adds it). Only this run reads it.
     - uses: actions/upload-pages-artifact@v3
       with:
+        name: pages-without-stops
         path: site
 
-  deploy:
+  # Where the site's own boots stop untouched (gen-stops.py, plan A3l): each
+  # one run in the built page, in groups that take about the same time.
+  stops:
     needs: site
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include: &stops_groups
+        - { group: small, kernels: "hello,hello-os,minified-linux,minified-linux-os", ways: "step,jit,jit0" }
+        - { group: debian-jit, kernels: "debian-6.1-686,debian-6.1-686-clang,debian-6.1-686-initrd", ways: "jit,jit0" }
+        - { group: debian-step, kernels: "debian-6.1-686", ways: "step" }
+        - { group: debian-clang-step, kernels: "debian-6.1-686-clang", ways: "step" }
+        - { group: debian-initrd-step, kernels: "debian-6.1-686-initrd", ways: "step" }
+    name: stops (${{ matrix.group }})
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: site
+        path: site
+
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-chromium-${{ runner.os }}-v1
+
+    - name: Install Playwright and Chromium
+      run: |
+        python3 -m venv "$RUNNER_TEMP/venv"
+        "$RUNNER_TEMP/venv/bin/pip" install playwright
+        "$RUNNER_TEMP/venv/bin/playwright" install --with-deps chromium
+
+    - name: Boot them, keep where they stop
+      run: '"$RUNNER_TEMP/venv/bin/python" site/gen-stops.py --kernels "${{ matrix.kernels }}" --ways "${{ matrix.ways }}" --out "stops-${{ matrix.group }}.json"'
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: stops-part-${{ matrix.group }}
+        path: stops-${{ matrix.group }}.json
+
+  # All boots together (it fails when one is missing), for the tests, and
+  # into the Pages artifact.
+  stops-all:
+    needs: [site, stops]
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: site
+        path: site
+
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: stops-part-*
+        path: parts
+        merge-multiple: true
+
+    - run: site/gen-stops.py --merge parts/*.json --out site/stops.json
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: stops
+        path: site/stops.json
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: pages-without-stops
+        path: pages
+
+    - name: Into the Pages artifact
+      run: |
+        tar --append -f pages/artifact.tar -C site ./stops.json
+        tar -tf pages/artifact.tar ./stops.json ./index.html
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: github-pages
+        path: pages/artifact.tar
+        retention-days: 1
+
+  # Each boot run again on another runner: it must get to the shipped state
+  # under the shipped key.
+  stops-check:
+    needs: stops-all
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: *stops_groups
+    name: stops-check (${{ matrix.group }})
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: site
+        path: site
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: stops
+        path: site
+
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-chromium-${{ runner.os }}-v1
+
+    - name: Install Playwright and Chromium
+      run: |
+        python3 -m venv "$RUNNER_TEMP/venv"
+        "$RUNNER_TEMP/venv/bin/pip" install playwright
+        "$RUNNER_TEMP/venv/bin/playwright" install --with-deps chromium
+
+    - name: Boot them again, compare with stops.json
+      run: '"$RUNNER_TEMP/venv/bin/python" site/gen-stops.py --kernels "${{ matrix.kernels }}" --ways "${{ matrix.ways }}" --check site/stops.json'
+
+  deploy:
+    needs: stops-all
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -1001,7 +1123,7 @@ jobs:
   # plain (every assertion) and with coverage (site/jscov.py: up to ~3x slower
   # JavaScript, so timing bounds may fail there; the jscov job judges that run).
   browser-test:
-    needs: site
+    needs: [site, stops-all]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -1031,6 +1153,9 @@ jobs:
         - ways_debian
         - wholerun
         - wholerun_debian
+        - willrun
+        - willrun_debian
+        - stops,stops_debian
         - rndway
         - rndway_debian
         - narrow
@@ -1047,6 +1172,11 @@ jobs:
       with:
         path: ~/.cache/ms-playwright
         key: playwright-chromium-${{ runner.os }}-v1
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: stops
+        path: site
 
     # -g ELFs for the DWARF checks (llvm-symbolizer, gdb): the minified Linux's and hello's from
     # the kernels job, Debian's -dbg vmlinux from the cached package.
@@ -1279,7 +1409,7 @@ jobs:
   # browsers wrote boot in qemu (site/test_kit.py). Chromium's run counts
   # for jscov.
   kit:
-    needs: [site, clang-wasm]
+    needs: [site, clang-wasm, stops-all]
     runs-on: ubuntu-24.04 # WebKit, as clang-worker
     steps:
     - uses: actions/checkout@v4
@@ -1287,6 +1417,11 @@ jobs:
     - uses: actions/download-artifact@v4
       with:
         name: site
+        path: site
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: stops
         path: site
 
     - uses: actions/download-artifact@v4
@@ -1447,6 +1582,16 @@ jobs:
         npm ci --prefix "$RUNNER_TEMP/page627/site" --no-audit --no-fund
         node "$RUNNER_TEMP/page627/site/build.mjs"
 
+    # 0b2dac1e4, the last page before A3l, whose records lack the count box.
+    - name: The page of 0b2dac1e4 (for test_browser.py oldway)
+      if: always()
+      run: |
+        git fetch --no-tags --depth=1 origin 0b2dac1e40160f031e0c5118ac26bc3595f218b3
+        mkdir -p "$RUNNER_TEMP/page0b2"
+        git archive FETCH_HEAD site | tar -x -C "$RUNNER_TEMP/page0b2"
+        npm ci --prefix "$RUNNER_TEMP/page0b2/site" --no-audit --no-fund
+        node "$RUNNER_TEMP/page0b2/site/build.mjs"
+
     - name: Older pages' records of a run's way (test_browser.py oldway)
       if: always()
       env:
@@ -1454,6 +1599,7 @@ jobs:
         MKB_OLD_PAGE: ${{ runner.temp }}/page658/site
         MKB_A3I_PAGE: ${{ runner.temp }}/page8be/site
         MKB_A3J_PAGE: ${{ runner.temp }}/page627/site
+        MKB_A3K_PAGE: ${{ runner.temp }}/page0b2/site
       run: '"$RUNNER_TEMP/venv/bin/python" site/test_browser.py --suites oldway --shots rebuild-screenshots'
 
     # A restored run goes the way its run went (plan A3g): Run to with the

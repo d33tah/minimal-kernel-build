@@ -6,7 +6,7 @@ and the Machine tab's lines clear of the menu toggle (plan A3j)."""
 import os
 import time
 
-from tests.browser.common import PHONE, report, show_tab
+from tests.browser.common import PHONE, report, show_tab, snap_click, snap_save, wait_for
 from tests.browser.hprun import MINI
 from tests.browser.pickway import ended, open_sheet
 from tests.browser.sameway import TEXT_UNDER_TOGGLE_JS
@@ -35,6 +35,20 @@ SQUEEZED_JS = """() => { const out = [];
 def open_details(page):
     """The tab's sections a person can open (the legend's groups, a quest's explanation): all open."""
     page.evaluate("() => { for (const d of document.querySelectorAll('.panel:not([hidden]) details:not([open])')) d.open = true; }")
+
+
+def nr_state(page, shots, problems, how):
+    """Beside the panel, after a Restore of a counted run's end, the state's
+    function name is whole ("native_halt..." was cut, A3l)."""
+    row = snap_save(page, 1, False)["rows"][0]["id"]
+    snap_click(page, f"#snapshots tr[data-id='{row}'] button.restore", False)
+    wait_for(lambda: page.get_attribute("#snap_status", "data-restored") == row, 60)
+    show_tab(page, "machine")
+    page.wait_for_timeout(800)
+    cut = page.evaluate("(() => { const e = document.querySelector('#dbg_state .sttext'); return [e.textContent, e.scrollWidth, e.clientWidth]; })()")
+    page.screenshot(path=str(shots / f"narrow-{how.replace(' ', '-')}-restored.png"))
+    if cut[1] > cut[2] + 1 or "native_halt" not in cut[0]:
+        problems.append(f"{how} with the Source panel, restored: the state {cut[0]!r} takes {cut[1]} px of {cut[2]}")
 
 
 def nr_tabs(browser, base, shots, problems, r, size, scheme):
@@ -75,7 +89,7 @@ def nr_tabs(browser, base, shots, problems, r, size, scheme):
                     elif name == "390" and wide != alone:
                         problems.append(f"{how}: the Kernel picker is {wide:.0f} px wide, {alone:.0f} without the panel")
                 if t == "machine" and (name != "390" or not panel):
-                    hits = page.evaluate(TEXT_UNDER_TOGGLE_JS, ["#vclock", "#guest_in", "#entry_info", "#end_banner", "#count_info"])
+                    hits = page.evaluate(TEXT_UNDER_TOGGLE_JS, ["#vclock", "#guest_in", "#entry_info", "#end_banner", "#count_info", "#kinfo", "#build_info"])
                     if hits:
                         problems.append(f"{how}: the menu toggle's column has {hits[:4]}")
                 r[f"{how}, {t}"] = len(bad)
@@ -87,6 +101,8 @@ def nr_tabs(browser, base, shots, problems, r, size, scheme):
                     page.evaluate("window.scrollBy(0, -120)")
                     page.wait_for_timeout(150)
                     page.screenshot(path=str(shots / f"{shot}-2.png"))
+        if name == "1280":
+            nr_state(page, shots, problems, f"{name} {scheme}")
         if errors:
             problems.append(f"{name} {scheme}: page errors: {errors[:3]}")
     finally:

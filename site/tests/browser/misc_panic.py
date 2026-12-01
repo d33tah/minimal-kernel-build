@@ -114,18 +114,24 @@ def count_give_up(browser, base, problems, r, errors):
         # Set (or clicked) in the same check that sees the count running:
         # the minified Linux's count takes about a second.
         page.wait_for_function("typeof window.MKB?.counting !== 'undefined' && MKB.counting && MKB.runState === 'stepped'" +
-                               (" && (MKB.countMs = 12000001)" if how == "limit" else " && (window.mkbOffAt = [MKB.stepper.steps, MKB.stepper.sinceEntry], document.getElementById('count').click(), true)"),
+                               (" && (MKB.stepper.countMs = 12000001)" if how == "limit" else " && (window.mkbOffAt = [MKB.stepper.steps, MKB.stepper.sinceEntry], document.getElementById('count').click(), true)"),
                                timeout=60000)
         ok = wait_for(lambda: page.evaluate("MKB.runState === 'jit' || !!(MKB.stepper && MKB.stepper.end)"), 30)
         note = page.evaluate("MKB.countNote")
         wait_for(lambda: "another run" in page.evaluate("document.getElementById('count_text').textContent"), 10, 0.05)
         line = page.evaluate("document.getElementById('count_text').textContent")
         wait_for(lambda: gate_on_screen(page) and page.evaluate("!!MKB.stepper.end"), 120)
+        # At the stop it is definite (A3l: stops.json has this boot's
+        # counted run). A3k had said "can be" to the end on a first visit.
+        wait_for(lambda: "This is another run" in page.evaluate("document.getElementById('count_text').textContent"), 10, 0.05)
+        end_line = page.evaluate("document.getElementById('count_text').textContent")
+        r["count " + how + " end line"] = end_line
         r["count " + how] = [ok, note, gate_on_screen(page), page.evaluate("MKB.counting")]
         off_at = page.evaluate("window.mkbOffAt || null")
         r["count " + how + " at"] = off_at
         r["count " + how + " line"] = line
-        said = note.strip() == want and want + " This can be another run than the untouched one from instruction " in line and (
+        said = note.strip() == want and any(want + f" This {be} another run than the untouched one from instruction " in line for be in ("can be", "is")) and \
+            want + " This is another run than the untouched one from instruction " in end_line and (
             not off_at or off_at[0] != off_at[1] or "as after a boot at full speed with the count off" in line)
         if [ok, said, *r["count " + how][2:]] != [True, True, True, False]:
             problems.append(f"count ({how}): [the JIT took over, note, both lines, counting] {r['count ' + how]}")

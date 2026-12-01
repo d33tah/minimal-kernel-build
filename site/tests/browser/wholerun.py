@@ -14,6 +14,7 @@ import jscov
 from tests.browser.common import report, show_tab, wait_for
 from tests.browser.hprun import DEBIAN, MINI, steps
 from tests.browser.preentry import STOPPED_JS
+from tests.browser.rndnodbg import no_exports
 from tests.browser.rndway import Rnd, num
 from tests.browser.ways import still
 
@@ -254,7 +255,7 @@ def wr_older(browser, base, problems, r):
     with Page(browser, base, MINI, boot(paused=1, speed="1000000"), problems, "an older stepped run") as row:
         for op in ("stepn:1000000", "save", "toend"):
             row.act(op, 120)
-        kept = row.page.evaluate("""() => { const k = 'mkb-stops', list = JSON.parse(localStorage.getItem(k) || '[]');
+        kept = row.page.evaluate("""() => { const k = MKB.STOPS_KEY, list = JSON.parse(localStorage.getItem(k) || '[]');
           localStorage.setItem(k, JSON.stringify(list.map(([key]) => [key, 'another one']))); return list.length; }""")
         old_record(row, 0, "(m) => { m.stop.whole = false; delete m.stop.way; m.run.taint = { at: 0, t: 0, why: 'a Run to with the JIT and breakpoints' }; }")
         row.act("restore:0", 60)
@@ -441,8 +442,10 @@ def wr_stop_known(browser, base, problems, r):
     """One Step at the reset vector, then the JIT: its slices end where the
     untouched run's do (measured), so it stops in the same state. The page
     says this can be another run until it has seen the untouched run stop, in
-    any tab, then that it is not; a run that did not get there is another."""
-    ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+    any tab, then that it is not; a run that did not get there is another.
+    (Without the site's stops.json, which knows this boot: suite stops.)"""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    ctx.route("**/stops.json*", lambda route: route.fulfill(status=404, body=""))
     try:
         b = boot(paused=1, count=0)
         with Page(browser, base, MINI, b, problems, "one Step, then the JIT", ctx) as row:
@@ -592,13 +595,6 @@ def wd_run_to(browser, base, problems, r):
                 row.bad(f"{said!r}, next at {pa[0]:#x}, the function at {pa[1]:#x}")
             elif name == "rest_init" and (not row.page.evaluate("!!MKB.stepper.prompt") or "not reached before the prompt" not in said):
                 row.bad(f"a function that ran already: {said!r} at {steps(row.page):,}")
-
-
-def no_exports(route):
-    """v86.wasm as another build has it: the interpreter's name is not there to export."""
-    r = route.fetch()
-    route.fulfill(status=200, headers={"content-type": "application/wasm"},
-                  body=r.body().replace(b"gen11interpreter3run", b"gen11interpreter3rux"))
 
 
 def wr_no_debugger(browser, base, problems, r):

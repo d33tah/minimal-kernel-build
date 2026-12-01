@@ -41,7 +41,7 @@ STORE_OLD_JS = """async () => { const em = MKB.emulator;
   delete meta.stop.jitBeforeEntry;
   meta.stop.stepped = false;
   const raw = em.v86.save_state(), time = Date.now(), id = 'sold' + time.toString(36);
-  const rec = { id, seq: 90, name: 'stored by an older page', time, kernel: MKB.snapKernelName(), kernelKey: await MKB.image.snapKeyP,
+  const rec = { id, seq: 90, name: 'stored by an older page', time, kernel: MKB.snapKernelName(), kernelKey: await MKB.snapKeyWait(),
     ram: MKB.emuRam, raw: raw.byteLength, full: raw.byteLength, delta: null, size: raw.byteLength, codec: 'raw', level: 0,
     data: new Blob([raw]), saveMs: 0, packMs: 0, packWallMs: 0, meta };
   const db = await new Promise((f, e) => { const q = indexedDB.open('mkb-snapshots', 1); q.onsuccess = () => f(q.result); q.onerror = () => e(q.error); });
@@ -472,7 +472,7 @@ def pe_old_reset(browser, base, problems, r):
     page = ctx.new_page()
     url = f"{base}/index.html?kernel={MINI}&paused=1&speed=full&count=0"
     counted = f"{base}/index.html?kernel={MINI}&paused=1&speed=full&count=1"
-    at_reset = "() => window.MKB && MKB.stepper && MKB.runState === 'paused' && MKB.stepper.steps === 0 && !!MKB.image.snapKeyP"
+    at_reset = "() => window.MKB && MKB.stepper && MKB.runState === 'paused' && MKB.stepper.steps === 0 && !!MKB.image"
 
     def to_end(what):
         hp_continue(page)

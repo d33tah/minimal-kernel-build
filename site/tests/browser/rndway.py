@@ -1,12 +1,17 @@
 """Browser test suites rndway and rndway_debian (test_browser.py --suites):
-random sequences of the page's own controls (plan A3k). A seed gives a boot
-and 3 to 8 controls; then Continue runs to the stop. After every control
-what the page shows must be true for the machine shown (rows, end, entry,
-menus, count line, counts), and the end must be the untouched run's of the
-same boot exactly where the page does not call it another run.
+random sequences of the page's own controls (plans A3k and A3l; rndops.py
+makes them). A seed gives a boot and 3 to 8 controls; then Continue runs to
+the stop. After every control what the page shows must be true for the
+machine shown (rows, end, entry, menus, count line, counts), and the end
+must be the untouched run's of the same boot exactly where the page does
+not call it another run. What the page says while paused that Continue will
+do (the notice, the speed menu) must be what Continue then does. A
+snapshot brings its count box and stepping time back. No two stops are
+kept in the browser under one key.
 
-The test keeps its own record of which boot the machine and each snapshot,
-bookmark and run file is of; it never asks the page which run it shows.
+The test keeps its own record of which boot and initrd the machine and each
+snapshot, bookmark and run file is of; it never asks the page which run it
+shows, and it sees what ran by its own hooks (rndops.py).
 
 A run that went another way for a while can get back to the untouched run's
 state (README). The page can tell only at the stop, where this browser has
@@ -30,17 +35,13 @@ from tests.browser.hprun import DEBIAN, MINI, steps
 from tests.browser.pickway import ANOTHER
 from tests.browser.preentry import STOPPED_JS
 from tests.browser.restored import SAME, STATE_JS
+from tests.browser.rndnodbg import run_no_debugger
+from tests.browser.rndops import (CONTINUE_RE, CUT_JS, NO_DEBUGGER_EVERY, PAIRS, PATCH_JS, RAN_INIT_JS, RAN_TAKE_JS, STOPS_JS,
+                                  TIME_RE, WENT_RE, debian_boot, debian_ops, initrd_file, mini_boot, mini_ops)
 from tests.browser.ways import Row, still
 
-# A range, and seeds whose controls make the shapes of plan A3k: a clock
-# picked, Step n, Step back n, Save, Restore (141, 161, 396, 560; 560 ends
-# with another clock and no notice on 6276ca3ff), and an end saved, another
-# boot to its end, Restore (8, 11, 56, 84).
-SEEDS = [*range(20, 36), 8, 11, 56, 84, 141, 161, 396, 560]
+SEEDS = range(20, 48)
 SEEDS_DEBIAN = range(1, 3)
-MINI_SPEEDS = ["full", "1000000", "100000"]
-DEBIAN_SPEEDS = ["full", "10000000"]
-CLOCKS = ["10", "100", "1000"]
 # Instructions from each row to the end, in every stepped run of the minified
 # Linux on a virtual clock (on real time the timer interrupts between them
 # vary; a Run to can run the rest under the JIT, whose count of the same
@@ -64,7 +65,27 @@ def num(text):
 
 def boot_url(b):
     return (f"&speed={b['speed']}&count={b['count']}&mips={b['clock']}" + ("&paused=1" if b["paused"] else "") +
-            ("" if b["ff"] else "&fastforward=0"))
+            ("" if b["ff"] else "&fastforward=0") + (f"&mem={b['ram']}" if b.get("ram") else ""))
+
+
+def stored_stops(page):
+    """The stops kept in this browser: [[key, state], ...]."""
+    return page.evaluate(STOPS_JS)
+
+
+# The stop seen under each key, over all seeds: the same boot always stops there.
+KEPT = {}
+
+
+def pick_initrd(page, letter):
+    """Pick an initrd file (or none): a new machine boots with it."""
+    show_tab(page, "machine")
+    page.evaluate("window.WAS = MKB.stepper")
+    if letter:
+        page.set_input_files("#initrd_file", initrd_file(letter))
+    else:
+        page.click("#initrd_clear")
+    page.wait_for_function("MKB.stepper && MKB.stepper !== window.WAS && MKB.runState !== 'off'", timeout=60000)
 
 
 # v86's own loop is started by emulator.run() only: a hook on it, not the
@@ -87,10 +108,12 @@ class Machine:
         self.boot, self.first, self.real, self.past = boot, first, real, past
         self.reclocked = reclocked  # it moved with another clock than its boot's
         self.ran_to = False  # a Run to ran in it
+        self.keyed = False  # keys were typed
+        self.jitted = False  # the JIT ran some of it past the fast-forward
 
     def copy(self):
         m = Machine(dict(self.boot), None if self.first is None else dict(self.first), self.real, self.past, self.reclocked)
-        m.ran_to = self.ran_to
+        m.ran_to, m.keyed, m.jitted = self.ran_to, self.keyed, self.jitted
         return m
 
     def key(self):
@@ -102,9 +125,12 @@ class Rnd(Row):
 
     def __init__(self, page, base, kernel, boot, problems, tag):
         super().__init__(page, base, kernel, boot_url(boot), problems, tag)
-        self.m = Machine(dict(boot), None if boot["paused"] else {}, boot["clock"] == "real")
+        self.m = Machine({"initrd": "", "ram": 0, **boot}, None if boot["paused"] else {}, boot["clock"] == "real")
         self.models, self.file_model, self.marks, self.entries = [], None, [], {}
         self.own = False  # v86's own loop (real time) was seen running this machine
+        self.initrd = ""  # the initrd file picked
+        self.shown_at = {}  # snapshot or bookmark -> its count box and stepping time, where it was paused
+        self.cut_model = None  # the run whose replay is paused
 
     def view(self):
         show_tab(self.page, "machine")
@@ -117,14 +143,97 @@ class Rnd(Row):
     def booted(self, paused):
         """The boot of a machine that has just started: the menus' values."""
         q = self.page.url
-        boot = {**self.picks(), "paused": int(paused), "ff": 0 if "fastforward=0" in q else 1}
+        boot = {**self.picks(), "paused": int(paused), "ff": 0 if "fastforward=0" in q else 1, "initrd": self.initrd,
+                "ram": self.page.evaluate("MKB.emuRam")}
+        self.cut_model = None
         self.m = Machine(boot, None if paused else {}, boot["clock"] == "real")
         self.own = False
+
+    def box_time(self):
+        """The count box and the stepping time, where paused, else None."""
+        v = self.view()
+        t = TIME_RE.search(v["count"])
+        return [v["box"], t[0] if t else ""] if v["rs"] == "paused" and not v["ff"] else None
+
+    def same_box_time(self, key, was, what):
+        """The run just restored (was: paused then) has its box and time back."""
+        want, got = self.shown_at.get(key), self.box_time()
+        if want and got and was and got != want:
+            self.bad(f"after {what}: the count box and the stepping time are {got}, saved {want}")
+
+    def foretold(self):
+        """What the page says Continue will do (paused, not at the stop), or None."""
+        page = self.page
+        v = self.view()
+        if v["rs"] != "paused" or v["ff"] or page.evaluate(STOPPED_JS) or page.evaluate("MKB.stepper.dead() || MKB.REV.busy"):
+            return None
+        page.evaluate(RAN_TAKE_JS)
+        return {**v, "replay": page.evaluate("MKB.replayActive()")}
+
+    def fulfilled(self, pre, op):
+        """The same, after Continue ran (and stopped, or Pause)."""
+        page = self.page
+        v, ran = self.view(), page.evaluate(RAN_TAKE_JS)
+        self.m.jitted = self.m.jitted or ran["jit"] + ran["bp"] > 0
+        if not pre or v["rs"] != "paused" or v["ff"]:
+            return
+        at = f"paused at {pre['steps']:,}, then {op} to {v['steps']:,}"
+        if pre["speed"] == "full" and pre["pick"] != "real" and ran["jit"] + ran["step"]:
+            jit = "JIT" in pre["full"]
+            wrong = (ran["jit"] == 0 and ran["step"] > 5000) if jit else (ran["first"] == "jit" if pre["replay"] else ran["jit"] > 0)
+            if wrong:
+                self.bad(f"{at}: the speed menu said {pre['full']!r}, it ran {ran}")
+        if pre["replay"] or v["steps"] == pre["steps"] or not pre["virtual"] or pre["pick"] == "real":
+            return
+        said = CONTINUE_RE.search(pre["count"])
+        if said and not WENT_RE.search(v["count"]) and (said[0].startswith("Continue") or page.evaluate("MKB.stepper.sinceEntry >= 0")):
+            self.bad(f"{at}: the page foretold another run, and none came: {pre['count'][:400]!r}, then {v['count'][:300]!r}")
+        if ANOTHER not in pre["count"] and "Not known whether this is the untouched run" not in pre["count"] and WENT_RE.search(v["count"]):
+            self.bad(f"{at}: the page foretold nothing: {pre['count'][:400]!r}, then {v['count'][:400]!r}")
+
+    def replay_on(self, secs):
+        """A replay is paused: Continue goes on with it, to its end, as it was recorded."""
+        page = self.page
+        show_tab(page, "machine")
+        page.click("#dbg_continue")
+        if not wait_for(lambda: not page.evaluate("MKB.replayActive()"), secs, 0.1):
+            self.bad(f"the paused replay did not end: {steps(page):,}")
+            raise RuntimeError("the replay did not end")
+        still(page)
+
+    def replay_left(self):
+        """The replay that had been paused is over: which run the machine is."""
+        page = self.page
+        if not self.cut_model or page.evaluate("MKB.replayActive()"):
+            return
+        self.m, self.cut_model = self.cut_model, None
+        self.own = False
+        got = page.evaluate("MKB.INPUT.replay ? [MKB.INPUT.replay.ok, MKB.INPUT.replay.why] : [true, '']")
+        if not got[0]:
+            self.m.past = False
+            if not got[1].startswith("stopped"):
+                self.bad(f"a replay paused and gone on with: {got[1]!r} at {steps(page):,}")
 
     def act(self, op, secs):
         page = self.page
         k, _, a = op.partition(":")
+        self.m.boot["ram"] = self.m.boot["ram"] or page.evaluate("MKB.emuRam")
+        if k in ("toend", "end") and page.evaluate("MKB.replayActive()") and page.evaluate("MKB.runState === 'paused' && !MKB.ffActive"):
+            pre = self.foretold()
+            self.replay_on(secs)
+            self.fulfilled(pre, "Continue in the replay")
+            self.replay_left()
+        goes = k in ("run", "toend", "end") and page.evaluate("MKB.runState === 'paused' && !MKB.ffActive")
+        pre = self.foretold() if goes else None
+        self.do_op(op, k, a, secs)
+        if k not in ("boot", "reload", "initrd", "restore", "bmrestore", "bmreplay", "replay", "runfile", "cut"):
+            self.fulfilled(pre, op)
+        self.replay_left()
+
+    def do_op(self, op, k, a, secs):
+        page = self.page
         before, picks = self.page.evaluate("[MKB.stepper.steps, MKB.runState]"), self.picks()
+        paused = before[1] == "paused" and not page.evaluate("MKB.ffActive")
         stopped = page.evaluate(STOPPED_JS)
         page.evaluate(OWN_HOOK_JS)
         page.evaluate(OWN_TAKE_JS)
@@ -182,22 +291,63 @@ class Rnd(Row):
             if new:
                 self.saved += new
                 self.models.append((self.m.copy(), self.own))
+                self.shown_at[new[0]] = self.box_time() if paused else None
             elif "fast-forward" not in page.inner_text("#snap_status"):
                 self.bad(f"not saved: {page.inner_text('#snap_status')[:300]!r}")
         elif k == "restore":
             if self.saved:
                 i = int(a) % len(self.saved)
                 show_tab(page, "snapshots")
+                page.wait_for_timeout(300)
+                row, mine = f"#snapshots tr[data-id='{self.saved[i]}']", self.models[i][0].boot["initrd"] == self.m.boot["initrd"]
+                wait_for(lambda: page.get_attribute(row, "data-kernel") not in ("", None), 10, 0.1)
+                if (page.get_attribute(row, "data-kernel") == "match") != mine:
+                    self.bad(f"{op}: the snapshot is of initrd {self.models[i][0].boot['initrd']!r}, the machine has {self.m.boot['initrd']!r}, "
+                             f"its row says {page.get_attribute(row, 'data-kernel')!r}")
+                if not mine or page.evaluate("MKB.emuRam") != self.models[i][0].boot["ram"]:
+                    return
                 page.evaluate("document.getElementById('snap_status').removeAttribute('data-restored')")
                 snap_click(page, f"#snapshots tr[data-id='{self.saved[i]}'] button.restore", False)
                 if not wait_for(lambda: page.get_attribute("#snap_status", "data-restored") == self.saved[i], 60, 0.05):
                     self.bad(f"{op}: {page.inner_text('#snap_status')[:300]!r}")
                     raise RuntimeError("not restored")
-                self.m, self.own = self.models[i][0].copy(), self.models[i][1]
+                self.m, self.own, self.cut_model = self.models[i][0].copy(), self.models[i][1], None
                 self.pause()
+                self.same_box_time(self.saved[i], paused, op)
         elif k == "reload":
+            self.initrd = ""
             page.reload()
             self.loaded()
+        elif k == "initrd":
+            letter = "" if a == "none" else a
+            if letter or self.initrd:
+                self.initrd = letter
+                pick_initrd(page, letter)
+                self.booted(False)
+        elif k == "keys":
+            show_tab(page, "machine")
+            page.click("#screen_container", position={"x": 4, "y": 4})
+            page.keyboard.type(a, delay=30)
+            page.wait_for_timeout(200)
+            self.m.keyed = True
+        elif k == "patch":
+            if paused and not page.evaluate("MKB.replayActive() || MKB.REV.busy"):
+                page.evaluate(PATCH_JS)
+                if stopped:  # the run had stopped: its end is not the machine's state any more
+                    self.m.past = True
+                    page.wait_for_timeout(200)
+                    said, at = self.view()["count"], steps(page)
+                    if f"Hot-patched at {at:,}, after its stop" not in said:
+                        self.bad(f"patched at {at:,}, after its stop: {said[:400]!r}")
+        elif k == "backto":
+            show_tab(page, "debugger")
+            page.fill("#dbg_addr", a)
+            if page.is_enabled("#dbg_backto"):
+                page.click("#dbg_backto")
+                page.wait_for_timeout(500)
+                still(page)
+        elif k == "cut":
+            self.cut(float(a))
         elif k == "boot":
             show_tab(page, "machine")
             page.click("#boot")
@@ -224,6 +374,8 @@ class Rnd(Row):
     def moved(self, k, picks, before, after, stopped):
         """Who decided the machine's boot, real time, and what went on past its stop."""
         m = self.m
+        if k in ("cut", "initrd"):
+            return
         m.ran_to = m.ran_to or k == "runto"
         if k in ("stepn", "step", "run", "toend", "end", "runto", "pauseat"):
             if m.first is None and after[0] > 0:
@@ -273,6 +425,25 @@ class Rnd(Row):
         self.booted("paused=1" in page.url)
         self.pause()
 
+    def cut(self, n):
+        """Replay this run, paused past count n (where it is still running)."""
+        page = self.page
+        show_tab(page, "snapshots")
+        if not page.is_enabled("#run_replay") or page.evaluate("MKB.ffActive || MKB.stepper.sinceEntry < 0") or \
+                "follows it only to" in page.inner_text("#run_text"):
+            return
+        self.cut_model = None
+        model, recorded = self.m.copy(), steps(page)
+        page.evaluate("document.getElementById('run_status').setAttribute('data-replay', '')")
+        at = page.evaluate(CUT_JS, n)
+        still(page)
+        self.cut_model = model
+        # (The machine is at a point of its run.)
+        self.m = model.copy()
+        self.m.past = self.m.jitted = False
+        if at is None and steps(page) != recorded:
+            self.bad(f"cut:{n:.0f}: the replay ended at {steps(page):,} of {recorded:,}: {page.inner_text('#run_status')[:300]!r}")
+
     def save_file(self):
         page = self.page
         if page.evaluate("MKB.ffActive || (MKB.stepper.sinceEntry < 0 && MKB.stepper.steps > 0)"):
@@ -316,10 +487,14 @@ class Rnd(Row):
         page.wait_for_timeout(2000)
         self.marks.append((name, self.m.copy(), self.own))
         self.menu(False)
+        self.shown_at[name] = self.box_time()
 
     def use_mark(self, k, secs):
         page = self.page
         name, model, own = self.marks[-1]
+        was = page.evaluate("MKB.runState === 'paused' && !MKB.ffActive")
+        if model.boot["initrd"] != self.m.boot["initrd"] or model.boot["ram"] != page.evaluate("MKB.emuRam"):
+            return
         show_tab(page, "snapshots")
         taint = "follows it only to" in page.inner_text("#run_text")
         self.menu(True)
@@ -341,7 +516,9 @@ class Rnd(Row):
             wait_for(lambda: page.evaluate("MKB.SNAP ? !MKB.SNAP.saving : true"), 10, 0.1)
         self.menu(False)
         self.pause()
-        self.m, self.own = model.copy(), own
+        self.m, self.own, self.cut_model = model.copy(), own, None
+        if k == "bmrestore":
+            self.same_box_time(name, was, k)
 
     def menu(self, opened):
         page = self.page
@@ -364,7 +541,10 @@ class Rnd(Row):
             if re.search(r"(?<![\w.,])-\d", text):
                 bad(f"a negative count in the {name}: {text[:300]!r}")
         entry = num(v["entrySteps"])
-        if ref and ref["entry"] and entry and entry != ref["entry"] and not self.m.reclocked:
+        for key, state in stored_stops(self.page):
+            if KEPT.setdefault(key, state) != state:
+                bad(f"two stops are kept under one key: {key}: {KEPT[key][:120]}, and {state[:120]}")
+        if ref and ref["entry"] and entry and entry != ref["entry"] and not self.m.reclocked and not self.m.keyed:
             bad(f"the kernel entry is at {ref['entry']:,}, the page says {entry:,}")
         now = num(rows["now"][2])
         if not self.own and now != v["steps"]:
@@ -398,7 +578,7 @@ class Rnd(Row):
                 if numbers.get(end[0]) != v["steps"]:
                     bad(f"the end row says {end}")
                 for label, n in TO_END.items():
-                    if not self.m.real and not self.m.ran_to and label in numbers and v["steps"] - numbers[label] != n:
+                    if not self.m.real and not self.m.ran_to and not self.m.keyed and label in numbers and v["steps"] - numbers[label] != n:
                         bad(f"row {label!r} says {numbers[label]:,}, {v['steps'] - numbers[label]:,} before the end, not {n}")
                 got = re.search(r"after ([\d,]+) instructions from (the kernel entry|reset)", v["end"])
                 want = None if not got or entry is None else v["steps"] - (entry if got[2] == "the kernel entry" else 0)
@@ -412,8 +592,9 @@ class Rnd(Row):
             bad(f"counted with the count box off: {v['count'][:300]!r}")
         if not v["steps"] and re.search(r"ran at full speed|the same run every time|Counted|instructions stepped", v["count"]):
             bad(f"nothing has run: {v['count'][:300]!r}")
-        for a, b in (("counters stopped there", "Counting"), ("Counting is off", r"Counting \(paused\)"),
-                     ("run by the JIT", "as it was stepped so far"), ("Counting is off", "counting the")):
+        if self.m.jitted and re.search(r"\d", rows["now"][1]):
+            bad(f"the JIT ran some of it, the unique EIPs say {rows['now'][1]!r}")
+        for a, b in PAIRS:
             if re.search(a, v["count"]) and re.search(b, v["count"]):
                 bad(f"both {a!r} and {b!r}: {v['count'][:400]!r}")
         said = re.search(r"after ([\d,]+) instructions from reset", v["entry"])
@@ -434,6 +615,8 @@ def play_ref(ctx, base, kernel, m, secs, problems):
     try:
         row = Row(page, base, kernel, boot_url(boot), problems, f"untouched {boot_url(boot)}")
         row.open()
+        if boot.get("initrd"):
+            pick_initrd(page, boot["initrd"])
         if m.boot["paused"]:
             first = m.first or {"speed": boot["speed"], "count": boot["count"]}
             page.select_option("#dbg_speed", first["speed"])
@@ -453,76 +636,18 @@ def play_ref(ctx, base, kernel, m, secs, problems):
         page.close()
 
 
-def mini_boot(rng):
-    return {"speed": rng.choice(MINI_SPEEDS), "count": rng.choice([0, 1, 1]), "clock": rng.choice(["10", "10", "10", "100", "1000"]),
-            "paused": rng.choice([0, 1, 1]), "ff": rng.choice([0, 1, 1])}
-
-
-def mini_ops(rng):
-    """3 to 8 controls. Many sequences run a while and pause first, and pick a
-    clock or a speed there. After a Step the next is often the Step back of
-    as many, after that a Save, and after a Save a reload or a Restore:
-    people undo what they did, and the machine is then where the change was
-    made."""
-    n, ops, last = rng.randint(3, 8), [], ""
-    if rng.random() < 0.5:
-        last = "run:" + str(rng.choice([300, 900]))
-        ops.append(last)
-    while len(ops) < n:
-        k, _, a = last.partition(":")
-        r = rng.random()
-        if k == "stepn" and r < 0.85:
-            op = "backn:" + a
-        elif k in ("back", "backn") and r < 0.7:
-            op = rng.choice(["save", "save", "mark", "runfile"])
-        elif k == "run" and r < 0.6:
-            op = rng.choice(["clock:" + rng.choice(CLOCKS), "clock:" + rng.choice(CLOCKS), "speed:" + rng.choice(MINI_SPEEDS)])
-        elif k == "clock" and r < 0.8:
-            op = rng.choice(["stepn:1", "stepn:1000", "stepn:5000", "run:400"])
-        elif k == "toend" and r < 0.7:
-            op = rng.choice(["save", "mark"])
-        elif k == "save" and r < 0.6:
-            op = rng.choice(["restore:-1", "restore:-1", "reload"])
-        elif k in ("save", "mark") and r < 0.85:  # another boot, to its end, then back
-            ops += [rng.choice(["clock:10", "clock:100", "clock:1000", "count:off", "count:on"]), "boot", "toend"]
-            op = "restore:-1" if k == "save" else "bmrestore"
-        elif k == "mark" and r < 0.7:
-            op = rng.choice(["bmrestore", "bmrestore", "bmreplay", "reload"])
-        elif k in ("reload", "boot") and r < 0.8 and any(x in ("save", "mark") for x in ops):
-            op = "restore:-1" if "save" in ops else "bmrestore"
-        else:
-            op = rng.choice([
-                "speed:" + rng.choice(MINI_SPEEDS), "speed:" + rng.choice(MINI_SPEEDS),
-                "clock:" + rng.choice(CLOCKS), "clock:" + rng.choice(CLOCKS), "clock:" + rng.choice(CLOCKS + ["real"]),
-                "clock:" + rng.choice(CLOCKS), "clock:" + rng.choice(CLOCKS),
-                "count:" + rng.choice(["on", "off"]), "run:" + str(rng.choice([50, 300, 900])), "run:400",
-                "step", "back", "stepn:" + str(rng.choice([1, 1000, 5000])), "stepn:" + str(rng.choice([1, 1000, 5000])),
-                "backn:" + str(rng.choice([1, 1000, 5000])), "runto:" + rng.choice(["start_kernel", "rest_init", "do_exit"]),
-                "save", "save", "restore:" + str(rng.randint(0, 3)), "reload", "runfile", "replay", "mark", "boot", "toend", "toend",
-                "toend"])
-        ops.append(op)
-        last = op
-    return ops[:10]
-
-
-def debian_boot(rng):
-    return {"speed": rng.choice(DEBIAN_SPEEDS + ["full"]), "count": rng.choice([0, 0, 1]), "clock": "10", "paused": 0, "ff": 1}
-
-
-def debian_ops(rng):
-    ops = [f"pauseat:{rng.choice([100, 420, 600, 800]) * 1000000}"]
-    for op in mini_ops(rng)[:5]:
-        k, _, a = op.partition(":")
-        if k == "boot" or k == "toend" or op == "clock:real":
-            continue
-        ops.append("speed:" + rng.choice(DEBIAN_SPEEDS) if k == "speed" else "runto:schedule" if k == "runto" else
-                   "run:1500" if k == "run" else op)
-    return ops
+def covered(m):
+    """The site ships where the untouched run of m's boot stops (stops.json):
+    its own kernels with their settings, on each virtual clock."""
+    return not m.boot["initrd"] and not m.real
 
 
 def run_seed(ctx, label, kernel, seed, refs, make, secs):
+    if kernel == MINI and seed % NO_DEBUGGER_EVERY == 0 and not os.environ.get("MKB_RND_OPS"):
+        return run_no_debugger(ctx, label, seed)
     rng = random.Random(f"{kernel} {seed}")
     boot, ops = make[0](rng), make[1](rng)
+    filled = rng.random() < 0.5  # this browser has seen the untouched run stop
     if os.environ.get("MKB_RND_OPS"):
         ops = os.environ["MKB_RND_OPS"].split()
     for field in os.environ.get("MKB_RND_BOOT", "").split():
@@ -531,7 +656,10 @@ def run_seed(ctx, label, kernel, seed, refs, make, secs):
     problems, r, errors, t0 = [], {}, [], time.monotonic()
     taught, row = False, None
     bctx = ctx.browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+    bctx.add_init_script(f"({RAN_INIT_JS})()")
     try:
+        if filled and kernel == MINI:
+            play_ref(bctx, ctx.base, kernel, Machine(boot, None if boot["paused"] else {}), secs, problems)
         page = bctx.new_page()
         page.on("pageerror", lambda e: errors.append(str(e)[:300]))
         page.on("dialog", lambda d: d.accept())
@@ -540,6 +668,7 @@ def run_seed(ctx, label, kernel, seed, refs, make, secs):
         page.wait_for_function("(n) => window.MKB && MKB.stepper && MKB.image && MKB.image.name === n && MKB.runState !== 'off'",
                                arg=kernel, timeout=300000)
         show_tab(page, "machine")
+        shipped = page.evaluate("fetch('stops.json').then((r) => r.ok, () => false)")
         for op in ops + ["end"]:
             row.act(op, secs)
             page.wait_for_timeout(200)
@@ -558,6 +687,8 @@ def run_seed(ctx, label, kernel, seed, refs, make, secs):
                 got = page.evaluate(STATE_JS)
                 differs = [f"{k} {got[k]} for {ref[k]}" for k in SAME if got[k] != ref[k]]
                 said = v["count"]
+                if shipped and covered(m) and "can be another run" in said:
+                    problems.append(f"seed {seed}: at the stop of a boot whose untouched stop the site ships: {said[:500]!r}")
                 if not differs and ANOTHER in said:
                     # This browser has not seen the untouched run's stop: now it does.
                     taught = True
@@ -566,7 +697,7 @@ def run_seed(ctx, label, kernel, seed, refs, make, secs):
                     page.wait_for_timeout(1000)
                     v = row.check("end", ref)
                     said = v["count"]
-                r.update({"steps": got["steps"], "differs": bool(differs), "said another": ANOTHER in said, "taught": taught})
+                r.update({"steps": got["steps"], "differs": bool(differs), "said another": ANOTHER in said, "taught": taught, "filled": filled})
                 if differs and ANOTHER not in said:
                     problems.append(f"seed {seed}: ends differently ({differs}) and the page does not say so: {said[:500]!r}")
                 if not differs and ANOTHER in said:

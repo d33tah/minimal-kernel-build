@@ -43,7 +43,7 @@ def old_row(ctx, base, old, kernel, query, problems, tag, ops):
     # What that page says is not judged.
     row = Row(page, base, kernel, query, [], tag)
     row.open()
-    if page.evaluate("fetch('app.bundle.js').then((x) => x.text()).then((t) => t.includes('runRestore'))"):
+    if page.evaluate("fetch('app.bundle.js').then((x) => x.text()).then((t) => t.includes('mkb-stops-2'))"):
         problems.append(f"{tag}: the page served is this one (test setup)")
         raise RuntimeError("test setup")
     for op in ops:
@@ -313,11 +313,42 @@ def ow_whole(browser, base, old, sha, problems, r):
         ctx.close()
 
 
+def ow_box(browser, base, old, sha, problems, r):
+    """0b2dac1e4's records do not say how the count box was. Where their way
+    does (a run counted up to the end it was saved at, one the JIT ran), a
+    Restore sets it. The stops that page kept are dropped, and a run
+    restored at its end that went another way is judged by this page's."""
+    tag = f"{sha}: the count box"
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        saved = []
+        for count, ops in ((1, ["stop"]), (0, ["stop"])):
+            old_page = old_row(ctx, base, old, MINI, f"&speed=full&count={count}", problems, tag, [*ops, "save"])
+            saved.append((old_page.saved[-1], steps(old_page.page), bool(count)))
+            old_page.page.close()
+        for other in (0, 1):  # the box of the page that restores
+            row = restored(ctx, base, MINI, f"&paused=1&count={other}", [], saved[0][0], problems, tag)
+            for rid, at, box in (*saved, saved[0]):
+                restore(row.page, rid)
+                still(row.page)
+                s = row.said()
+                r[f"at {at:,}, the page's box {other}"] = [s["box"], s["counting"], s["count"][:160]]
+                if steps(row.page) != at or s["box"] != box or s["counting"]:
+                    problems.append(f"{tag}: at {steps(row.page):,} (saved at {at:,}) the box is {s['box']}, want {box}, counting {s['counting']}")
+            kept = row.page.evaluate("localStorage.getItem('mkb-stops')")
+            if kept is not None:
+                problems.append(f"{tag}: that page's stops are still kept: {kept[:200]}")
+            row.page.close()
+    finally:
+        ctx.close()
+
+
 def suite_oldway(ctx):
     failed = False
     older = (("ow_stepped", ow_stepped), ("ow_logs", ow_logs), ("ow_jit", ow_jit))
     for sha, env, cases in (("658155e08", "MKB_OLD_PAGE", older), ("8be32daf3", "MKB_A3I_PAGE", older),
-                            ("6276ca3ff", "MKB_A3J_PAGE", (("ow_merged", ow_merged), ("ow_whole", ow_whole)))):
+                            ("6276ca3ff", "MKB_A3J_PAGE", (("ow_merged", ow_merged), ("ow_whole", ow_whole))),
+                            ("0b2dac1e4", "MKB_A3K_PAGE", (("ow_box", ow_box),))):
         old = os.environ.get(env, "")
         for name, fn in cases:
             problems, r = [], {}

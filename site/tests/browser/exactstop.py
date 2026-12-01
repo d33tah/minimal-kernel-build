@@ -109,7 +109,7 @@ def countrate_case(browser, base, shots, name, scheme, phone, problems, r):
         wait_for(lambda: page.get_attribute("#dbg_state", "data-state") == "paused", 10)
         time.sleep(0.5)
         text = page.inner_text("#count_text")
-        st = page.evaluate("({ steps: MKB.stepper.steps, ms: MKB.countMs, jit: MKB.stepper.jitBeforeEntry })")
+        st = page.evaluate("({ steps: MKB.stepper.steps, ms: MKB.stepper.countMs, jit: MKB.stepper.jitBeforeEntry })")
         r[f"countrate-{tag}"] = {"text": text, **st}
         page.eval_on_selector("#count_info", "e => e.scrollIntoView()")
         page.screenshot(path=str(shots / f"countrate-{tag}.png"))

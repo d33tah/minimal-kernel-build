@@ -60,6 +60,8 @@ import * as settings from "./settings.jsx";
 import * as snapshots from "./snapshots.js";
 import * as snaprecord from "./snaprecord.js";
 import * as snapdiff from "./snapdiff.js";
+import * as filekey from "./filekey.js";
+import * as stops from "./stops.js";
 import * as replay from "./replay.js";
 import * as reverse from "./reverse.js";
 import * as bmdata from "./bmdata.js";
@@ -95,7 +97,7 @@ const MODULES = [util, clock, jumps, jumpview, stepper, v86patch, frames, stepba
 	calltree, graphnav, graphinit, dwarf, dwarfread, dwarftables, dwarffuncs, dwarflocals, dwarftypes, unwind, dwexpr,
 	asmnames, dbginfo, dbgfacts, dbgmerge, dbgimport, source, srctext, srclinks, srcswitch, srcedit, edpatch, coverage, symimport,
 	livedis, fastforward, cpustate, memevents, mevregions, mevview, memmap, memmaplayout, memmapdraw, memmaplist,
-	quests, vars, varseval, vartasks, varlocals, varops, fnfacts, settings, snapshots, snaprecord, snapdiff, replay,
+	quests, vars, varseval, vartasks, varlocals, varops, fnfacts, settings, snapshots, snaprecord, snapdiff, filekey, stops, replay,
 	reverse, bmdata, bookmarks, bminit, clang, kit, genimport, rebuild, hotpatch, hpelf, buildmap, pwa, header, scan, memview, listing, debugui, dbgtab, machtab, tabs,
 	nav, symview, run, runto, boot, tips, kernel, page ];
 

@@ -13,7 +13,7 @@ import { asmTargetName } from "./asmnames.js";
 import { srcPanel } from "./source.js";
 import { kernelSymLookup } from "./livedis.js";
 import { snapKernelName, snapshots } from "./snaprecord.js";
-import { snapKernelKey } from "./snapshots.js";
+import { snapKernelKey, snapKeyWait, kernelFiles } from "./filekey.js";
 import { runNow } from "./replay.js";
 import { DBG, dbgFrames, dbgLineCode } from "./dbginfo.js";
 import { srcFile } from "./srctext.js";
@@ -71,10 +71,13 @@ function bmValid(b) {
 
 // This kernel's identity, null while it is computed (BM.changed runs again then).
 function bmKey() {
-	const k = snapKernelKey();
-	if (!k && image && image.snapKeyP && BM.keyWait !== image.snapKeyP) {
-		BM.keyWait = image.snapKeyP;
-		image.snapKeyP.then(() => BM.changed());
+	const k = snapKernelKey(), files = kernelFiles();
+	if (!k && files.image && BM.keyWait !== files.image) {
+		BM.keyWait = files.image;
+		snapKeyWait(files).then(() => {
+			BM.keyWait = null;
+			BM.changed();
+		});
 	}
 	return k;
 }

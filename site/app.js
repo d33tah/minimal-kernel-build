@@ -26,6 +26,7 @@ import { QUESTS } from "./quests.jsx";
 import { setupVars } from "./vars.js";
 import { initSnapshots } from "./snapshots.js";
 import { initReplay } from "./replay.js";
+import { initStops } from "./stops.js";
 import { initReverse } from "./reverse.js";
 import { initBookmarks } from "./bminit.js";
 import { initRebuild } from "./rebuild.jsx";
@@ -130,6 +131,7 @@ async function init() {
 	$("autoscan").addEventListener("change", setAutoscan);
 	initSnapshots();
 	initReplay();
+	initStops();
 	const canvas = $("pages");
 	canvas.addEventListener("click", (ev) => {
 		const p = pageAt(ev);

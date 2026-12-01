@@ -10,7 +10,8 @@ import { h8, PAGE, kib } from "./util.js";
 import { emulator } from "./page.js";
 import { useStore, useController, Tip } from "./ui.jsx";
 import { snapshots, SNAP_LZ4_LEVEL, snapRefused, snapKernelName } from "./snaprecord.js";
-import { SNAP, snapKernelKey, saveSnapshot, restoreSnapshot, snapRow, snapStoreView, snapPicker, snapEditName, snapEditEnd, snapDeleteAll,
+import { snapKernelKey } from "./filekey.js";
+import { SNAP, saveSnapshot, restoreSnapshot, snapRow, snapStoreView, snapPicker, snapEditName, snapEditEnd, snapDeleteAll,
 	snapDelete, snapSwitch, downloadSnapshot } from "./snapshots.js";
 import { DIFF, snapDiff, snapRunDiff, snapDiffView, snapPageGroups, snapSideTag, snapShowHex, snapHexAll, snapHexView,
 	snapOpenPage } from "./snapdiff.js";

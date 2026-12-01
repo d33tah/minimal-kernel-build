@@ -51,7 +51,7 @@
 import { CLOCK, realNow, GUEST } from "./clock.js";
 import { num, hex, kib } from "./util.js";
 import { MV, mvPut } from "./machtab.js";
-import { stepper, emulator, emuReady, runState, api, provide } from "./page.js";
+import { stepper, emulator, emuReady, runState, noDebugger, api, provide } from "./page.js";
 import { ffActive, jitPending, jitFlush, jitChunk } from "./fastforward.js";
 import { v86ResetHidden, v86Restore } from "./cpustate.js";
 import { INPUT, inputReset, replayActive, inputRewind, inputRedo, inputRoom, replayStop, inputPatchHere } from "./replay.js";
@@ -533,6 +533,8 @@ async function revRun(what, fn) {
 }
 
 function revNoneText() {
+	if (noDebugger())
+		return noDebugger().replace(/^T/, "t");
 	if (runState === "off" || !stepper)
 		return "no machine";
 	if (!CLOCK.virtual)
@@ -578,11 +580,13 @@ function revHow(jit, n) {
 }
 
 // R5: forward again on the recorded run to count target (not past where it
-// got to): restore the last checkpoint before it and run to it. Step and
-// Continue use it while stepped back where the JIT ran ahead.
+// got to, nor past its next stop): restore the last checkpoint before it
+// and run to it. Step and Continue use it while stepped back where the JIT
+// ran ahead. Keys typed meanwhile still wait.
 function revStepTo(target, what) {
+	const keys = INPUT.pending.splice(0);
 	return revRun(what, async (st) => {
-		const from = st.steps, to = Math.min(target, st.ahead);
+		const from = st.steps, to = Math.min(target, st.ahead, st.stopAhead());
 		if (to <= from)
 			return what + ": nothing ahead";
 		const cp = revFind(to);
@@ -592,7 +596,7 @@ function revStepTo(target, what) {
 		return what + ": forward " + num(st.steps - from) + " to " + num(st.steps) + " on the recorded run" +
 			(st.behind() ? "" : ", where it had got to") + ": restored the checkpoint at " + num(restored) + ", ran " +
 			num(st.steps - restored) + " again" + revHow(f.jit, st.steps - restored);
-	});
+	}).finally(() => { INPUT.pending = keys.concat(INPUT.pending); });
 }
 
 // Stepped back with a stretch the JIT ran in [st.steps, to): forward on

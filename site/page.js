@@ -19,6 +19,10 @@ import { Store } from "./store.js";
 let kernels = [];
 let image = null;      // { name, bytes: Uint8Array, hdr }
 let initrd = null;     // { name, bytes: Uint8Array } passed to v86, or null
+// What the machine was powered on with ({ image, initrd, cmdline }: boot.js),
+// null without one. While another kernel or initrd loads, the machine still
+// is the one before (A3l).
+let booted = null;
 let emulator = null;
 let emuRam = 0;          // RAM size the running emulator was started with
 let emuReady = false;    // v86 finished loading (emulator-loaded)
@@ -45,8 +49,6 @@ let changedPages = null; // per page: 1 when it differs between the last two sca
 let wasmPatchError = null;
 // The count from reset (run.js) and Run to (runto.js).
 let countStart = 0;      // realNow() when the count began
-let countMs = 0;         // stepping time spent counting
-let countSteps = 0;      // instructions stepped in that time
 let runTo = null;        // Set of physical addresses "Run to" stops at, or null
 let runToLabel = "";     // what they are ("0x1234", "init/main.c:1000")
 let runToFrom = -1;      // where the Run to started (it steps past a target there once)
@@ -70,15 +72,16 @@ let tabShows = 0;
 let showSrc = true;
 let liveDecodeOn = false;
 
-const state = new Store({ kernels, image, initrd, emulator, emuRam, emuReady, symbols, disasm, pageClass, grid,
+const state = new Store({ kernels, image, initrd, booted, emulator, emuRam, emuReady, symbols, disasm, pageClass, grid,
 	selectedPage, tab, vmHasKeys, stepper, runState, counting, countNote, startPaused, prefSpeed, machine,
-	usedPages, changedPages, wasmPatchError, countStart, countMs, countSteps, runTo, runToLabel, runToFrom,
+	usedPages, changedPages, wasmPatchError, countStart, runTo, runToLabel, runToFrom,
 	runToMoved, entryPhase, refSaved, jitLoopId, prevRegs, flashes, navBuilt, openFnWant, compactTabs, tabShows, showSrc,
 	liveDecodeOn });
 
 const setKernels = (v) => { kernels = v; state.set("kernels", v); };
 const setImage = (v) => { image = v; state.set("image", v); };
 const setInitrd = (v) => { initrd = v; state.set("initrd", v); };
+const setBooted = (v) => { booted = v; state.set("booted", v); };
 const setEmulator = (v) => { emulator = v; state.set("emulator", v); };
 const setEmuRam = (v) => { emuRam = v; state.set("emuRam", v); };
 const setEmuReady = (v) => { emuReady = v; state.set("emuReady", v); };
@@ -99,8 +102,6 @@ const setUsedPages = (v) => { usedPages = v; state.set("usedPages", v); };
 const setChangedPages = (v) => { changedPages = v; state.set("changedPages", v); };
 const setWasmPatchError = (v) => { wasmPatchError = v; state.set("wasmPatchError", v); };
 const setCountStart = (v) => { countStart = v; state.set("countStart", v); };
-const setCountMs = (v) => { countMs = v; state.set("countMs", v); }; // the tests too: MKB.countMs = ...
-const setCountSteps = (v) => { countSteps = v; state.set("countSteps", v); };
 const setRunTo = (v) => { runTo = v; state.set("runTo", v); };
 const setRunToLabel = (v) => { runToLabel = v; state.set("runToLabel", v); };
 const setRunToFrom = (v) => { runToFrom = v; state.set("runToFrom", v); };
@@ -121,6 +122,10 @@ const markTabShown = () => { tabShows++; state.set("tabShows", tabShows); };
 const publishMachine = () => { machine++; state.set("machine", machine); };
 
 
+// The machine runs without the debugger (A3l: several texts said that no
+// machine runs, as they look for the stepper): what to say, or "".
+const noDebugger = () => (emulator && emuReady && !stepper ? "The debugger is off (" + (wasmPatchError || "it did not start") + ")" : "");
+
 // The page API: the functions (and a few shared objects) of the modules
 // that a module below them in the import order calls, by concern. The
 // module that has one provides it when it loads (provide({ name })), the
@@ -129,7 +134,7 @@ const publishMachine = () => { machine++; state.set("machine", machine); };
 const API_ENTRIES = {
 	// The emulated machine: boot, load a kernel, CPU and clock, snapshots.
 	machine: ["boot", "loadKernel", "useImage", "currentPhys", "clockMips", "flushScreen", "FLAG_BITS",
-		"v86Restore", "snapKernelKey", "snapWorker"],
+		"v86Restore", "snapKernelKey", "snapKeyDone", "snapWorker"],
 	// Guest memory and the Memory tab's map and grid.
 	memory: ["drawMaps", "drawGrid", "pageAt", "pageLabel", "symbolsInPage", "memCellStyle", "MMAP"],
 	// Symbols, instructions and debug info (DWARF: frames, functions).
@@ -142,7 +147,7 @@ const API_ENTRIES = {
 	events: ["MEV"],
 	// Run, pause, step, Run to, and reverse execution (rewind).
 	step: ["pause", "resume", "pauseAll", "afterStop", "runToTargets", "runToLine", "runToStopped", "speedReset",
-		"revMark", "revJit", "revReset", "revBranch", "revNeedsJit", "wayMoved", "runPatches", "replayActive", "REV", "REV_JIT_MS_PER_INSN", "REV_JIT_MS_PER_CALL"],
+		"revMark", "revJit", "revReset", "revBranch", "revNeedsJit", "wayMoved", "runInputs", "inputsAhead", "inputsWaiting", "replayActive", "replayKind", "REV", "REV_JIT_MS_PER_INSN", "REV_JIT_MS_PER_CALL"],
 	// What the page shows: tabs, the page listing, jumps, the status line,
 	// bookmarks, popovers.
 	show: ["showTab", "selectPage", "inspect", "renderPage", "renderContext", "renderSymbols",
@@ -169,12 +174,12 @@ function provide(o) {
 	}
 }
 
-export { state, kernels, image, initrd, emulator, emuRam, emuReady, symbols, disasm, pageClass, grid, selectedPage,
+export { state, kernels, image, initrd, booted, setBooted, emulator, emuRam, emuReady, symbols, disasm, pageClass, grid, selectedPage,
 	tab, vmHasKeys, stepper, runState, counting, countNote, startPaused, prefSpeed, machine, setKernels, setImage,
 	setInitrd, setEmulator, setEmuRam, setEmuReady, setSymbols, setDisasm, setPageClass, setGrid, setSelectedPage,
 	setTab, setVmHasKeys, setStepper, setRunState, setCounting, setCountNote, setStartPaused, setPrefSpeed,
-	publishMachine, usedPages, changedPages, wasmPatchError, countStart, countMs, countSteps, runTo, runToLabel,
+	publishMachine, usedPages, changedPages, wasmPatchError, countStart, runTo, runToLabel,
 	runToFrom, runToMoved, entryPhase, refSaved, jitLoopId, prevRegs, flashes, navBuilt, openFnWant, setUsedPages,
-	setChangedPages, setWasmPatchError, setCountStart, setCountMs, setCountSteps, setRunTo, setRunToLabel,
+	setChangedPages, setWasmPatchError, setCountStart, setRunTo, setRunToLabel,
 	setRunToFrom, setRunToMoved, setEntryPhase, setRefSaved, setJitLoopId, setPrevRegs, setFlashes, setNavBuilt,
-	setOpenFnWant, compactTabs, setCompactTabs, markTabShown, showSrc, setShowSrc, liveDecodeOn, setLiveDecodeOn, api, provide };
+	setOpenFnWant, noDebugger, compactTabs, setCompactTabs, markTabShown, showSrc, setShowSrc, liveDecodeOn, setLiveDecodeOn, api, provide };

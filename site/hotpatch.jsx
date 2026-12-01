@@ -31,7 +31,7 @@
 import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { hex } from "./util.js";
-import { image, emulator, stepper, runState, symbols, setSymbols, state, provide, api } from "./page.js";
+import { noDebugger, image, emulator, stepper, runState, symbols, setSymbols, state, provide, api } from "./page.js";
 import { DBG, dbgChanged, dbgTypes, dbgSetRemap } from "./dbginfo.js";
 import { dbgFnFacts } from "./dbgfacts.js";
 import { dwarfPack } from "./dwarftables.js";
@@ -253,6 +253,8 @@ function hpSync() {
 		return;
 	HP.changed(); // the list of patches is the log's now
 	const no = (why) => hpShow({ ok: false, why }, why, "");
+	if (noDebugger())
+		return no(noDebugger() + ": a patch needs it.");
 	if (!image || !emulator || !stepper)
 		return no("No kernel is running.");
 	if (!HP.kits)

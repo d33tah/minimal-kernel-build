@@ -7,8 +7,8 @@
 import { CLOCK, realNow, GUEST } from "./clock.js";
 import { $, V86_KERNEL_ADDR, escHtml, h8, hex, h4, num, withV } from "./util.js";
 import { runTo, entryPhase, stepper, tab, runState, api, disasm, image, symbols, emuRam, emulator, prevRegs,
-	refSaved, countMs, countSteps, counting, countNote, wasmPatchError, setRefSaved, emuReady,
-	setEntryPhase, jitLoopId, setCounting, state, vmHasKeys, publishMachine, provide } from "./page.js";
+	refSaved, counting, countNote, wasmPatchError, setRefSaved, emuReady,
+	setEntryPhase, jitLoopId, setCounting, state, vmHasKeys, publishMachine, noDebugger, provide } from "./page.js";
 import { jumpsFor, jumpPaths, jumpBadgesHtml } from "./jumps.js";
 import { jumpsDrawn, renderEipJumps, jumpInlineMax, jumpInlineHtml, jumpStubAttrs } from "./jumpview.js";
 import { G } from "./graphdata.js";
@@ -17,7 +17,7 @@ import { srcFocusKeep, srcName } from "./srclinks.js";
 import { srcLineHtml } from "./source.js";
 import { liveDecode, iced, icedError, loadIced, bitnessAt, decodeLive, virtOffset } from "./livedis.js";
 import { ffActive, ffInfo, ffTarget } from "./fastforward.js";
-import { wayJitRan, wayClean, wayNote, wayFullText, STOPS_KEY } from "./way.js";
+import { wayJitRan, wayClean, wayNote, wayFullText } from "./way.js";
 import { opEnv, insnHtml } from "./varops.js";
 import { renderWatches, renderLocals } from "./vars.js";
 import { INPUT, replayActive, replayAfterStop, runStopped } from "./replay.js";
@@ -259,23 +259,29 @@ function countersPart() {
 	rows.push([stepper.end ? (/panic/.test(stepper.end.kind) ? "panic, stopped" : "halted") : "end", stepper.end, "end"]);
 	rows.push(["now", stepper.snapshot(), "now"]);
 	// A3j: the run's (also a restored one's), not only this machine's.
+	const { countMs, countSteps } = stepper;
 	const jitRan = wayJitRan(stepper), note = (countNote ? countNote.trim() + " " : "") + wayNote(stepper);
+	// A3l: the addresses executed are recorded while stepping only, so
+	// they are known where all up to there was stepped (0/8,171 was not).
+	const offWhy = (c) => (c.uniqueOff ? "the addresses recorded include another run's (a restored snapshot, a step back, a run that went another way)" :
+		stepper.jitBeforeEntry || stepper.way.hist.some((e) => /^(jit|bp|real)$/.test(e.kind) && e.at < c.steps) ?
+			"the JIT ran some of the run, and the page sees only the addresses that it steps" : "");
 	const trs = rows.map(([label, c, key]) => {
+		const off = c && !c.jit && !c.uncounted && !c.unknown ? offWhy(c) : "";
 		const cells = c && c.jit ? [label, "run by the JIT", "", ""] :
 			// v86's own loop ran some of it, or an older record does not say.
 			c && c.uncounted ? [label, "not counted", "not known", "not counted"] :
 			c && c.unknown ? [label, "not known", "not known", "not known"] :
 			// A3k: the JIT can have passed the entry, which only the stepper sees.
 			c ? [label, c.entryUnknown || (c.sinceEntry === null && jitRan) ? "not known" : num(c.sinceEntry),
-				c.uniqueOff ? "not known" : num(c.uniqueKernel) + "/" + num(c.unique - c.uniqueKernel), num(c.steps)] :
+				off ? "not known" : num(c.uniqueKernel) + "/" + num(c.unique - c.uniqueKernel), num(c.steps)] :
 			!stepper.stagesKnown ? [label, "not known", "", ""] :
 			// A3h: the JIT ran code the stepper did not watch: exit() and
 			// panic() may have been reached there.
 			[label, counting ? "counting..." : jitRan && (key === "exit" || key === "panic_entry") ? "not known (JIT)" : "not reached", "", ""];
 		return !c || c.jit || c.uncounted || c.unknown ? { key, cells } : { key, cells, steps: c.steps, entry: c.sinceEntry === null ? "" : c.sinceEntry,
-			unique: c.uniqueOff ? "" : c.unique, kernel: c.uniqueOff ? "" : c.uniqueKernel,
-			title: "Reached by the instruction at physical " + hex(c.phys) +
-				(c.uniqueOff ? ". Unique EIPs not known: the addresses recorded include another run's (a restored snapshot, a step back, a run that went another way)" : "") };
+			unique: off ? "" : c.unique, kernel: off ? "" : c.uniqueKernel,
+			title: "Reached by the instruction at physical " + hex(c.phys) + (off ? ". Unique EIPs not known: " + off : "") };
 	});
 	const alive = stepper.milestones.find((m) => m.text === "Still alive");
 	// Once per measurement: after a Reset in the Settings tab the next redraw
@@ -387,7 +393,7 @@ function renderClock() {
 
 function clockPart() {
 	if (!stepper)
-		return mvPut("clock", { ...MV.clock, text: "" });
+		return mvPut("clock", { ...MV.clock, text: "", off: !!noDebugger() });
 	const t = CLOCK.now();
 	const behind = behindRate();
 	const text = (realSpeed === null ? "speed: measuring" : behind !== null ? "speed " + behind + " (set " +
@@ -779,12 +785,6 @@ state.subscribe(() => {
 // The page API's entries of this module (page.js).
 provide({ currentPhys, renderContext, speedReset, updateDebugUi, syncSrcToggle, clockMips, flushScreen, FLAG_BITS,
 	runBadgeOpen, renderRunBadgePwa });
-
-// Another tab has seen where an untouched run stops (way.js).
-window.addEventListener("storage", (ev) => {
-	if (ev.key === STOPS_KEY)
-		updateDebugUi();
-});
 
 export { REF_KEY, regsView, renderContext, updateDebugUi, clockMips, finishEntry, speed, speedReset, flushScreen, watchJitEnd,
 	endText, fastStepping, highRate, COUNT_LIMIT_MS, SPEED_KEY, renderClock, MIPS_KEY, COUNT_KEY,

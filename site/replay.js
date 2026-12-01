@@ -35,15 +35,16 @@
 import { CLOCK, GUEST } from "./clock.js";
 import { VERSION } from "./util.js";
 import { controller } from "./ui.jsx";
-import { emulator, stepper, runState, image, initrd, emuRam, prefSpeed, startPaused, kernels, setPrefSpeed,
-	setStartPaused, setCounting, api, provide } from "./page.js";
+import { emulator, stepper, runState, image, initrd, booted, emuRam, prefSpeed, startPaused, kernels, setPrefSpeed,
+	setStartPaused, setCounting, noDebugger, api, provide } from "./page.js";
 import { setCmdlineFromUrl } from "./symimport.js";
 import { ffEnabled, ffOnTheWay } from "./fastforward.js";
 import { v86ResetHidden } from "./cpustate.js";
-import { wayRecord, wayRestore, wayReplayLeft, wayCountable, wayClock, wayPlanned, wayStopped, stopCount } from "./way.js";
+import { wayRecord, wayRestore, wayReplayLeft, wayCountable, wayClock, wayPlanned, wayStopped, stopCount, isWay, wayBox } from "./way.js";
+import { keyIsBytes } from "./filekey.js";
 import { showHeader } from "./header.js";
 import { imageLabel, RB_SUFFIX } from "./buildmap.js";
-import { MSET, CLOCKS, SPEEDS, setSettings, cmdline, setCmdline, addRam, setGuestKeys } from "./machtab.js";
+import { MSET, CLOCKS, SPEEDS, setSettings, setCmdline, addRam, setGuestKeys } from "./machtab.js";
 
 const RUN_FORMAT = "mkb-run";
 // 2: the gen-v86.sh build of v86 (R4) and its resets in the log. Its JIT
@@ -66,8 +67,13 @@ const INPUT = {
 // ---- the boundary -------------------------------------------------------------
 
 const replayActive = () => !!INPUT.replay && !INPUT.replay.done;
-// The mode the replayed run is in here, or null.
-const replayMode = () => (replayActive() ? INPUT.replay.mode : null);
+// How the replayed run goes on from here ("step" or "jit": as it does now,
+// before its first stretch past the fast-forward as it will), or "".
+function replayKind() {
+	const rp = INPUT.replay, next = rp && rp.run.log.slice(rp.i).find((e) => e.mode);
+	const mode = replayActive() ? rp.mode || (next && next.mode) : "";
+	return mode === "jit" ? "jit" : mode ? "step" : "";
+}
 
 // The moment (count, clock) of entry e has come.
 function inputDue(e, st) {
@@ -251,8 +257,12 @@ function inputClock(st, mips, undo) {
 	renderRunInfo();
 }
 
-// The counts at which this run was hot-patched.
-const runPatches = (st) => INPUT.log.filter((e) => e.patch && e.at <= st.steps).map((e) => e.at);
+// What was put into this run ({ at, why: "patch" | "keys" }), what waits
+// ahead of it while it is stepped back, and whether typed keys wait.
+const asTurns = (log) => log.filter((e) => e.patch || e.keys).map((e) => ({ at: e.at, why: e.patch ? "patch" : "keys" }));
+const runInputs = (st) => asTurns(INPUT.log.filter((e) => e.at <= st.steps));
+const inputsAhead = () => asTurns(INPUT.redo);
+const inputsWaiting = () => INPUT.pending.length > 0 && CLOCK.virtual && !replayActive();
 
 // From here on a replay from boot would not be this run. A replay running
 // stops following its run.
@@ -320,7 +330,7 @@ function inputRestore(meta) {
 function runSettings() {
 	const p = new URLSearchParams(location.search);
 	return {
-		kernel: image ? image.name : "", initrd: initrd ? initrd.name : null, ram: emuRam, cmdline: cmdline(),
+		kernel: booted.image.name, initrd: booted.initrd ? booted.initrd.name : null, ram: emuRam, cmdline: booted.cmdline,
 		clock: api.machine.clockMips() ? String(api.machine.clockMips()) : "real", speed: prefSpeed, count: MSET.count, paused: startPaused,
 		fastforward: ffEnabled(), rtc: new Date(GUEST.rtcStart).toISOString(), seed: GUEST.seed,
 		panicbudget: p.get("panicbudget") || null,
@@ -355,7 +365,10 @@ function inputBoot(em) {
 	if (INPUT.next) {
 		INPUT.replay = { run: INPUT.next, i: 0, mode: null, late: [], ignored: 0, done: false };
 		INPUT.next = null;
-		runStatus("Replaying " + runLabel(INPUT.replay.run) + "...", "running");
+		if (stepper)
+			runStatus("Replaying " + runLabel(INPUT.replay.run) + "...", "running");
+		else
+			replayOff();
 	}
 	renderRunInfo();
 	api.source.hpSync();
@@ -407,12 +420,13 @@ function runEnd(st) {
 const STOP_KEYS = ["kernel", "initrd", "ram", "cmdline", "clock", "rtc", "seed", "panicbudget"];
 function runStopped(st) {
 	const s = INPUT.settings, key = api.machine.snapKernelKey();
-	if (!s || !key || s.clock === "real")
+	// (A name and a size do not say which boot it is, A3l.)
+	if (!s || !key || !keyIsBytes(key) || s.clock === "real")
 		return;
 	wayStopped(st, [key, ...STOP_KEYS.map((k) => s[k])], () => {
 		const { at, t, eip, ram, screen } = runEnd(st), r = st.regs();
 		return JSON.stringify([at, t, eip, ram, screen, r]);
-	}, !INPUT.log.some((e) => e.keys || e.patch));
+	});
 }
 
 // This run up to now, or null (no machine, or real time).
@@ -423,7 +437,7 @@ function runNow() {
 		format: RUN_FORMAT, version: RUN_VERSION, build: VERSION || "", ...INPUT.settings,
 		kernelKey: api.machine.snapKernelKey(),
 		// A kernel rebuilt in the page (E8): which build of it.
-		...(image && image.build ? { kernelBuild: imageLabel() } : {}),
+		...(booted.image.build ? { kernelBuild: imageLabel(booted.image) } : {}),
 		// A3f: it ends on the fast-forward to the kernel entry, which no
 		// replay can stop inside (runCheck refuses it).
 		...(ffOnTheWay(stepper) ? { preEntry: true } : {}),
@@ -467,6 +481,13 @@ function runCheck(run) {
 
 // ---- replay ---------------------------------------------------------------------
 
+// A3l: without the debugger v86's own loop runs the machine, and the status
+// said "Replaying..." until the next boot.
+function replayOff() {
+	INPUT.replay = null;
+	runStatus("Cannot replay: " + noDebugger().replace(/^T/, "t") + ", and it is what puts the recorded inputs in at their instructions.", "error");
+}
+
 // Boot the run's kernel with its settings and replay it.
 async function replayRun(run) {
 	const why = runCheck(run);
@@ -474,6 +495,8 @@ async function replayRun(run) {
 		runStatus("Cannot replay: " + why + ".", "error");
 		return;
 	}
+	if (noDebugger())
+		return replayOff();
 	const entry = kernels.find((k) => k.name === run.kernel);
 	const same = image && image.name === run.kernel && (!run.initrd || (initrd && initrd.name === run.initrd));
 	// A kernel rebuilt here (E8): every build has the same name, not the same bytes.
@@ -559,9 +582,9 @@ function replayFinish() {
 		wayReplayLeft(st, rp.run);
 	// Counted where it was, and the count box says so (the replay's boot
 	// had set it as the run's boot was).
-	if (rp.ok && rp.run.way && wayCountable(st)) {
-		setCounting(rp.run.way.counting === true);
-		setSettings({ count: rp.run.way.counting === true });
+	if (rp.ok && isWay(rp.run.way)) {
+		setCounting(rp.run.way.counting === true && wayCountable(st));
+		setSettings({ count: wayBox(rp.run.way) });
 	}
 	api.step.pause(rp.ok ? "Replay finished: the same state as recorded." : "Replay finished: differs from the recording (" + rp.why + ").");
 }
@@ -643,7 +666,9 @@ function renderRunInfo(changed = false) {
 	const keys = INPUT.log.filter((e) => e.keys).reduce((n, e) => n + e.keys.length, 0);
 	const switches = Math.max(0, INPUT.log.filter((e) => e.mode).length - 1);
 	let text;
-	if (!stepper || !INPUT.settings)
+	if (noDebugger())
+		text = noDebugger() + ": v86's own loop runs the machine, and its run is not recorded. A replay needs the debugger too.";
+	else if (!stepper || !INPUT.settings)
 		text = "No machine running.";
 	else if (INPUT.settings.clock === "real")
 		text = "The machine runs on the real-time clock: typed keys go in when they are typed and are not recorded. Pick a virtual clock (Machine tab) and boot again to record a run.";
@@ -715,9 +740,9 @@ function initReplay() {
 	renderRunInfo();
 }
 
-provide({ runPatches, replayActive });
+provide({ runInputs, inputsAhead, inputsWaiting, replayActive, replayKind });
 
-export { INPUT, replayActive, replayMode, inputRedo, inputRewind, inputFlush, inputRoom, inputMark, inputClock, runStopped,
+export { INPUT, replayActive, inputRedo, inputRewind, inputFlush, inputRoom, inputMark, inputClock, runStopped,
 	inputTaint, inputReset, inputRestore, inputBoot, inputPatch, inputPatchHere, runScreenHash, runNow, runCheck, replayRun, replayFinish,
 	replayEndsBeforeEntry, replayStop,
 	replayAfterStop, runStatus, initReplay, RUN, downloadRun, replayNow, replayFile };

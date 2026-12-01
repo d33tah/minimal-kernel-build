@@ -5,18 +5,18 @@
 
 import { CLOCK, realNow } from "./clock.js";
 import { $, num } from "./util.js";
-import { wayNext, wayFree, wayReal, wayCountOff, wayClock, wayPending, clockPicked } from "./way.js";
-import { setCounting, countMs, setCountMs, countSteps, setCountSteps, setCountNote, runTo, setRunTo, setPrevRegs,
+import { wayPlan, stopNear, wayFree, wayReal, wayCountOff, wayClock, wayPending, clockPicked } from "./way.js";
+import { setCounting, setCountNote, runTo, setRunTo, setPrevRegs,
 	setFlashes, stepper, counting, entryPhase, emulator, emuReady, setRunState, runState, jitLoopId, setJitLoopId,
 	runToMoved, runToFrom, setRunToMoved, api, runToLabel, provide } from "./page.js";
 import { jitPending, jitFlush, JIT, jitChunk, ffActive, setFfAbort, ffResume } from "./fastforward.js";
-import { INPUT, replayMode, inputFlush, replayFinish, inputMark, inputClock, inputRoom, replayAfterStop, replayActive, inputPatchHere } from "./replay.js";
-import { REV, revNeedsJit, revStepTo, revJitTick, revTick, revRoom, revStepRoom, revRate, revBranch, revReset } from "./reverse.js";
+import { INPUT, inputFlush, replayFinish, inputMark, inputClock, inputRoom, replayAfterStop, replayActive, inputPatchHere } from "./replay.js";
+import { REV, revStepTo, revJitTick, revTick, revRoom, revStepRoom, revRate, revBranch, revReset } from "./reverse.js";
 import { STEP_CONST } from "./stepper.js";
 import { speed, speedReset, updateDebugUi, clockMips, flushScreen, watchJitEnd, endText, finishEntry,
 	fastStepping, highRate, COUNT_LIMIT_MS } from "./debugui.js";
 import { afterStop, frameUpdate } from "./symview.js";
-import { dbgStatus } from "./dbgtab.js";
+import { dbgStatus, dbgStatusText } from "./dbgtab.js";
 
 const { TEXT_PROMPT, TEXT_PANIC } = STEP_CONST;
 
@@ -31,8 +31,6 @@ let stepCredit = 0;
 
 function resetCounters() {
 	setCounting(false);
-	setCountMs(0);
-	setCountSteps(0);
 	setCountNote("");
 	setRunTo(null);
 	setPrevRegs(null);
@@ -40,12 +38,9 @@ function resetCounters() {
 	$("pages").dataset.flashes = 0;
 }
 
+// (A replay steps where its run stepped and runs the JIT where it did: wayPlan.)
 function wantStepped() {
-	// A replay steps where its run stepped and runs the JIT where it did.
-	const rm = replayMode();
-	if (rm && stepper)
-		return rm === "stepped";
-	return !!stepper && (runTo !== null || wayNext(stepper) === "step");
+	return !!stepper && ((runTo !== null && !replayActive()) || wayPlan(stepper).kind === "step");
 }
 
 // A3j: the machine is about to move, and the clock picked is the run's from
@@ -90,16 +85,27 @@ function stopDriver() {
 async function resume(now = false) {
 	if (!emulator || !emuReady || REV.busy)
 		return;
-	// Paused on the fast-forward to the entry: it goes on, the same run (A3d).
-	if (stepper && runTo === null && !replayActive() && ffResume(stepper))
+	// What Continue does is way.js's decision, which the page has said
+	// before. A Run to goes on from here instead (another way).
+	const plan = stepper && runTo === null ? wayPlan(stepper) : null;
+	// Paused on the fast-forward to the entry: it goes on, the same run
+	// (A3d), also in a replay (A3l: the JIT went on from there with other
+	// slices, and the entry was not seen).
+	if (plan && plan.ff && ffResume(stepper))
 		return;
 	// Stepped back where the JIT ran ahead (R5): forward to where the run
 	// had got to first (exactly, from a checkpoint), as stepping would run
-	// another timeline. A Run to goes on from here instead (another way).
-	if (stepper && runTo === null && revNeedsJit(stepper, Infinity)) {
-		await revStepTo(stepper.ahead, "Continue");
-		if (!stepper || REV.busy || stepper.behind())
+	// another timeline. A3l: it stops where the run had stopped (it went on
+	// past Debian's prompt, where the JIT ran up to it).
+	if (plan && plan.again === "jit") {
+		await revStepTo(plan.to, "Continue");
+		if (!stepper || REV.busy || stepper.steps < plan.to)
 			return;
+		if (plan.stops) {
+			setCounting(false);
+			await pause(dbgStatusText() + " " + (stepper.end ? endText() : "At the (initramfs) prompt."));
+			return;
+		}
 	}
 	jitRunId++; // a running jitLoop stops at its next check
 	stopDriver();
@@ -274,9 +280,6 @@ async function jitLoop() {
 	}
 }
 
-// The stepper was running to the stop whose text is on the screen.
-const stopNear = (st) => !st.jitMid && ((!!(st.textSeen & TEXT_PROMPT) && !st.prompt) || (!!(st.textSeen & TEXT_PANIC) && !st.end));
-
 // Debian's stops under the JIT (J3), exactly as stepping finds them: the
 // panic's last line is written about 250,000 instructions or more after
 // "Kernel panic - not syncing" (D0), so from the slice in which that
@@ -441,8 +444,8 @@ function driverTick() {
 	prevTick = now;
 	revRate(stepper.steps - s0, realNow() - t0);
 	if (counting) {
-		setCountMs(countMs + (realNow() - t0));
-		setCountSteps(countSteps + (stepper.steps - s0));
+		stepper.countMs += realNow() - t0;
+		stepper.countSteps += stepper.steps - s0;
 	}
 	if (reason === "addr") {
 		pause(api.step.runToStopped(runToLabel, runTo.size, "stepped"));
@@ -461,9 +464,9 @@ function driverTick() {
 		pause((runTo !== null ? "Run to " + runToLabel + ": not reached before the end" + stepper.runToNote + ". " : "") + endText()).then(replayAfterStop);
 		return;
 	}
-	if (counting && fastStepping() && countMs > COUNT_LIMIT_MS) {
+	if (counting && fastStepping() && stepper.countMs > COUNT_LIMIT_MS) {
 		setCounting(false);
-		setCountNote("Gave up after " + Math.round(countMs / 1000) + " s of stepping.");
+		setCountNote("Gave up after " + Math.round(stepper.countMs / 1000) + " s of stepping.");
 		wayCountOff(stepper); // the JIT from here (A3h)
 		if (speed() === "full" && runTo === null) {
 			updateDebugUi();

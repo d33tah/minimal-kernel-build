@@ -98,6 +98,7 @@ function parseAddr(text) {
 // "Stopped at 0x… (Run to …)" for a stop at one of n targets.
 function runToStopped(label, n, how) {
 	const pa = stepper.nextPhys(), r = dbgFrames(pa);
+	stepper.ranTo = [...stepper.ranTo.filter(([x]) => x !== pa), [pa, stepper.steps]];
 	const f = r.state === "ok" && r.frames[0].file && r.frames[0].line ? r.frames[0] : null;
 	return ["Stopped at " + hex(pa), ...(f ? [" ", srcLinkEl(f.file, f.line, "", pa)] : []), " (Run to " + label +
 		(n > 1 ? ", the first of its " + n + " breakpoint addresses reached" : "") + ": " + how + ")."];
@@ -173,10 +174,20 @@ async function runToTargets(text) {
 
 // A3k: what is known of the targets before a Run to starts. Most functions
 // of a boot run once, and Run to stops only where the CPU gets to one again.
+// A3l: where a Run to of this run has stopped already is known, also where
+// the JIT ran the rest.
 function ranBefore(st, targets) {
-	if (!st.steps || st.uniqueOff || st.behind() || wayJitRan(st))
-		return st.steps && (st.uniqueOff || wayJitRan(st)) ? " (not known whether it ran before: the page did not step all of this run)" : "";
-	return targets.some((pa) => st.executed(pa)) ? " (an instruction there ran before: it stops when one runs again)" : "";
+	if (!st.steps)
+		return "";
+	const ran = targets.some((pa) => st.executed(pa));
+	// (Stepped back, what was recorded can be ahead.)
+	if (ran && !st.uniqueOff && !st.behind())
+		return " (an instruction there ran before: it stops when one runs again)";
+	const was = st.ranTo.find(([pa, at]) => targets.includes(pa) && at <= st.steps);
+	if (was)
+		return " (a Run to stopped there at " + num(was[1]) + ": it stops when the CPU gets there again)";
+	return st.uniqueOff || wayJitRan(st) ? " (not known whether it ran before: the page did not step all of this run)" : ran ?
+		" (not known whether it ran before: the machine was stepped back, and it can be ahead)" : "";
 }
 
 // "Run to file:line" from the Source panel: the Debugger's own Run to.
@@ -218,7 +229,8 @@ async function doRunTo() {
 	const sameSec = t && targets.every((a) => codeRange(t.phys)[0] <= a && a < codeRange(t.phys)[1]);
 	if (t && (sameSec || targets.every((a) => inText(a) && a >= V86_KERNEL_ADDR))) {
 		setFfInfo(null);
-		inputTaint(stepper, "a Run to with the JIT and breakpoints");
+		inputTaint(stepper, sameSec ? "a Run to with the JIT and breakpoints" : stepper.sinceEntry < 0 ?
+			"a Run to that fast-forwarded to the kernel entry" : "a Run to");
 		dbgStatus("Running to " + label + " with the JIT" + stepper.runToNote + "...");
 		let ok = true;
 		if (stepper.sinceEntry < 0 || stepper.nextPhys() < V86_KERNEL_ADDR) {

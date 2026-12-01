@@ -24,7 +24,7 @@ import { useStore, useController } from "./ui.jsx";
 import { MSET, SPEEDS, CLOCKS, setCmdline } from "./machtab.js";
 import { chooseSpeed, chooseClock, chooseCount } from "./runto.js";
 import { REF_KEY } from "./debugui.js";
-import { STOPS_KEY } from "./way.js";
+import { STOPS_KEY } from "./stops.js";
 
 const SET_PREFIX = "mkb-";
 const SET_IDB_ROW = "idb:" + "mkb-dwarf";

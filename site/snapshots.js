@@ -38,16 +38,17 @@
 import { CLOCK, GUEST, realNow } from "./clock.js";
 import { kib, hex } from "./util.js";
 import { controller } from "./ui.jsx";
-import { image, initrd, stepper, emulator, emuReady, emuRam, counting, runState, selectedPage, setCounting,
+import { image, stepper, emulator, emuReady, emuRam, counting, runState, selectedPage, setCounting,
 	setCountNote, tab, kernels, api, provide } from "./page.js";
 import { jitPending, jitFlush, ffStop, ffUnsaved } from "./fastforward.js";
 import { v86ResetHidden, v86Restore } from "./cpustate.js";
 import { inputReset, INPUT, inputRestore } from "./replay.js";
 import { REV, RESTORED_WHY, revReset } from "./reverse.js";
-import { snapWorker, sha256Hex, SNAP_STORE, SNAP_DB, snapRecord, snapshots, snapKernelName, snapCountText, snapRun, snapById,
+import { snapKernelKey, snapKeyWait, kernelFiles } from "./filekey.js";
+import { snapWorker, SNAP_STORE, SNAP_DB, snapRecord, snapshots, snapKernelName, snapCountText, snapRun, snapById,
 	snapDepth, SNAP_DELTA_MAX, snapMeta, SNAP_LZ4_LEVEL, MAX_SNAPSHOTS, snapPagesText, snapFmtSize, snapBlob,
 	SNAP_EXT, snapCodec, setSnapshots, snapHow, snapRefused, snapIrq0, snapEntryTrue } from "./snaprecord.js";
-import { waySave, wayTurn, wayRestore, wayCountable, isWay } from "./way.js";
+import { waySave, wayTurn, wayRestore, wayCountable, isWay, wayBox } from "./way.js";
 import { snapDiff, pageSnapView, renderSnapDiff, setSnapDiff } from "./snapdiff.js";
 import { buildFamily, recFamily, imageLabel } from "./buildmap.js";
 import { dbgStatus } from "./dbgtab.js";
@@ -86,32 +87,11 @@ function snapReady(v) {
 	renderSnapshots();
 }
 
-// The identity of the loaded kernel (and initrd), or null while it is computed.
-function snapKernelKey() {
-	if (!image)
-		return null;
-	const want = image.bytes.length + "/" + (initrd ? initrd.bytes.length : 0);
-	if (image.snapKey && image.snapKeyFor === want)
-		return image.snapKey;
-	if (image.snapKeyP && image.snapKeyFor === want)
-		return null;
-	const img = image, ird = initrd;
-	img.snapKeyFor = want;
-	img.snapKeyP = (async () => {
-		let k = await sha256Hex(img.bytes);
-		// No WebCrypto (an http: page that is not localhost): name and size.
-		k = k ? "sha256:" + k : "name:" + img.name + ":" + img.bytes.length;
-		if (ird) {
-			const i = await sha256Hex(ird.bytes);
-			k += "+" + (i ? "sha256:" + i : "name:" + ird.name + ":" + ird.bytes.length);
-		}
-		if (img === image && img.snapKeyFor === want) {
-			img.snapKey = k;
-			renderSnapshots();
-		}
-		return k;
-	})();
-	return null;
+// A file's hash is there: what waited for it is drawn (also the run's
+// stop, kept or compared under it).
+function snapKeyDone() {
+	renderSnapshots();
+	api.show.updateDebugUi();
 }
 
 // ---- storage --------------------------------------------------------------
@@ -238,8 +218,9 @@ async function saveSnapshot() {
 	SNAP.saving = true;
 	snapSay("Saving...");
 	try {
-		snapKernelKey();
-		const key = image.snapKeyP ? await image.snapKeyP : null;
+		// The machine's files (A3l: the page's can be others by now, and the
+		// await below can let them change).
+		const files = kernelFiles(), key = await snapKeyWait(files);
 		// A delta of the last snapshot saved or restored, if it is of this
 		// kernel and RAM size, still there, stored (when this browser
 		// stores), and its chain not too long.
@@ -297,9 +278,9 @@ async function saveSnapshot() {
 		const seq = snapshots.reduce((m, s) => Math.max(m, s.seq || 0), 0) + 1;
 		const s = {
 			id: "s" + time.toString(36) + Math.floor(Math.random() * 36 ** 4).toString(36),
-			seq, name: snapDefaultName(meta, time), time, kernel: snapKernelName(), kernelKey: key, ram: emuRam,
+			seq, name: snapDefaultName(meta, time), time, kernel: snapKernelName(files), kernelKey: key, ram: emuRam,
 			// The build it belongs to (E8): for one built here, its label.
-			...(image.build ? { build: imageLabel() } : {}),
+			...(files.image.build ? { build: imageLabel(files.image) } : {}),
 			raw: codec === "raw" ? data.byteLength : packedLen, full: codec === "raw" ? data.byteLength : rawLen, delta,
 			size: data.byteLength, codec, level: codec === "lz4" ? SNAP_LZ4_LEVEL : 0, data: new Blob([data]),
 			saveMs: Math.round(t1 - t0), packMs, packWallMs: Math.round(t2 - t1), meta, where: "memory",
@@ -426,8 +407,12 @@ async function restoreSnapshot(s) {
 		// record says only whether its run was being stepped (A3c).
 		const way = stop && isWay(stop.way) ? stop.way : null, can = !!stepper && wayCountable(stepper);
 		const counts = can && (way ? way.counting === true : CLOCK.virtual && !!stop && !!stop.stepped && !stepper.prompt);
-		if (can && (way || counts))
-			setSettings({ count: counts });
+		// A3l: the box is the run's also where it is not counted on (at its
+		// end, or past what the JIT ran): it stayed the other boot's.
+		if (way)
+			setSettings({ count: wayBox(way) });
+		else if (counts)
+			setSettings({ count: true });
 		setCountNote(counts ? "A snapshot was restored: the count goes on from it, stepped as this run was." :
 			counting || (stepper && stepper.steps) ? "A snapshot was restored: it is not counted from there." : "");
 		setCounting(counts);
@@ -678,7 +663,7 @@ function initSnapshots() {
 	snapLoad();
 }
 
-provide({ snapKernelKey, snapWorker });
+provide({ snapKernelKey, snapKeyDone, snapWorker });
 
-export { snapKernelKey, snapTx, saveSnapshot, restoreSnapshot, renderSnapshots, initSnapshots, SNAP, snapReady, snapRow,
+export { snapTx, saveSnapshot, restoreSnapshot, renderSnapshots, initSnapshots, SNAP, snapReady, snapRow,
 	snapStoreView, snapPicker, snapEditName, snapEditEnd, snapDeleteAll, snapDelete, snapSwitch, downloadSnapshot, snapOfBuild };

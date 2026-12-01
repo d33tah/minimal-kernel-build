@@ -235,7 +235,7 @@ State: `state` is a `Store` (`store.js`) of the page's values: the kernel
 list and the loaded `image`, `initrd`, `symbols`, `disasm`; the
 `emulator`, its RAM and readiness; the `stepper` and `runState`; the
 shown `tab`, `selectedPage` and the Memory tab's `grid` and `pageClass`;
-the count (`counting`, `countNote`, `countMs`, `countSteps`,
+the count (`counting`, `countNote`,
 `entryPhase`, `refSaved`), Run to (`runTo`, `runToLabel`, `runToFrom`,
 `runToMoved`), the scan's `usedPages` and `changedPages`,
 `wasmPatchError`, `jitLoopId`; `startPaused`, `prefSpeed`, `vmHasKeys`;
@@ -3929,22 +3929,55 @@ The JIT's slices end where compiled blocks do. One Step at the minified
 Linux's reset vector still ends the first slice at 100,005, as the untouched
 run's does, and everything after it is the same; Debian's entry stepped to
 start_kernel, then the JIT, ends as the JIT from the entry does. Before the
-stop the page cannot tell, and says "This can be another run". At its stop
-it can: it keeps where untouched runs stopped, up to 40 boots
-(`mkb-stops` in localStorage, per deployed build), compares the count, EIP,
-registers, RAM, screen and clock, and then says that this is another run or
-that it stopped in the same state. Where this browser has not seen that boot
-untouched, it stays "can be". Typed keys and patches are not compared. The
-count line says at which instruction a run was hot-patched, from the log, so
-also after a Save, a reload, a Restore and a Replay.
+stop the page cannot tell, and says "This can be another run". Keys typed
+before the stop can make another run, too. At its stop the page compares the
+count, EIP, registers, RAM, screen and clock with the untouched run's, and
+then says that this is another run or that it stopped in the same state. It
+knows the untouched run's stop from two places (stops.js):
+
+- `stops.json`, which the site ships: every kernel of the list with its own
+  RAM, command line, date and seed, on each virtual clock, stepped, run by
+  the JIT, and run by the JIT from a paused reset vector. `gen-stops.py`
+  boots each of them in the built page (jobs `stops` and `stops-all`), and
+  other runners boot each one again (job `stops-check`): another state or
+  another key fails CI. It needs no storage.
+- this browser's own untouched runs, up to 40 boots (`mkb-stops-2` in
+  localStorage, per deployed build), for every other boot. They go before
+  the shipped ones.
+
+Where neither knows it (another RAM size, command line or initrd, a rebuilt
+kernel or one from disk, not seen here), it stays "can be". The key of a
+stop has the SHA-256 of the kernel's and the initrd's bytes and every setting
+that decides the run (filekey.js, replay.js `STOP_KEYS`). It is the key of
+the files the machine was powered on with (`booted`), also while other ones
+load. It was kept for the files' sizes: another initrd of the same size had
+the first one's key, and its stop was kept under it. Stops under the old name
+`mkb-stops` are not read. Without WebCrypto there is no hash, and no stop is
+kept or compared. The count line says at which instruction a run was
+hot-patched, from the log, so also after a Save, a reload, a Restore and a
+Replay.
+
+`wayPlan` (way.js) is the one place that decides what Continue does: the
+fast-forward held there goes on, a run stepped back first goes along its
+recording, and then the machine is stepped or the JIT runs it. `resume`
+(run.js) does it, and the notice, the speed menu and "stays the same run"
+are read from it. So they know what is recorded ahead of a run stepped back:
+a hot patch that Continue makes again is named with its instruction, and
+back from the JIT's end nothing is foretold. A recorded prompt or end stops
+Continue and Step there. (Debian's prompt did not where the JIT had run up to
+it: Debian+initrd 1,000 instructions back, Debian clang 200,000 back.) A
+replay paused before the kernel entry goes on with the fast-forward.
 
 v86's own loop (real time at full speed) runs instructions the page does not
 count. From there on the run's counts say "not counted": rows, end, menu and
 snapshots, also after a Restore (`uncounted`). When the JIT ran past the
 entry unseen, "from entry" says "not known", and the end's count is the one
 from reset (it was called "from the kernel entry"). A Restore counts as the
-saved run did, and sets the count box to it; the box is off where a boot is
-not counted, also at a slow speed.
+saved run did, and sets the count box as it was at the Save, also where the
+run is not counted on (at its end, or past what the JIT ran). The stepping
+time in the count line is the run's and comes back with it. The box is off
+where a boot is not counted, also at a slow speed. Unique EIPs are known
+where the page stepped all of the run up to there, else "not known".
 
 Run to with the JIT holds v86's timers while the CPU is halted on one of its
 breakpoints. v86's HLT runs them at once, and a due IRQ0 returned past a
@@ -3952,14 +3985,26 @@ one-byte breakpoint: at 1,192,493,660 Debian's run_init_process ran on over
 the rest of its first instruction, so Run to never stopped. Debian's
 rest_init had run already (at 462,775,005). Such a Run to now stops at the
 prompt or the end, and the page says when an instruction at the target ran
-before, or that it does not know.
+before, when a Run to of this run has stopped there (`ranTo`), or that it
+does not know.
 
-Suites `wholerun` and `wholerun_debian` check these through the page. Suites
+Without the debugger (v86.wasm exports no interpreter) v86's own loop runs
+the machine. The tabs say that the debugger is off, not that no machine
+runs. A replay is refused, and a snapshot's name says "not counted".
+
+Suites `wholerun`, `willrun` and their `_debian` ones check these through the
+page (`hprun` with a compiled patch). Suite `stops` checks the verdicts of a
+first visit. Suites
 `rndway` (minified Linux) and `rndway_debian` run seeded random sequences of
-3 to 8 controls, then Continue. They check the rows, end, entry, menus, count
-line and IRQ0 after every control, and the end and the notice against the
-untouched run of the same boot. The test keeps its own record of which boot
-each machine, snapshot, bookmark and run file is of. `--fuzz-from` and
+3 to 8 controls (rndops.py), then Continue. They check the rows, end, entry,
+menus, count line and IRQ0 after every control, and the end and the notice
+against the untouched run of the same boot. At each Continue they compare
+what the page said it would do with what ran, seen by hooks on v86's loop and
+the stepper. They check that a Restore brings the count box and stepping time
+back and that no key has two stops. Half the seeds start in a browser that
+has seen the untouched run; every 25th has no debugger. The test keeps its
+own record of which boot and initrd each machine, snapshot, bookmark and run
+file is of. `--fuzz-from` and
 `--fuzz-seeds` run other seeds, `MKB_RND_OPS` other steps. On real time there
 is no untouched run, so only the texts are checked.
 

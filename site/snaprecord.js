@@ -6,6 +6,7 @@
 import { CLOCK, GUEST } from "./clock.js";
 import { kib, hex, $, withV, V86_KERNEL_ADDR } from "./util.js";
 import { image, initrd, stepper, counting, provide } from "./page.js";
+import { kernelFiles, snapKernelKey, snapKeyWait } from "./filekey.js";
 import { pageWalk } from "./cpustate.js";
 import { INPUT, runNow } from "./replay.js";
 import { ffTarget } from "./fastforward.js";
@@ -40,16 +41,7 @@ function snapHow(s) {
 
 const snapFmtSize = (n) => (n >= 1 << 20 ? (n / (1 << 20)).toLocaleString("en", { maximumFractionDigits: 1 }) + " MiB" : kib(n));
 
-// ---- kernel identity ------------------------------------------------------
-
-async function sha256Hex(bytes) {
-	if (!(window.crypto && crypto.subtle))
-		return null;
-	const d = await crypto.subtle.digest("SHA-256", bytes);
-	return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-const snapKernelName = () => (image ? image.name + (initrd ? " + " + initrd.name : "") : "");
+const snapKernelName = ({ image: img, initrd: ird } = kernelFiles()) => (img ? img.name + (ird ? " + " + ird.name : "") : "");
 
 const snapRecord = (s) => {
 	const { where, ...rec } = s;
@@ -92,13 +84,14 @@ function snapScreen() {
 // tab, the run badge and the Reverse line (X2). v86's instruction_counter
 // (meta.icount) runs a few dozen ahead of it (86 or 87 in the first 1.5 M
 // instructions of hello and the minified Linux) and stays in the meta for
-// Restore and Replay only. A
-// snapshot taken with no stepper (nothing counted) has only v86's.
+// Restore and Replay only, also of a snapshot taken with no stepper
+// (nothing counted).
 function snapCount(meta) {
 	return typeof meta.steps === "number" ? meta.steps : meta.icount;
 }
-// The same as text: none where v86's own loop ran some of it.
-const snapCountText = (meta) => (meta.stop && meta.stop.uncounted ? "not counted" : snapCount(meta).toLocaleString("en"));
+// The same as text: none where v86's own loop ran some of it, or all of it
+// (without the debugger, steps null).
+const snapCountText = (meta) => ((meta.stop && meta.stop.uncounted) || meta.steps === null ? "not counted" : snapCount(meta).toLocaleString("en"));
 
 // A3e: why s can be neither restored nor replayed, or "". Pages before A3e
 // saved points on the JIT's fast-forward to the kernel entry; a restored
@@ -130,9 +123,9 @@ const sameBoot = (a, b) => !!a && !!b && BOOT_KEYS.every((k) => String(a[k]) ===
 // Kernel entries this page's fast-forward reached: { key, boot, at }.
 const entriesSeen = [];
 function snapEntrySeen(at) {
-	const boot = INPUT.settings, p = image && image.snapKeyP;
-	if (boot && p)
-		p.then((key) => { if (key) entriesSeen.push({ key, boot, at }); });
+	const boot = INPUT.settings;
+	if (boot)
+		snapKeyWait().then((key) => { if (key) entriesSeen.push({ key, boot, at }); });
 }
 // The count at the kernel entry of s's kernel and boot, where known for sure.
 function snapEntryKnown(s) {
@@ -149,7 +142,7 @@ function snapEntryKnown(s) {
 // Whether the kernel s is of is linked at 1 MiB: true, false, or null (not
 // known: not the kernel running, or no symbols).
 function snapEntryAt1M(s) {
-	if (!image || s.kernelKey !== image.snapKey)
+	if (!image || s.kernelKey !== snapKernelKey({ image, initrd }))
 		return null;
 	const t = ffTarget();
 	return t ? t.phys === V86_KERNEL_ADDR : null;
@@ -305,5 +298,5 @@ const setSnapWorker = (f) => {
 const snapById = (id) => snapshots.find((s) => s.id === id) || null;
 
 export { MAX_SNAPSHOTS, SNAP_DB, SNAP_STORE, SNAP_LZ4_LEVEL, snapshots, setSnapshots, SNAP_DELTA_MAX, snapCodec,
-	SNAP_EXT, snapHow, snapFmtSize, sha256Hex, snapKernelName, snapRecord, snapMeta, snapCount, snapCountText, snapRun, snapBlob, snapDepth,
+	SNAP_EXT, snapHow, snapFmtSize, snapKernelName, snapRecord, snapMeta, snapCount, snapCountText, snapRun, snapBlob, snapDepth,
 	snapPagesText, snapUnpack, snapWorker, setSnapWorker, snapById, snapRefused, snapEntrySeen, snapIrq0, snapEntryTrue };

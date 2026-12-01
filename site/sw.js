@@ -33,6 +33,10 @@ const PRECACHE_KERNELS = [
 	"kernels/minified-linux-os/bzImage", "kernels/minified-linux-os/symbols.json", "kernels/minified-linux-os/disasm.json",
 ];
 
+// Where untouched runs stop (stops.js). It is made with the built site
+// (gen-stops.py), so check-pwa.py does not look for it.
+const STOPS = "stops.json";
+
 // The URL the page fetches: withV() in util.js adds the same ?v=.
 const stamped = (path) => (V === "dev" ? path : path + "?v=" + V);
 const scopeUrl = (path) => new URL(path, self.registration.scope).href;
@@ -43,7 +47,7 @@ self.addEventListener("install", (event) => {
 		// old one, if any, stays). Kernels: best effort (a local checkout
 		// may lack some).
 		await precache(SHELL, [...PRECACHE_PLAIN, ...PRECACHE_STAMPED.map(stamped)], true);
-		await precache(DATA, PRECACHE_KERNELS.map(stamped), false);
+		await precache(DATA, [...PRECACHE_KERNELS, STOPS].map(stamped), false);
 	})());
 });
 

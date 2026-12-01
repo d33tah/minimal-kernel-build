@@ -6,8 +6,8 @@
 import { CLOCK, GUEST, realNow } from "./clock.js";
 import { withV, $, V86_KERNEL_ADDR, V86_INITRD_ADDR, kib } from "./util.js";
 import { wasmPatchError, setWasmPatchError, image, setStepper, setEmuReady, setRunState, emulator, setUsedPages,
-	setChangedPages, setEmuRam, initrd, setEmulator, emuRam, stepper, prefSpeed, setEntryPhase,
-	setCounting, setCountStart, setCountMs, setCountSteps, startPaused, disasm, setStartPaused,
+	setChangedPages, setEmuRam, initrd, booted, setBooted, setEmulator, emuRam, stepper, prefSpeed, setEntryPhase,
+	setCounting, setCountStart, startPaused, disasm, setStartPaused,
 	provide } from "./page.js";
 import { patchV86Wasm } from "./v86patch.js";
 import { Stepper } from "./stepper.js";
@@ -81,6 +81,7 @@ async function boot() {
 	if (emulator) {
 		const old = emulator;
 		setEmulator(null);
+		setBooted(null);
 		destroying = destroying.then(() => old.destroy()).catch((e) => console.warn("destroy:", e));
 	}
 	updateDebugUi();
@@ -116,6 +117,7 @@ async function boot() {
 		GUEST.reset(new URLSearchParams(location.search));
 		if (!clockMips())
 			CLOCK.set(false, null);
+		setBooted({ image, initrd, cmdline: cmdline() });
 		setEmulator(new V86({
 			memory_size: emuRam,
 			vga_memory_size: 256 * 1024,
@@ -124,7 +126,7 @@ async function boot() {
 			bios: { url: withV("v86/seabios.bin") },
 			vga_bios: { url: withV("v86/vgabios.bin") },
 			bzimage: { buffer: image.bytes.buffer.slice(0) },
-			cmdline: cmdline(),
+			cmdline: booted.cmdline,
 			initrd: initrd ? { buffer: initrd.bytes.buffer.slice(initrd.bytes.byteOffset, initrd.bytes.byteOffset + initrd.bytes.length) } : undefined,
 			autostart: false,
 			disable_mouse: true,
@@ -135,6 +137,7 @@ async function boot() {
 			disable_speaker: new URLSearchParams(location.search).get("sound") !== "1",
 		}));
 	} catch (e) {
+		setBooted(null);
 		setStatus("v86 refused to start: " + e);
 		return;
 	}
@@ -205,8 +208,6 @@ async function boot() {
 		setCounting(!!stepper && MSET.count);
 		initrdNote();
 		setCountStart(realNow());
-		setCountMs(0);
-		setCountSteps(0);
 		setAutoscan();
 		setLive();
 		computePageClasses();

@@ -810,6 +810,9 @@ button.rbgo:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
    the run controls wrap to its right edge, where the toggle is, so they keep
    its column free (A3g: the toggle sat over the speed picker at 844x390). */
 body:has(> .srcpanel:not([hidden])) .runbar { padding-right: 3.4rem; }
+/* A3l: the state has a row of its own there (at 1280 it got what the
+   pickers left of theirs, and "native_halt..." was cut). */
+body:has(> .srcpanel:not([hidden])) #dbg_state { flex-basis: 100%; }
 @media (min-width: 641px) {
 	body:has(> .srcpanel:not([hidden])) #kernel { max-width: calc(100vw - min(46rem, 50vw) - 24px - 3.4rem); }
 }
@@ -820,6 +823,9 @@ body:has(> .srcpanel:not([hidden])) .runbar { padding-right: 3.4rem; }
    every width (at 844x390 without the panel it sat over the end of the
    RDRAND line), and the clock line wraps where it is narrow. */
 #vclock, #guest_in, #entry_info, #count_info { padding-right: 3.4rem; }
+/* A3l: and so do the header's and the build's lines below them (at 844x390
+   beside the panel it covered "run" of "run #N"). */
+#kinfo, #build_info { box-sizing: border-box; max-width: 100%; padding-right: 3.4rem; }
 #end_banner { margin-right: 3.4rem; }
 body:has(> .srcpanel:not([hidden])) #vclock { white-space: normal; }
 @media (max-width: 900px) { #vclock { white-space: normal; } }

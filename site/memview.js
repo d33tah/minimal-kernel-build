@@ -5,7 +5,7 @@
 
 import { $, kib, PAGE, hex, V86_KERNEL_ADDR, V86_INITRD_ADDR, h8 } from "./util.js";
 import { usedPages, pageClass, image, initrd, emulator, emuRam, symbols, setPageClass, setGrid, changedPages,
-	selectedPage, stepper, runState, grid, tab, api, state, provide } from "./page.js";
+	selectedPage, stepper, runState, grid, tab, noDebugger, api, state, provide } from "./page.js";
 import { IRQ_COLOUR, SWITCH, PALETTE } from "./graphdata.js";
 import { ffActive } from "./fastforward.js";
 import { pageWalk } from "./cpustate.js";
@@ -304,6 +304,8 @@ function drawGrid() {
 let memEipKey = "";
 
 function memEipWhere() {
+	if (noDebugger())
+		return { text: "EIP: not known. " + noDebugger() + "." };
 	if (!stepper || !emulator || runState === "off")
 		return { text: "EIP: no kernel is running." };
 	if (runState === "jit" || ffActive)

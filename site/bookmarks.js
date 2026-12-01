@@ -42,6 +42,7 @@ import { G } from "./graphdata.js";
 import { download, graphTick } from "./graph.js";
 import { srcPanel, openSourceLine, openSourceFile, renderSourcePanel } from "./source.js";
 import { snapKernelName, snapshots, snapRefused } from "./snaprecord.js";
+import { snapKeyWait } from "./filekey.js";
 import { saveSnapshot, restoreSnapshot } from "./snapshots.js";
 import { replayRun, runStatus, runCheck } from "./replay.js";
 import { hideTip } from "./tips.js";
@@ -184,11 +185,12 @@ async function bmDialogSave() {
 	bmDialogClose();
 	const b = { id: "b" + Date.now().toString(36) + Math.floor(Math.random() * 36 ** 4).toString(36), name, kind: d.kind, t: { ...d.t },
 		kernel: snapKernelName(), kernelKey: bmKey(), build: imageLabel(), created: Date.now() };
+	const wait = snapKeyWait(); // (the files as they are now)
 	BM.list.push(b);
 	bmSave();
 	bmNote("Added “" + name + "”.");
-	if (!b.kernelKey && image && image.snapKeyP) {
-		b.kernelKey = await image.snapKeyP;
+	if (!b.kernelKey) {
+		b.kernelKey = await wait;
 		bmSave();
 	}
 	if (withSnap) {

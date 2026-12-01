@@ -37,6 +37,11 @@ const RUN_NEW = {
 	exit: null, panicEntered: null, prompt: null, end: null, stagesKnown: true,
 	uncounted: false, stepToEnd: false, panicTextFrom: -1, jitPlanned: false, ffHeld: false,
 	textSeen: 0, idleMs: 0, irq0: 0, irq0Known: true,
+	// A3l: the stepping time of the count line and the instructions stepped
+	// in it, which were the page's and stayed another boot's after a
+	// Restore; where a Run to has stopped: [address, count] (a new list
+	// each time, as the record's copies are short).
+	countMs: 0, countSteps: 0, ranTo: [],
 };
 
 class StepperBase {
@@ -83,6 +88,9 @@ class StepperBase {
 		this.textSeen = 0;       // TEXT_* lines written so far
 		this.vgaDirty = false;
 		this.milestones = [];    // { text, found: null | {...} }
+		this.countMs = 0;        // stepping time spent counting
+		this.countSteps = 0;     // instructions stepped in that time
+		this.ranTo = [];
 		// How the entry was reached: "ff" (the fast-forward), "restored" or "".
 		this.entryHow = "";
 		// false after restoring an older record that does not say which
@@ -263,6 +271,12 @@ class StepperBase {
 	// R2: the stepper is back at a count it has recorded past.
 	behind() { return this.steps < this.ahead; }
 
+	// A3l: the stop that the recorded run makes next (stepped back before
+	// its prompt or its end), or Infinity.
+	stopAhead() {
+		return Math.min(Infinity, ...this.future.filter((f) => f.key === "prompt" || f.key === "end").map((f) => f.steps));
+	}
+
 	// A3b: this run has an end ahead of it, recorded or dropped when the run
 	// went another way (a patch, a restored snapshot).
 	endAhead() { return !this.end && (!!this.stepToEnd || this.future.some((f) => f.key === "end")); }
@@ -418,7 +432,8 @@ class StepperBase {
 			this.future = [];
 			this.tip = null;
 			this.way = tip.way;
-			for (const key of ["stepToEnd", "ffHeld", "panicTextFrom", "panicEntered", "sinceEntry", "entryKnown", "entryHow"])
+			for (const key of ["stepToEnd", "ffHeld", "panicTextFrom", "panicEntered", "sinceEntry", "entryKnown", "entryHow",
+				"countMs", "countSteps", "ranTo"])
 				this[key] = tip[key];
 			if (entryPhase !== tip.entryPhase)
 				setEntryPhase(tip.entryPhase);

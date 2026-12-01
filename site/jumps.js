@@ -16,7 +16,7 @@
 // them in the listings is jumpview.js's.
 
 import { hex, escHtml } from "./util.js";
-import { disasm, symbols, stepper, api } from "./page.js";
+import { disasm, symbols, stepper, noDebugger, api } from "./page.js";
 import { asmTargetName } from "./asmnames.js";
 
 // Kinds, as stored by the stepper (a bit per kind in a path's mask).
@@ -315,7 +315,7 @@ const jumpSeen = (list) => list.reduce((n, e) => n + e.count, 0);
 // Why observed paths may be missing: nothing stepped, or v86's JIT ran.
 function jumpsJitNote() {
 	if (!stepper)
-		return "nothing has run yet";
+		return noDebugger().replace(/^T/, "t") || "nothing has run yet";
 	const where = [stepper.jitBeforeEntry ? "the fast-forward to the kernel entry" : "", stepper.jitAfterEntry ? "full speed or a Run to" : ""]
 		.filter(Boolean).join(" and ");
 	return where ? "v86's JIT ran " + where + " and records no paths, so paths taken there are missing" : "";
@@ -347,7 +347,7 @@ function jumpNoneText(P) {
 		"No path leads here: nothing jumps or calls to this instruction, and the one before it does not fall through.",
 		"Checked in the whole disassembly. Its address is not stored anywhere in the kernel either (no function pointer, jump table or exception fixup).",
 	];
-	lines.push(!stepper ? "Nothing has run yet." :
+	lines.push(!stepper ? (noDebugger() || "Nothing has run yet") + "." :
 		"It has not run while stepping, and no jump into it has been seen" +
 		(jit && jit.startsWith("v86") ? "; " + jit.replace("paths taken there are missing", "code run there is not known") : "") + ".");
 	if (!P.local)

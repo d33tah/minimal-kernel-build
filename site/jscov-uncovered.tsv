@@ -33,7 +33,6 @@ buildmap.js	52	e158c7c3	more than 400 file texts kept in one page: the suites se
 buildmap.js	112	b8d99835	more than 64 line maps in one page: the suites map a few texts
 calltree.js	27-30	e5880000	drawTree without a stepper: as line 326 (graphTick needs one, and a tree toggle exists only in a tree drawn from one)
 calltree.js	150-152	621631a0	drawTop without a stepper: as line 326
-coverage.js	79	f3de9a2d	sometimes: the tint note before any kernel ran: only when the Source tab draws before the boot started; ran up to run 43925425362, not in 43965158938, where the page fetches kernels.json and v86.wasm while it sets itself up (R3) and the boot comes earlier
 coverage.js	145	9c0c91df	a kernel whose file list is not read (yet), or has none (an imported vmlinux has no Rebuild and boot): the suites rebuild shipped kernels after their Source tab read files.json
 coverage.js	151	442705c3	a rebuild of a kernel that recorded nothing: every rebuild in the suites follows a boot that ran (stepped, or with the JIT, which still records the entry)
 coverage.js	167	4dfa9305	more than 8 builds recorded in one page: rebuildmap makes 5
@@ -245,7 +244,6 @@ hpelf.js	669	b0ccabb7	the same, told apart by the unit's file (types.json)
 hpelf.js	671	2ec36e6c	a name still ambiguous after those: no suite case
 hpelf.js	684	e52b096c	a kit compile command without -o: every kit object's command has one
 jumps.js	151	bcf50add	a stub array symbol without a size: the shipped symbols.json give early_idt_handler_array, irq_entries_start and spurious_entries_start their sizes (checked)
-jumps.js	318	925c71a0	jumpsJitNote before a stepper exists: its callers draw a listing with instructions (the Page tab's jump line, Code at EIP, the path lists), and since the Page tab is mounted when first shown (A1) no suite shows one before boot makes the stepper; before A1 the hidden Page listing was drawn too
 jumpview.js	215	86f60b84	removing the arcs' svg when a listing box is drawn again without arcs or stubs: not reached by the jumps walks (each listing that had arcs is next drawn with arcs)
 jumpview.js	324-325	70f8592d	a path whose other end has no physical address: every recorded and static transfer of the shipped kernels lands in RAM
 jumpview.js	342	fcf87860	the "no direct path" note in a list of paths into an instruction: not reached by the suites' lists (those with paths in have direct ones)
@@ -311,7 +309,6 @@ rebuild.jsx	411-412	0f132132	the rebuilt kernel cannot be loaded: parseSymbolFil
 rebuild.jsx	524	db4f8280	a kernel chosen while the rebuilt one's data files are made (a race of under a second for hello; the tests wait for the files)
 replay.js	165	8b8d40d8	inputFlush for a stepper that is not the machine's, or before inputBoot: every caller passes the current stepper after the boot set INPUT.send
 replay.js	271-273	1af88ed7	inputTaint during a replay: its callers stop the replay first (replayStop in doStep, revRun, restore) or cannot run while one is active
-replay.js	285	86e61d47	inputReset for another stepper: the save and checkpoint paths pass the current one
 replay.js	287	867c6556	a snapshot save or a JIT checkpoint during a replay: JIT checkpoints are off during replays (revJitTick) and no test saves mid-replay; the replayStop path itself is checked for Step and Step back
 replay.js	301	366a13b0	Restore during a replay: reachable (Restore while a replay runs) but not in a test yet; replayStop itself is checked for Step and Step back
 replay.js	348	f0d1623c	a scancode on the real-time clock or for a replaced machine: no test types on real time
@@ -327,20 +324,20 @@ reverse.js	214-216	89958298	the previous checkpoint's pack failing: the worker p
 reverse.js	259	6c521c2c	stepping at a slow-motion speed (Continue at a stepping speed) while stepped back into a JIT stretch: Step uses revStepTo there; the tests go on from a step back with Step (jitrev) or the JIT (reverse jit)
 reverse.js	267-272	34884b8b	a JIT stretch and a stepped one starting at the same count: needs a mode switch with no instruction between
 reverse.js	303-304	20535a87	the stepping driver's room while stepped back with a JIT stretch ahead: as 234, Continue at a stepping speed after stepping back into a run the JIT went on with
-reverse.js	346	1887fa36	revJitTick's branch: revJit, earlier in the same slice, already branched, so behind() is false here
-reverse.js	358	124e5962	revTrim with no full checkpoint after the first: the first of every group is full and trimming starts only with more than a group
-reverse.js	362	e0870e4f	the cached checkpoint trimmed away: the cache holds a recent checkpoint and trimming drops the oldest group
-reverse.js	386	8d29e6bc	a delta checkpoint whose base was trimmed: revTrim drops whole groups up to the next full one, so bases go with their deltas
-reverse.js	403	97d6f6d3	a boot during the worker's unpack of a checkpoint: a race
-reverse.js	468	6250f926	the JIT running no instruction from a running CPU: v86's main_loop always runs at least one
-reverse.js	485-486	c8794090	as 434 for a stepped re-run
-reverse.js	492	97d6f6d3	a boot during a long reverse operation's yield: a race
-reverse.js	506	1d380376	a reverse button while one runs or without a machine: the buttons are disabled then (revRender)
-reverse.js	510-513	04553ff5	a reverse button without history: disabled then (revRender); only a click racing a revReset reaches it
-reverse.js	527-529	036f45b6	a reverse operation throwing: only the defensive errors listed here (lost base, replaced machine, JIT not getting on)
-reverse.js	551	7de4cda5	Step back at the history's start: the buttons are disabled when the count is not past the first checkpoint, and the count only grows between that render and a click
-reverse.js	591	eca7ac10	revStepTo with nothing ahead: doStep and Continue call it only when stepped back with the JIT ahead (revNeedsJit)
-reverse.js	708	1d380376	Back to without a machine or while busy: the button is disabled then
+reverse.js	350	1887fa36	revJitTick's branch: revJit, earlier in the same slice, already branched, so behind() is false here
+reverse.js	362	124e5962	revTrim with no full checkpoint after the first: the first of every group is full and trimming starts only with more than a group
+reverse.js	366	e0870e4f	the cached checkpoint trimmed away: the cache holds a recent checkpoint and trimming drops the oldest group
+reverse.js	390	8d29e6bc	a delta checkpoint whose base was trimmed: revTrim drops whole groups up to the next full one, so bases go with their deltas
+reverse.js	407	97d6f6d3	a boot during the worker's unpack of a checkpoint: a race
+reverse.js	472	6250f926	the JIT running no instruction from a running CPU: v86's main_loop always runs at least one
+reverse.js	489-490	c8794090	as 434 for a stepped re-run
+reverse.js	496	97d6f6d3	a boot during a long reverse operation's yield: a race
+reverse.js	510	1d380376	a reverse button while one runs or without a machine: the buttons are disabled then (revRender)
+reverse.js	514-517	04553ff5	a reverse button without history: disabled then (revRender); only a click racing a revReset reaches it
+reverse.js	531-533	036f45b6	a reverse operation throwing: only the defensive errors listed here (lost base, replaced machine, JIT not getting on)
+reverse.js	555	7de4cda5	Step back at the history's start: the buttons are disabled when the count is not past the first checkpoint, and the count only grows between that render and a click
+reverse.js	595	eca7ac10	revStepTo with nothing ahead: doStep and Continue call it only when stepped back with the JIT ahead (revNeedsJit)
+reverse.js	712	1d380376	Back to without a machine or while busy: the button is disabled then
 run.js	87	4bf395d6	resume() while no machine is ready or a reverse step is busy: the controls are disabled then; a race between Continue and Boot
 run.js	103	201c4cbc	Continue along the recorded run that did not get to its end: the machine was replaced meanwhile, or the re-run failed (reverse.js revRun says so); no test makes a re-run fail there
 run.js	115-117	cf8b4bc3	a replay whose inputs end exactly as Continue resumes it (the run's end due at that count): a timing that a replay file cannot pin to a Continue

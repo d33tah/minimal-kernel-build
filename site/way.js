@@ -471,18 +471,22 @@ const TIMER_TEXT = " (Stepping and the JIT deliver the timer's interrupts at oth
 
 // What Continue would make of this run, or null: { why, text, entry }
 // (entry: at the kernel entry, the fast-forward runs or waits to go on).
-// Nothing before the first instruction: there the controls are the boot's.
+// Before the first instruction the controls are the boot's; keys that wait
+// there are not.
 function wayPending(st) {
 	if (replaying() || runState !== "paused")
 		return null;
 	const plan = wayPlan(st), run = plan.run, w = run.way, next = plan.kind, last = wayLast(run), undo = clockUndo(run);
-	if (!last.kind || (run.end && (run !== st || st.dead())) || (plan.stops && plan.again !== "stop"))
+	const keys = api.step.inputsWaiting() && !wayPast(run) ? { why: "keys", entry: false, text: "the typed keys go in" } : null;
+	if (!last.kind)
+		return keys;
+	if ((run.end && (run !== st || st.dead())) || (plan.stops && plan.again !== "stop"))
 		return null;
 	const entry = last.kind === "ff" && (ffActive || plan.ff);
 	if (clockPicked() && !wayPast(run) && !(undo && undo.was.mips === api.machine.clockMips()))
 		return { why: "clock", entry, text: "the clock changes to " + clockName(MSET.clock) };
-	if (api.step.inputsWaiting() && !wayPast(run))
-		return { why: "keys", entry: false, text: "the typed keys go in" };
+	if (keys)
+		return keys;
 	const t = entry ? (next === w.boot ? null : { why: next }) : plan.again === "stop" ? null :
 		turnFor(run, next, run.jitMid || next !== "jit", last);
 	return t && { why: t.why, entry, text: t.why === "step" ? "it is stepped" : t.why === "jit" ? "the JIT runs it" :

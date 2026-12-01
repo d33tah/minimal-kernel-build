@@ -12,7 +12,7 @@
 
 import { memo, useLayoutEffect } from "react";
 import { hex } from "./util.js";
-import { stepper, symbols, api } from "./page.js";
+import { noDebugger, stepper, symbols, api } from "./page.js";
 import { useController, DomNodes } from "./ui.jsx";
 import { SRCV, SWV, EDBAR, EDSTATE } from "./srcview.js";
 import { srcPanel, closeSource, openSourceFile, openSourceLine, fileLines, srcBodyClick, srcSwPick } from "./source.js";
@@ -245,7 +245,7 @@ function srcAddrsView(path, pick, start) {
 						(fns.size > 1 ? " in " + fns.size + " functions (inlined copies)" : "") +
 						(r.calls.length ? ", " + r.calls.length + " range" + (r.calls.length === 1 ? "" : "s") + " of code inlined by a call on it" : "") + ". "}
 					<button id="src_runto" type="button" disabled={!stepper} onClick={() => api.step.runToLine(where)}
-						title={!stepper ? "Boot a kernel first" : "Run until the kernel reaches the first of this line's " + r.bps.length +
+						title={!stepper ? noDebugger() || "Boot a kernel first" : "Run until the kernel reaches the first of this line's " + r.bps.length +
 							" breakpoint address" + (r.bps.length === 1 ? "" : "es") + " (the is_stmt rows of the line table, and where each inlined call starts)" +
 							(r.noStmt ? ". This line table has no is_stmt flags: every range's start counts" : "")}>{"Run to " + where}</button>
 				</div>

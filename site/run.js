@@ -103,7 +103,7 @@ async function resume(now = false) {
 			return;
 		if (plan.stops) {
 			setCounting(false);
-			await pause(dbgStatusText() + " " + (stepper.end ? endText() : "At the (initramfs) prompt."));
+			await pause((stepper.end ? endText() : "At the (initramfs) prompt.") + " " + dbgStatusText());
 			return;
 		}
 	}

@@ -624,9 +624,9 @@ svg.jarcs { position: absolute; left: 0; top: 0; pointer-events: none; overflow:
 /* Live status lines change many times a second: keep their size fixed so the
    layout under them does not jump (long symbol names are cut with an ellipsis,
    the full text is in the title). */
-/* 14rem: with less room left on the run bar's line it takes a line of its
-   own, so its file:line is not cut (A1b). */
-#dbg_state { display: flex; flex: 1 1 14rem; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; }
+/* A line of its own: it got what the pickers left of theirs, its file:line
+   was cut (A1b) and then its function ("native_halt...", A3l). */
+#dbg_state { display: flex; flex: 1 1 100%; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; }
 #dbg_state .sttext { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #dbg_state .stloc { flex: none; }
 #count_info { min-height: 3.9em; }
@@ -810,9 +810,6 @@ button.rbgo:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
    the run controls wrap to its right edge, where the toggle is, so they keep
    its column free (A3g: the toggle sat over the speed picker at 844x390). */
 body:has(> .srcpanel:not([hidden])) .runbar { padding-right: 3.4rem; }
-/* A3l: the state has a row of its own there (at 1280 it got what the
-   pickers left of theirs, and "native_halt..." was cut). */
-body:has(> .srcpanel:not([hidden])) #dbg_state { flex-basis: 100%; }
 @media (min-width: 641px) {
 	body:has(> .srcpanel:not([hidden])) #kernel { max-width: calc(100vw - min(46rem, 50vw) - 24px - 3.4rem); }
 }

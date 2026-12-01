@@ -37,18 +37,44 @@ def open_details(page):
     page.evaluate("() => { for (const d of document.querySelectorAll('.panel:not([hidden]) details:not([open])')) d.open = true; }")
 
 
-def nr_state(page, shots, problems, how):
-    """Beside the panel, after a Restore of a counted run's end, the state's
-    function name is whole ("native_halt..." was cut, A3l)."""
-    row = snap_save(page, 1, False)["rows"][0]["id"]
-    snap_click(page, f"#snapshots tr[data-id='{row}'] button.restore", False)
-    wait_for(lambda: page.get_attribute("#snap_status", "data-restored") == row, 60)
-    show_tab(page, "machine")
-    page.wait_for_timeout(800)
-    cut = page.evaluate("(() => { const e = document.querySelector('#dbg_state .sttext'); return [e.textContent, e.scrollWidth, e.clientWidth]; })()")
-    page.screenshot(path=str(shots / f"narrow-{how.replace(' ', '-')}-restored.png"))
-    if cut[1] > cut[2] + 1 or "native_halt" not in cut[0]:
-        problems.append(f"{how} with the Source panel, restored: the state {cut[0]!r} takes {cut[1]} px of {cut[2]}")
+def nr_state(page, base, shots, problems, name, scheme, phone):
+    """After a Restore of a run's end, the state's function name is whole
+    ("native_halt..." was cut beside the panel at 1280 after a counted run,
+    and without it at 844x390 after the JIT's: the pickers' texts leave it
+    other widths; A3l). On a phone the panel is a sheet over the page."""
+    def check(how):
+        show_tab(page, "machine")
+        page.wait_for_timeout(800)
+        cut = page.evaluate("(() => { const e = document.querySelector('#dbg_state .sttext'); "
+                            "return [e.textContent, e.scrollWidth, e.clientWidth]; })()")
+        page.screenshot(path=str(shots / f"narrow-{name}-{scheme}-{how.replace(' ', '-')}-restored.png"))
+        if cut[1] > cut[2] + 1 or "native_halt" not in cut[0]:
+            problems.append(f"{name} {scheme} {how} the Source panel, restored: the state {cut[0]!r} takes {cut[1]} px of {cut[2]}")
+
+    def close():
+        page.locator(".srcpanel button", has_text="Close").first.click()
+        if not wait_for(lambda: page.locator(".srcpanel:not([hidden])").count() == 0, 10):
+            problems.append(f"{name} {scheme}: the Source panel did not close")
+
+    def restore(n):
+        row = snap_save(page, n, phone)["rows"][-1]["id"]  # the one just saved
+        snap_click(page, f"#snapshots tr[data-id='{row}'] button.restore", phone)
+        if not wait_for(lambda: page.get_attribute("#snap_status", "data-restored") == row, 60):
+            problems.append(f"{name} {scheme}: the snapshot {row} was not restored")
+
+    if name == "390":
+        close()
+    restore(1)
+    if name != "390":
+        check("with")
+        close()
+    check("without")
+    page.goto("about:blank")
+    page.goto(f"{base}/index.html?kernel={MINI}&speed=full&count=0", timeout=120000)
+    if not wait_for(lambda: page.evaluate("!!window.MKB && !!MKB.stepper && !!MKB.stepper.end && MKB.runState === 'paused'"), 120, 0.2):
+        problems.append(f"{name} {scheme}: the JIT's run did not end")
+    restore(2)
+    check("JIT, without")
 
 
 def nr_tabs(browser, base, shots, problems, r, size, scheme):
@@ -101,8 +127,7 @@ def nr_tabs(browser, base, shots, problems, r, size, scheme):
                     page.evaluate("window.scrollBy(0, -120)")
                     page.wait_for_timeout(150)
                     page.screenshot(path=str(shots / f"{shot}-2.png"))
-        if name == "1280":
-            nr_state(page, shots, problems, f"{name} {scheme}")
+        nr_state(page, base, shots, problems, name, scheme, phone)
         if errors:
             problems.append(f"{name} {scheme}: page errors: {errors[:3]}")
     finally:

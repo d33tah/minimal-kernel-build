@@ -9,7 +9,7 @@ import json
 import re
 
 import jscov
-from tests.browser.common import show_tab, wait_for
+from tests.browser.common import open_page, show_tab, wait_for
 from tests.browser.hprun import DEBIAN, MINI, steps
 from tests.browser.pickway import ANOTHER
 from tests.browser.preentry import STOPPED_JS
@@ -17,7 +17,7 @@ from tests.browser.rndnodbg import no_debugger_texts, no_exports
 from tests.browser.rndway import stored_stops
 from tests.browser.ways import still
 from tests.browser.wholerun import HOLD_JS, Page, boot, run_cases, shown
-from tests.browser.rndops import PATCH_JS, initrd_file
+from tests.browser.rndops import DEAD_RE, PATCH_JS, initrd_file
 
 INITRD_DEBIAN = "debian-6.1-686-initrd"
 TIME_RE = re.compile(r"[\d.]+ s of JavaScript stepping time")
@@ -131,7 +131,18 @@ def wl_slow_bookmark(browser, base, problems, r):
 def wl_keys(browser, base, problems, r):
     """Keys typed before the stop: the page says before Continue that they
     go in, then from where the run can be another one, and at the stop
-    whether it is. Typed after the stop they make nothing of it."""
+    whether it is. Also at the reset vector (rndway seed 1022 of A3l)."""
+    with Page(browser, base, MINI, boot(paused=1, speed="1000000", count=0), problems, "typed at the reset vector") as row:
+        foretold(row, "at the reset vector", r, quiet=True)
+        row.act("keys:ab", 60)
+        v = foretold(row, "keys wait at the reset vector", r, quiet=False)
+        if "the typed keys go in" not in v["count"]:
+            row.bad(f"keys wait at the reset vector: {v['count'][:400]!r}")
+        row.act("step", 60)
+        said = row.view()["count"]
+        r["typed at reset"] = said
+        if "keys typed at 0" not in said:
+            row.bad(f"typed at the reset vector: {said[:400]!r}")
     with Page(browser, base, MINI, boot(paused=1, speed="1000000"), problems, "typed keys") as row:
         row.act("stepn:1000000", 60)
         at = steps(row.page)
@@ -262,6 +273,11 @@ def wl_back_from_end(browser, base, problems, r):
                 row.bad(f"the menu said {v['full']!r}, Continue ran {ran}")
             if shown(row) != end:
                 row.bad(f"Continue went to {shown(row)}, the run had ended at {end}")
+            # The box over the screen cuts a long text: where it stopped comes first.
+            show_tab(row.page, "debugger")
+            r[name + ", said"] = said = row.page.inner_text("#dbg_status")
+            if not said.startswith("Halted") or "Continue: forward" not in said:
+                row.bad(f"after Continue to the recorded end: {said!r}")
 
 
 CUT_JS = """(n) => new Promise((done) => { const was = MKB.stepper, t = setInterval(() => {
@@ -316,6 +332,44 @@ def wl_replay_cut(browser, base, problems, r):
         r[name] = out
 
 
+JIT_HOLD_JS = """() => new Promise((done) => { const was = MKB.stepper, t = setInterval(() => {
+    const st = MKB.stepper;
+    if (!st || st === was || MKB.runState !== 'jit' || MKB.ffActive || st.sinceEntry < 0) return;
+    clearInterval(t);
+    document.getElementById('dbg_pause').click();
+    done(st.steps); }, 0);
+  document.getElementById('boot').click(); })"""
+MODES_JS = "MKB.INPUT.log.filter((e) => e.mode).map((e) => [e.mode, e.at])"
+
+
+def wl_replay_modes(browser, base, problems, r):
+    """The JIT, a Step in the middle, the JIT again: the replay changes from
+    the JIT to stepping at that count too, and ends as it was recorded."""
+    with Page(browser, base, MINI, boot(count=0), problems, "replay modes") as row:
+        row.act("toend", 120)
+        show_tab(row.page, "machine")
+        row.page.evaluate(JIT_HOLD_JS)
+        still(row.page)
+        at = steps(row.page)
+        row.act("stepn:1000", 60)
+        row.act("toend", 120)
+        want, modes = steps(row.page), row.page.evaluate(MODES_JS)
+        r["recorded"] = [at, want, modes]
+        if [m for m, _ in modes] != ["jit", "stepped", "jit"] or not modes[0][1] < modes[1][1] < want:
+            row.bad(f"the run's modes are {modes}, paused at {at:,}, end {want:,} (test setup)")
+            return
+        show_tab(row.page, "snapshots")
+        row.page.evaluate("""() => { window.SEEN = []; let was = ''; setInterval(() => {
+            if (MKB.runState !== was) window.SEEN.push(was = MKB.runState); }, 0);
+          document.getElementById('run_status').setAttribute('data-replay', ''); }""")
+        row.page.click("#run_replay")
+        wait_for(lambda: row.page.get_attribute("#run_status", "data-replay") in ("match", "differs", "error"), 120, 0.1)
+        still(row.page)
+        r["replayed"] = [steps(row.page), row.page.evaluate(MODES_JS), row.page.evaluate("window.SEEN"), row.page.inner_text("#run_status")]
+        if row.page.get_attribute("#run_status", "data-replay") != "match" or steps(row.page) != want or row.page.evaluate(MODES_JS) != modes:
+            row.bad(f"the replay of {modes} to {want:,}: {r['replayed']}")
+
+
 def wl_no_debugger(browser, base, problems, r):
     """Without the debugger nothing says that no machine runs, a replay is
     refused and not left as running, a snapshot has no count (item 7)."""
@@ -335,6 +389,26 @@ def wl_no_debugger(browser, base, problems, r):
         page.wait_for_timeout(1000)
         bad = []
         r["tabs"] = no_debugger_texts(page, bad)
+        # Code in the Page tab: why its paths may be missing.
+        show_tab(page, "memory")
+        open_page(page, 0x100)
+        wait_for(lambda: page.locator("#listing .ins").count() > 5, 30, 0.2)
+        page.wait_for_timeout(500)
+        r["Page tab"] = [page.locator("#listing .ins").count(), page.inner_text("#tab-page")[:300] if page.locator("#tab-page").count() else ""]
+        if r["Page tab"][0] <= 5:
+            bad.append(f"the Page tab lists no code (test setup): {r['Page tab']}")
+        # A line of the Source panel, its Run to button and its coverage.
+        show_tab(page, "source")
+        wait_for(lambda: page.get_attribute("#cov_tree", "data-state") == "ok", 60, 0.2)
+        page.fill("#cov_filter", "exit.c")
+        page.wait_for_timeout(600)
+        page.click('#cov_tree .covrow[data-kind="file"][data-path="kernel/exit.c"] .covname')
+        page.wait_for_timeout(2500)
+        panel = page.evaluate("""() => { const p = document.querySelector('.srcpanel'); return [p.innerText,
+          ...[...p.querySelectorAll('[title]')].map((e) => e.title)]; }""")
+        r["Source panel"] = [t[:160] for t in panel if DEAD_RE.search(t)]
+        if r["Source panel"] or not any("exit.c" in t for t in panel):
+            bad.append(f"the Source panel says {r['Source panel']}")
         show_tab(page, "machine")
         r["clock line"] = page.evaluate("""() => [...document.querySelectorAll('#vclock, #guest_in')].map((e) => [e.id, e.textContent.trim(),
           !!e.getClientRects().length])""")
@@ -431,6 +505,21 @@ def wl_run_to_again(browser, base, problems, r):
         again("restored", True)
 
 
+def wl_run_to_back(browser, base, problems, r):
+    """Stepped back from the end, a Run to with the JIT goes another way to
+    another end: none of what was recorded ahead comes back (rndway seed
+    1153 of A3l: "panic, stopped" at 2,129,674 on a machine at 2,129,683)."""
+    with Page(browser, base, MINI, boot(paused=1), problems, "Run to after a Step back") as row:
+        row.act("toend", 120)
+        first = shown(row)
+        for op in ("backn:5000", "runto:rest_init"):
+            row.act(op, 120)
+        v = row.check("Run to", None)
+        r["ends"] = [first["rows"].get("panic, stopped"), v["rows"][-2:], v["end"], v["count"][:300]]
+        if v["steps"] == first["steps"]:
+            row.bad(f"the Run to ended at {v['steps']:,} too (test setup)")
+
+
 def wl_run_to_text(browser, base, problems, r):
     """Run to from the reset vector where nothing of it ran under the JIT:
     the count line does not say both that it was stepped and that a Run to
@@ -467,7 +556,7 @@ def prompt_back(row, n, want, r):
             return
         text = row.page.inner_text("#vm_reason")
         r[f"{how} {n:,}, stopped"] = text
-        if "prompt" not in text:
+        if not text.startswith("At the (initramfs) prompt. Continue: forward"):
             row.bad(f"stopped at the prompt, the screen says {text!r}")
 
 
@@ -493,7 +582,7 @@ def wd_replay_cut(browser, base, problems, r):
 
 def suite_willrun(ctx):
     return run_cases(ctx, "willrun", (wl_same_size, wl_slow_bookmark, wl_no_crypto, wl_box_time, wl_keys, wl_patch_ahead, wl_back_from_end, wl_replay_cut,
-                                      wl_no_debugger, wl_unique, wl_run_to_again, wl_run_to_text))
+                                      wl_replay_modes, wl_no_debugger, wl_unique, wl_run_to_again, wl_run_to_back, wl_run_to_text))
 
 
 def suite_willrun_debian(ctx):

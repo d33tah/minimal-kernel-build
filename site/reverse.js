@@ -337,9 +337,13 @@ function revJit(st) {
 	if (REV.st !== st)
 		revReset("");
 	if (ffActive || replayActive() || !CLOCK.virtual) {
+		// A3l: after stepping back, what is recorded ahead is another run's
+		// (its end came back on a machine that had gone past it).
+		const why = (ffActive ? "a fast-forward or Run to with breakpoints" : replayActive() ? "a replay" : "the real-time clock") +
+			" ran the JIT at instruction " + num(st.steps);
+		revBranch(st, why);
 		if (REV.cps.length)
-			revReset((ffActive ? "a fast-forward or Run to with breakpoints" : replayActive() ? "a replay" : "the real-time clock") +
-				" ran the JIT at instruction " + num(st.steps));
+			revReset(why);
 		return;
 	}
 	if (st.behind() || INPUT.redo.length)

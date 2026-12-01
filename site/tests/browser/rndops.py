@@ -51,7 +51,7 @@ CUT_JS = """(n) => new Promise((done) => { const was = MKB.stepper, t0 = Date.no
 CONTINUE_RE = re.compile(r"Continue (can make|makes) this another run|From the kernel entry on this (can be|is) another run")
 WENT_RE = re.compile(r"another run|went another way")
 TIME_RE = re.compile(r"[\d.]+ s of JavaScript stepping time")
-DEAD_RE = re.compile(r"No kernel is running|no kernel is running|No machine running|no machine\b|Replaying [a-z]")
+DEAD_RE = re.compile(r"[Bb]oot a kernel (first|to )|[Nn]othing has run yet|No kernel is running|no kernel is running|No machine running|no machine\b|Replaying [a-z]")
 
 # Contradictions in one count line.
 PAIRS = (("counters stopped there", "Counting"), ("Counting is off", r"Counting \(paused\)"),

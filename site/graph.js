@@ -16,7 +16,7 @@
 
 import { realNow } from "./clock.js";
 import { $, hex, num } from "./util.js";
-import { runState, tab, image, api } from "./page.js";
+import { noDebugger, runState, tab, image, api } from "./page.js";
 import { frStartAt, frEndAt, frSmallAt } from "./frames.js";
 import { STEP_CONST } from "./stepper.js";
 import { dbgHas } from "./dbginfo.js";
@@ -534,7 +534,7 @@ function graphStatus() {
 	const st = G.stepper;
 	const nodes = st ? st.nodeOrder.length : 0, edges = st ? st.edges.size : 0, frames = st ? st.fr.n : 0;
 	const depth = st ? timelineDepth(st) : null;
-	const text = !st ? "No stepper for this kernel." :
+	const text = !st ? (noDebugger() || "No stepper for this kernel") + "." :
 		num(st.fr.n - st.contFrames) + " calls" +
 		(st.contFrames ? " (plus " + num(st.contFrames) + " continuations of calls resumed after a task switch, in " + st.taskCount + " tasks)" : "") +
 		", " + nodes + " symbols, " + edges + " transitions recorded" +

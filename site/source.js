@@ -17,7 +17,7 @@
 // srctext.js's, the links srclinks.js's, the switcher's lists srcswitch.js's.
 
 import { escHtml } from "./util.js";
-import { stepper, runState, image, api, provide } from "./page.js";
+import { noDebugger, stepper, runState, image, api, provide } from "./page.js";
 import { dwarfEachLine } from "./dwarftables.js";
 import { dbgFrames, dbgFiles, dbgWhere, dbgChainText, dbgTableAt, DBG, dbgFunction, dbgOnChange } from "./dbginfo.js";
 import { srcFile, srcText, srcStatementView, SRC, srcStatus } from "./srctext.js";
@@ -333,7 +333,7 @@ function renderSourcePanel() {
 	const cov = stepper ? api.source.coverageFor(stepper.kernelLo) : null;
 	SRCV.info = pl.why ? "No line is marked: " + pl.why + ". Source: " + (SRC.info || SRC.mode) + "." :
 		run.size + " of " + code.size + " lines with code have executed (● ran, ○ not yet, ┆ more lines of the statement above or below, not counted)" +
-		(!stepper ? "; boot a kernel to see coverage" : !cov.tint ? "; " + cov.why : cov.partial ? "; v86's JIT has run since the kernel entry and records nothing, so ○ lines may have run" : "") +
+		(!stepper ? "; " + (noDebugger().replace(/^T/, "t") || "boot a kernel to see coverage") : !cov.tint ? "; " + cov.why : cov.partial ? "; v86's JIT has run since the kernel entry and records nothing, so ○ lines may have run" : "") +
 		". Recorded while stepping" + (srcPanel.whole ? ", every function of the file" : "") + "." +
 		(was ? " ◌ ran in the build the coverage tree (Source tab) compares with, not here: " + wasN + " shown." : "") + " Source: " + (SRC.info || SRC.mode) + "." + note;
 	// The title, the outline and the picked line's addresses (above the

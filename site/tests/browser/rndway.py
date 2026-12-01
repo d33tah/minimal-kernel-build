@@ -44,7 +44,7 @@ SEEDS = range(20, 48)
 SEEDS_DEBIAN = range(1, 3)
 # Instructions from each row to the end, in every stepped run of the minified
 # Linux on a virtual clock (on real time the timer interrupts between them
-# vary; a Run to can run the rest under the JIT, whose count of the same
+# vary; a Run to, or the count switched off, can run the rest under the JIT, whose count of the same
 # instructions differs a little from stepping's, here and on 6276ca3ff).
 TO_END = {"Hello, World!": 2372, "Still alive": 502, "exit(0)": 106, "panic() entered": 3}
 
@@ -206,11 +206,13 @@ class Rnd(Row):
         page = self.page
         if not self.cut_model or page.evaluate("MKB.replayActive()"):
             return
-        self.m, self.cut_model = self.cut_model, None
+        recorded, self.cut_model = self.cut_model, None
         self.own = False
         got = page.evaluate("MKB.INPUT.replay ? [MKB.INPUT.replay.ok, MKB.INPUT.replay.why] : [true, '']")
-        if not got[0]:
-            self.m.past = False
+        # Left before its end, the machine is what was done to it since (self.m).
+        if got[0]:
+            self.m = recorded
+        else:
             if not got[1].startswith("stopped"):
                 self.bad(f"a replay paused and gone on with: {got[1]!r} at {steps(page):,}")
 
@@ -385,7 +387,9 @@ class Rnd(Row):
             m.reclocked = m.reclocked or picks["clock"] != (m.first or m.boot)["clock"]
             if stopped and after[0] != before[0] and k in ("stepn", "step", "run", "runto"):
                 m.past = True
-        if k in ("back", "backn") and m.boot["paused"] and after[0] == 0:
+        if after[0] == 0:
+            m.jitted = False  # nothing has run
+        if k in ("back", "backn", "backto") and m.boot["paused"] and after[0] == 0:
             m.first = None
             m.reclocked = False
         if not self.page.evaluate("MKB.CLOCK.virtual"):
@@ -433,7 +437,7 @@ class Rnd(Row):
                 "follows it only to" in page.inner_text("#run_text"):
             return
         self.cut_model = None
-        model, recorded = self.m.copy(), steps(page)
+        model = self.m.copy()
         page.evaluate("document.getElementById('run_status').setAttribute('data-replay', '')")
         at = page.evaluate(CUT_JS, n)
         still(page)
@@ -441,6 +445,8 @@ class Rnd(Row):
         # (The machine is at a point of its run.)
         self.m = model.copy()
         self.m.past = self.m.jitted = False
+        # (The machine can still have been running when Replay was pressed.)
+        recorded = page.evaluate("MKB.INPUT.replay ? MKB.INPUT.replay.run.end.at : -1")
         if at is None and steps(page) != recorded:
             self.bad(f"cut:{n:.0f}: the replay ended at {steps(page):,} of {recorded:,}: {page.inner_text('#run_status')[:300]!r}")
 
@@ -578,7 +584,7 @@ class Rnd(Row):
                 if numbers.get(end[0]) != v["steps"]:
                     bad(f"the end row says {end}")
                 for label, n in TO_END.items():
-                    if not self.m.real and not self.m.ran_to and not self.m.keyed and label in numbers and v["steps"] - numbers[label] != n:
+                    if not (self.m.real or self.m.ran_to or self.m.keyed or self.m.jitted) and label in numbers and v["steps"] - numbers[label] != n:
                         bad(f"row {label!r} says {numbers[label]:,}, {v['steps'] - numbers[label]:,} before the end, not {n}")
                 got = re.search(r"after ([\d,]+) instructions from (the kernel entry|reset)", v["end"])
                 want = None if not got or entry is None else v["steps"] - (entry if got[2] == "the kernel entry" else 0)
@@ -705,6 +711,9 @@ def run_seed(ctx, label, kernel, seed, refs, make, secs):
                 if not differs:
                     rows = {x[0]: (x[1], x[3]) for x in v["rows"] if x[0] != "now"}
                     for k, cells in ref["rows"].items():
+                        # The JIT does not see panic() entered: there the same end is "halted" (seed 1172 of A3l).
+                        if k == "panic, stopped" and k not in rows and m.jitted:
+                            rows[k] = rows.get("halted")
                         if rows.get(k) != cells and "not known (JIT)" not in (rows.get(k) or ("",)) + cells and \
                                 "run by the JIT" not in (rows.get(k) or ("",)) + cells:
                             problems.append(f"seed {seed}: row {k!r} is {rows.get(k)}, in the untouched run {cells}")

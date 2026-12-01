@@ -12,7 +12,7 @@
 // way the Source panel counts it (dwarftables.js dwarfEachLine).
 
 import { num, hex } from "./util.js";
-import { stepper, image, api, provide, state, tab } from "./page.js";
+import { noDebugger, stepper, image, api, provide, state, tab } from "./page.js";
 import { controller } from "./ui.jsx";
 import { download } from "./graph.js";
 import { dwarfEachLine } from "./dwarftables.js";
@@ -76,7 +76,7 @@ function covTree(F, extra = SRC.extra || NO_EXTRA) {
 function covRun(F, peek = false) {
 	const st = stepper;
 	if (!st)
-		return { tint: false, why: "boot a kernel to record what runs" };
+		return { tint: false, why: noDebugger().replace(/^T/, "t") || "boot a kernel to record what runs" };
 	const cov = api.source.coverageFor(st.kernelLo);
 	if (!cov.tint)
 		return cov;

@@ -132,6 +132,11 @@ const toEntry = (st) => (st.entryPhase === undefined ? entryPhase : st.entryPhas
 const wayFull = (st) => (counting || toEntry(st) || st.endAhead() || !wayFree(st) ? "step" : "jit");
 // How the machine goes on from here with the controls as they are.
 const wayNext = (st, speed = MSET.speed) => (speed !== "full" ? "step" : wayFull(st));
+// The boot's own way, at its first instruction: the controls'. Stepping for
+// an end recorded ahead (a snapshot saved after stepping back to the reset
+// vector) is not the boot's: it was taken for the boot's way, and the page
+// said nothing of a run that ended elsewhere (A3l, rndway seed 6233).
+const wayBootNext = (st, speed = MSET.speed) => (speed !== "full" || counting || toEntry(st) || !wayFree(st) ? "step" : "jit");
 
 // The stepper was running to the stop whose text is on the screen, under
 // the JIT (run.js jitExactStop): it goes on stepping there.
@@ -210,7 +215,7 @@ function turnFor(st, kind, clean = true, last = wayLast(st), at = st.steps) {
 	if (kind === "ff")
 		return k === "" && st.within === "ffto" && wayNext(st) === "jit" ? { why: "ffto" } : null;
 	if (k === "") // a replay starts as its run did
-		return replaying() || kind === wayNext(st) ? null : { why: kind };
+		return replaying() || kind === wayBootNext(st) ? null : { why: kind };
 	if (k === "ff") {
 		// Held there and not gone on with: its slices are not repeated.
 		if (st.ffHeld)
@@ -242,7 +247,7 @@ function wayMoved(st, how, from, clean) {
 	const kind = /^ff/.test(st.within) && st.sinceEntry < 0 ? "ff" : /^ff/.test(st.within) ? "bp" : !jit ? "step" : st.within === "bp" ? "bp" : "jit";
 	const last = wayLast(st, from), stop = last.kind === "stop";
 	if (!w.hist.length) {
-		w.boot = replaying() && kind !== "ff" ? kind : wayNext(st);
+		w.boot = replaying() && kind !== "ff" ? kind : wayBootNext(st);
 		w.phase = entryPhase;
 		w.ffBoot = st.within === "ff";
 	}
@@ -479,7 +484,8 @@ function wayPending(st) {
 	const plan = wayPlan(st), run = plan.run, w = run.way, next = plan.kind, last = wayLast(run), undo = clockUndo(run);
 	const keys = api.step.inputsWaiting() && !wayPast(run) ? { why: "keys", entry: false, text: "the typed keys go in" } : null;
 	if (!last.kind)
-		return keys;
+		return keys || (next === wayBootNext(run) || plan.ff ? null :
+			{ why: next, entry: false, text: next === "step" ? "it is stepped" : "the JIT runs it" });
 	if ((run.end && (run !== st || st.dead())) || (plan.stops && plan.again !== "stop"))
 		return null;
 	const entry = last.kind === "ff" && (ffActive || plan.ff);

@@ -16,7 +16,7 @@ from tests.browser.preentry import STOPPED_JS
 from tests.browser.rndnodbg import no_debugger_texts, no_exports
 from tests.browser.rndway import stored_stops
 from tests.browser.ways import still
-from tests.browser.wholerun import HOLD_JS, Page, boot, run_cases, shown
+from tests.browser.wholerun import PRESS_JS, Page, boot, run_cases, shown
 from tests.browser.rndops import DEAD_RE, PATCH_JS, initrd_file
 
 INITRD_DEBIAN = "debian-6.1-686-initrd"
@@ -280,15 +280,6 @@ def wl_back_from_end(browser, base, problems, r):
                 row.bad(f"after Continue to the recorded end: {said!r}")
 
 
-CUT_JS = """(n) => new Promise((done) => { const was = MKB.stepper, t0 = Date.now(), t = setInterval(() => {
-    if (Date.now() - t0 > 600000) { clearInterval(t); done(null); return; }
-    if (!MKB.stepper || MKB.stepper === was || MKB.stepper.steps < n || document.getElementById('dbg_pause').disabled) return;
-    clearInterval(t);
-    document.getElementById('dbg_pause').click();
-    done([MKB.stepper.steps, MKB.stepper.sinceEntry]); }, 1);
-  document.getElementById('run_replay').click(); })"""
-
-
 def cut_replay(row, at, r, secs=120):
     """Replay this run, Pause (pressed inside the page) past count at and
     before the kernel entry; then Continue: it ends as it was recorded."""
@@ -296,7 +287,7 @@ def cut_replay(row, at, r, secs=120):
     recorded, before = steps(page), shown(row)
     show_tab(page, "snapshots")
     page.evaluate("document.getElementById('run_status').setAttribute('data-replay', '')")
-    cut = page.evaluate(CUT_JS, at)
+    cut = page.evaluate(PRESS_JS, ["run_replay", at, 600000, False])
     still(page)
     v = row.view()
     r["paused in the replay"] = [cut, v["steps"], v["full"], v["count"]]
@@ -483,8 +474,10 @@ def wl_run_to_again(browser, base, problems, r):
     with Page(browser, base, MINI, boot(count=0), problems, "Run to again") as row:
         row.act("toend", 120)
         # Pause on the fast-forward, so that rest_init has not run yet.
-        row.page.evaluate(HOLD_JS)
+        at = row.page.evaluate(PRESS_JS, ["boot", 200000, 60000, True])
         still(row.page)
+        if not at or row.page.evaluate("MKB.stepper.sinceEntry") >= 0:
+            row.bad(f"Pause at {at} did not hold the fast-forward (test setup)")
         row.booted(False)
         row.act("runto:rest_init", 120)
         at = steps(row.page)
@@ -507,6 +500,28 @@ def wl_run_to_again(browser, base, problems, r):
         again("at once", True)
         row.act("restore:0", 60)
         again("restored", True)
+
+
+def wl_restored_at_reset(browser, base, problems, r):
+    """Stepped back to the reset vector from the end and saved there, the
+    snapshot keeps the end ahead, and Continue after its Restore steps to it,
+    though the boot's own run is the JIT's: the page said nothing before or
+    at the stop, another one (rndway seed 6233)."""
+    with Page(browser, base, MINI, boot(count=1, paused=1, fastforward=0, clock="100"), problems, "restored at the reset vector") as row:
+        for op in ("count:off", "toend"):
+            row.act(op, 120)
+        untouched = shown(row)
+        for op in ("backto:start_kernel", "save", "boot", "toend", "restore:-1"):
+            row.act(op, 120)
+        v = foretold(row, "restored at 0", r, quiet=False)
+        if v["steps"] != 0 or v["box"]:
+            row.bad(f"restored at {v['steps']:,}, count box {v['box']} (test setup)")
+        row.page.evaluate(RAN_HOOK_JS)
+        row.act("toend", 120)
+        ran, end = row.page.evaluate("window.RAN"), row.view()
+        r["ran, said"] = [ran, end["steps"], end["count"]]
+        if ran["step"] and shown(row) != untouched and ANOTHER not in end["count"]:
+            row.bad(f"stepped to {end['steps']:,} ({ran}), the untouched run ends at {untouched['steps']:,}: {end['count'][:300]!r}")
 
 
 def wl_run_to_back(browser, base, problems, r):
@@ -607,7 +622,7 @@ def wd_stepped_text(browser, base, problems, r):
 
 def suite_willrun(ctx):
     return run_cases(ctx, "willrun", (wl_same_size, wl_slow_bookmark, wl_no_crypto, wl_box_time, wl_keys, wl_patch_ahead, wl_back_from_end, wl_replay_cut,
-                                      wl_replay_modes, wl_no_debugger, wl_unique, wl_run_to_again, wl_run_to_back, wl_run_to_text))
+                                      wl_replay_modes, wl_no_debugger, wl_unique, wl_run_to_again, wl_restored_at_reset, wl_run_to_back, wl_run_to_text))
 
 
 def suite_willrun_debian(ctx):

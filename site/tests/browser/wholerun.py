@@ -131,13 +131,32 @@ def wr_fast_forward(browser, base, problems, r):
         r["end"] = [v["steps"], v["end"]]
 
 
-HOLD_JS = """() => new Promise((done) => { const t0 = Date.now(), t = setInterval(() => {
-  if (Date.now() - t0 > 60000) { clearInterval(t); done(null); return; }
-  if (!MKB.ffActive || !MKB.stepper || MKB.stepper.steps < 200000) return;
-  clearInterval(t);
-  document.getElementById('dbg_pause').click();
-  done(MKB.stepper.steps); }, 1);
-  document.getElementById('boot').click(); })"""
+# Start another machine (button) and press Pause before its kernel entry,
+# past count n (ff: on the fast-forward), where the page yields next after
+# the stepper moved: [count, the entry's], or null after ms. The hooks are on
+# the stepper's class, so they are there before the machine is: run() (it
+# steps), noteJit() (a slice of the JIT, fastforward.js jitChunk) and
+# jumpForget() (a slice run again: a replay's way to the entry). v86's
+# main_loop() is each CPU's own. (A timer had to fire in the 0.3 s that the
+# fast-forward takes: on CI runners it came too late, two cases failed and
+# one waited until the job was cancelled after 6 hours.)
+PRESS_JS = """([button, n, ms, ff]) => new Promise((done, fail) => {
+  const was = MKB.stepper, P = Object.getPrototypeOf(MKB.stepper), names = ['run', 'noteJit', 'jumpForget'];
+  const kept = names.map((k) => [k, Object.hasOwn(P, k), P[k]]);
+  if (kept.some(([, , f]) => typeof f !== 'function')) { fail(new Error('the stepper lacks one of ' + names)); return; }
+  const want = () => MKB.stepper && MKB.stepper !== was && (!ff || MKB.ffActive) && MKB.stepper.steps >= n && MKB.stepper.sinceEntry < 0;
+  let over = false;
+  const end = (v) => { over = true; for (const [k, own, f] of kept) if (own) P[k] = f; else delete P[k]; clearTimeout(limit); done(v); };
+  const limit = setTimeout(() => end(null), ms);
+  const press = () => {
+    const b = document.getElementById('dbg_pause');
+    if (over || !want() || b.disabled) return;
+    b.click();
+    end([MKB.stepper.steps, MKB.stepper.sinceEntry]);
+  };
+  for (const [k, , f] of kept)
+    P[k] = function (...a) { const r = f.apply(this, a); if (!over && want()) queueMicrotask(press); return r; };
+  document.getElementById(button).click(); })"""
 
 
 def wr_ff_held(browser, base, problems, r):
@@ -147,13 +166,13 @@ def wr_ff_held(browser, base, problems, r):
     with Page(browser, base, MINI, boot(count=0, clock="1000"), problems, "a held fast-forward") as row:
         row.act("toend", 120)
         show_tab(row.page, "machine")
-        at = row.page.evaluate(HOLD_JS)
+        at = row.page.evaluate(PRESS_JS, ["boot", 200000, 60000, True])
         still(row.page)
         row.booted(False)
         held = row.page.evaluate("[MKB.stepper.steps, MKB.stepper.sinceEntry, MKB.stepper.ffHeld]")
         r["pressed at, held"] = [at, held]
-        if held[1] >= 0 or not held[2]:
-            row.bad(f"Pause at {at:,} did not hold the fast-forward: {held} (test setup)")
+        if not at or held[1] >= 0 or not held[2]:
+            row.bad(f"Pause at {at} did not hold the fast-forward: {held} (test setup)")
             return
         for what, ops in (("Step", ("step",)), ("Step back, Save, Restore, Step", ("back", "save", "restore:0", "step"))):
             for op in ops:

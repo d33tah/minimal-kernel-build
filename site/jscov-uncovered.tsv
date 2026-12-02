@@ -438,6 +438,7 @@ stepper.js	724	b61b9bc1	as 927-929, in rerun()
 stepper.js	736	01be68f7	rerun() reaching a halt while re-running: the reverse suite's re-runs (hello, minified Linux, Debian before its idle loop) contain no hlt
 stepper.js	748	b61b9bc1	as 927-929, in rerun() after mkb_read_imm8
 stepper.js	758	b61b9bc1	as 927-929, in rerun() after mkb_run
+sw.js	130	16ddd8be	sometimes: keepPage of an index.html from another deploy (pwa's next deploy without its sw.js): the line runs every time, but its block is recorded only where the worker's block coverage started before the worker ran it; in run 46790615589 37 service worker functions ran before it started (jscov: "functions run without block coverage": "service_worker": 37) and the line was not recorded, in 46761493361 and earlier none did and it was
 sw.js	169	d154bd52	sometimes: keepPage skips storing when the storage estimate is above 80% of the quota: a test cannot shrink the origin's quota for a service worker, and the quota follows the runner's free disk (ran in run 43628096699)
 symimport.js	52	1ab3716f	parseElf reads only the ranges elfSlices fetched (header, program and section headers, .shstrtab, .symtab and its string table); an invariant check
 symimport.js	387,389	99da46f4	localStorage throwing while an import is forgotten: storage that throws there is tested elsewhere (the page keeps no data), this catch only logs nothing

@@ -393,7 +393,10 @@ class Rnd(Row):
                 m.past = True
         if after[0] == 0:
             m.jitted = False  # nothing has run
-        if k in ("back", "backn", "backto") and m.boot["paused"] and after[0] == 0:
+        # Back at the reset vector with nothing run (also a replay that ends there), it is as a boot paused there:
+        # the controls at its next move are its boot's, without the fast-forward (seed 7230 of A3l: its clock).
+        if after[0] == 0 and not self.page.evaluate("MKB.stepper.way.hist.length"):
+            m.boot = {**m.boot, "paused": 1}
             m.first = None
             m.reclocked = False
         if not self.page.evaluate("MKB.CLOCK.virtual"):
@@ -721,9 +724,11 @@ def run_seed(ctx, label, kernel, seed, refs, make, secs):
                 if not differs:
                     rows = {x[0]: (x[1], x[3]) for x in v["rows"] if x[0] != "now"}
                     for k, cells in ref["rows"].items():
-                        # The JIT does not see panic() entered: there the same end is "halted" (seed 1172 of A3l).
-                        if k == "panic, stopped" and k not in rows and m.jitted:
-                            rows[k] = rows.get("halted")
+                        # The JIT does not see panic() entered: the same end is "halted" where it ran the last
+                        # part, "panic, stopped" where that was stepped, in either run (seeds 1172, 7277 of A3l).
+                        other = {"panic, stopped": "halted", "halted": "panic, stopped"}.get(k)
+                        if other and k not in rows and other in rows:
+                            rows[k] = rows[other]
                         if rows.get(k) != cells and "not known (JIT)" not in (rows.get(k) or ("",)) + cells and \
                                 "run by the JIT" not in (rows.get(k) or ("",)) + cells:
                             problems.append(f"seed {seed}: row {k!r} is {rows.get(k)}, in the untouched run {cells}")

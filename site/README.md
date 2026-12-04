@@ -1280,6 +1280,18 @@ as a colour emoji (also checked once in Firefox and WebKit):
   the kernel boots, and adds the bookmark to their list. A ★ (gold,
   with a popover naming the bookmark) marks the bookmarked line,
   square, frame, Source tab row and Calls box.
+  A bookmark's Restore, Replay, Switch and link either do it or say why
+  not in the list (A3m; before, some said it only in the Snapshots tab or
+  nowhere): a snapshot taken at another RAM size (the row and Restore name
+  the size; the Switch of another kernel's bookmark boots it at that
+  size), a snapshot deleted (Restore is off and the row says so), a
+  kernel with an initrd (the Switch finds the kernel by its name before
+  " + initrd", and says to pick or clear the initrd where the machine
+  would boot with another one), a run that cannot be replayed here (the
+  list stays open with the reason, also for a run of another initrd),
+  and a link that cannot land (another kernel or initrd, no debugger:
+  the list opens and says so at once, where the jump waited and ended
+  without a word). Suite `bmapply`.
 - **Line to address.** Clicking a line in the Source panel (or a C line
   of a listing, which opens the panel at that line) lists the addresses
   of its code above the source: every range whose line table row is that

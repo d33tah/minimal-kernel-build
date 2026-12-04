@@ -1138,6 +1138,7 @@ jobs:
         - speedline
         - speedasm,runbadge,overlap,memeip,graphopen,srcfiles,srcedit
         - snapdiff,bookmarks,deltasnap
+        - bmapply
         - jitdet,guestin,replay
         - jitsnap
         - jitrev

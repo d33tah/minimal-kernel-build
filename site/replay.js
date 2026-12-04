@@ -483,36 +483,57 @@ function runCheck(run) {
 
 // A3l: without the debugger v86's own loop runs the machine, and the status
 // said "Replaying..." until the next boot.
+const replayOffWhy = () => noDebugger().replace(/^T/, "t") + ", and it is what puts the recorded inputs in at their instructions";
 function replayOff() {
 	INPUT.replay = null;
-	runStatus("Cannot replay: " + noDebugger().replace(/^T/, "t") + ", and it is what puts the recorded inputs in at their instructions.", "error");
+	runStatus("Cannot replay: " + replayOffWhy() + ".", "error");
 }
 
-// Boot the run's kernel with its settings and replay it.
-async function replayRun(run) {
+// The machine's kernel is run's: the replay boots it again.
+const replaySame = (run) => !!image && image.name === run.kernel && (!run.initrd || (!!initrd && initrd.name === run.initrd));
+
+// Why run cannot be replayed here, or "". A3m: the bookmarks list says it
+// where Replay was pressed (it was said only in the Snapshots tab).
+function replayWhy(run) {
 	const why = runCheck(run);
-	if (why) {
-		runStatus("Cannot replay: " + why + ".", "error");
-		return;
-	}
+	if (why)
+		return why;
 	if (noDebugger())
-		return replayOff();
+		return replayOffWhy();
 	const entry = kernels.find((k) => k.name === run.kernel);
-	const same = image && image.name === run.kernel && (!run.initrd || (initrd && initrd.name === run.initrd));
+	const same = replaySame(run);
 	// A kernel rebuilt here (E8): every build has the same name, not the same bytes.
 	const key = api.machine.snapKernelKey();
-	const built = run.kernel.endsWith(RB_SUFFIX);
-	if (built && !(same && (!run.kernelKey || !key || run.kernelKey === key))) {
-		runStatus("Cannot replay: this run is of " + (run.kernelBuild || "a build of " + run.kernel.slice(0, -RB_SUFFIX.length) + " made in the page") +
-			", and the machine has " + (image ? imageLabel() : "no kernel") + ". Rebuild and boot with that build's edits first: the same edits give the same bytes.", "error");
-		return;
-	}
-	if (!entry && !same) {
-		runStatus("Cannot replay: “" + run.kernel + "” is not one of the listed kernels; load that bzImage from disk (Machine tab) first.", "error");
-		return;
-	}
+	if (run.kernel.endsWith(RB_SUFFIX) && !(same && (!run.kernelKey || !key || run.kernelKey === key)))
+		return "this run is of " + (run.kernelBuild || "a build of " + run.kernel.slice(0, -RB_SUFFIX.length) + " made in the page") +
+			", and the machine has " + (image ? imageLabel() : "no kernel") + ". Rebuild and boot with that build's edits first: the same edits give the same bytes";
+	if (!entry && !same)
+		return "“" + run.kernel + "” is not one of the listed kernels; load that bzImage from disk (Machine tab) first";
 	if (!CLOCKS.some(([v]) => v === run.clock))
-		return runStatus("Cannot replay: this page has no clock of " + run.clock + " instructions per microsecond.", "error");
+		return "this page has no clock of " + run.clock + " instructions per microsecond";
+	// A3m: the initrd the replay's boot has (a kernel's own, or one picked
+	// from disk, which a switch keeps). With another one the replay ran on
+	// and said only at its end that it differed.
+	const has = same || (initrd && !initrd.entry) ? (initrd ? initrd.name : null) : entry.initrd ? entry.initrd.split("/").pop() : null;
+	if ((run.initrd || null) !== has)
+		return "the run was booted " + (run.initrd ? "with the initrd “" + run.initrd + "”" : "without an initrd") + ", and its boot here would have " +
+			(has ? "“" + has + "”" : "none") + ": " + (run.initrd ? "pick that initrd (Machine tab) first" : "clear the initrd (Machine tab) first");
+	return "";
+}
+
+// Boot the run's kernel with its settings and replay it. What the status
+// line says when it cannot, else "".
+async function replayRun(run) {
+	const why = replayWhy(run);
+	if (why) {
+		if (noDebugger())
+			replayOff();
+		else
+			runStatus("Cannot replay: " + why + ".", "error");
+		return RUN.status;
+	}
+	const entry = kernels.find((k) => k.name === run.kernel);
+	const same = replaySame(run);
 	// The settings go into the URL (J2's ?rtc= and ?seed=, ?fastforward=,
 	// ?panicbudget= are read from it at boot) and the controls.
 	const p = new URLSearchParams(location.search);
@@ -547,6 +568,7 @@ async function replayRun(run) {
 		setSettings({ kernel: entry.name });
 		await api.machine.loadKernel(entry, mem);
 	}
+	return "";
 }
 
 // The replay went past its run's end: compare with what was recorded.
@@ -743,6 +765,6 @@ function initReplay() {
 provide({ runInputs, inputsAhead, inputsWaiting, replayActive, replayKind });
 
 export { INPUT, replayActive, inputRedo, inputRewind, inputFlush, inputRoom, inputMark, inputClock, runStopped,
-	inputTaint, inputReset, inputRestore, inputBoot, inputPatch, inputPatchHere, runScreenHash, runNow, runCheck, replayRun, replayFinish,
+	inputTaint, inputReset, inputRestore, inputBoot, inputPatch, inputPatchHere, runScreenHash, runNow, runCheck, replayWhy, replayRun, replayFinish,
 	replayEndsBeforeEntry, replayStop,
 	replayAfterStop, runStatus, initReplay, RUN, downloadRun, replayNow, replayFile };

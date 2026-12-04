@@ -52,6 +52,7 @@ import { waySave, wayTurn, wayRestore, wayCountable, isWay, wayBox } from "./way
 import { snapDiff, pageSnapView, renderSnapDiff, setSnapDiff } from "./snapdiff.js";
 import { buildFamily, recFamily, imageLabel } from "./buildmap.js";
 import { dbgStatus } from "./dbgtab.js";
+import { BM } from "./bmdata.js";
 import { setSettings, addRam, setStatus } from "./machtab.js";
 
 let snapDb = null;        // IDBDatabase, or null when this browser has no storage for the page
@@ -61,6 +62,8 @@ let snapPersist = null;   // navigator.storage.persist() result
 let snapEstimate = null;  // navigator.storage.estimate() result
 let snapDelAllTimer = null;
 let snapBase = null;      // the last snapshot saved or restored: { id, kernelKey, ram, hashes }
+let snapListed = false;   // the stored snapshots are in the list (a bookmark's that is not is gone)
+const snapsListed = () => snapListed;
 
 // What the Snapshots tab shows besides the list (snapshotspanel.jsx draws
 // it): the status line (restored: the id of the snapshot a Restore
@@ -79,6 +82,7 @@ function snapNote(text) {
 function snapSay(text) {
 	snapNote(text);
 	SNAP.changed();
+	return text;
 }
 
 // The machine can be saved (boot.js: loaded) or not (a boot starts).
@@ -182,6 +186,7 @@ async function snapUpdateEstimate() {
 
 async function snapLoad() {
 	if (!(await snapOpen())) {
+		snapListed = true;
 		renderSnapshots();
 		return;
 	}
@@ -197,6 +202,7 @@ async function snapLoad() {
 		snapDbWhy = "reading IndexedDB failed: " + ((e && e.message) || e);
 		snapDb = null;
 	}
+	snapListed = true;
 	renderSnapshots();
 	snapUpdateEstimate();
 }
@@ -304,19 +310,25 @@ async function saveSnapshot() {
 	snapUpdateEstimate();
 }
 
-async function restoreSnapshot(s) {
-	if (REV.busy)
-		return;
+// Why s cannot be restored on this machine, or "". A3m: a bookmark's row
+// and its Restore say it too (it said nothing outside this tab).
+function snapRestoreWhy(s) {
 	// A3e: also from a bookmark's Restore.
 	const refused = snapRefused(s);
-	if (refused) {
-		snapSay("“" + s.name + "”: " + refused);
-		return;
-	}
-	if (!emulator || emuRam !== s.ram) {
-		snapSay("“" + s.name + "” was taken with " + kib(s.ram) + " of RAM; boot with that size to restore it.");
-		return;
-	}
+	if (refused)
+		return "“" + s.name + "”: " + refused;
+	if (!emulator || emuRam !== s.ram)
+		return "“" + s.name + "” was taken with " + kib(s.ram) + " of RAM; boot with that size to restore it.";
+	return "";
+}
+
+// Restore s; what the status line says at the end.
+async function restoreSnapshot(s) {
+	if (REV.busy)
+		return snapSay("“" + s.name + "” was not restored: a step back is running. Press Restore again when it has ended.");
+	const why = snapRestoreWhy(s);
+	if (why)
+		return snapSay(why);
 	SNAP.restored = "";
 	snapSay("Restoring “" + s.name + "”...");
 	// A3j: a running machine is paused meanwhile (its next slice ran between
@@ -431,6 +443,7 @@ async function restoreSnapshot(s) {
 	}
 	if (running)
 		api.step.resume(true);
+	return SNAP.status;
 }
 
 async function downloadSnapshot(s) {
@@ -599,6 +612,8 @@ function snapEditEnd(s, name) {
 function renderSnapshots() {
 	snapKernelKey();
 	SNAP.changed();
+	if (BM.snapsChanged)
+		BM.snapsChanged();
 }
 
 // One row of the table: its data attributes, kind and cells.
@@ -665,5 +680,5 @@ function initSnapshots() {
 
 provide({ snapKernelKey, snapKeyDone, snapWorker });
 
-export { snapTx, saveSnapshot, restoreSnapshot, renderSnapshots, initSnapshots, SNAP, snapReady, snapRow,
+export { snapTx, saveSnapshot, restoreSnapshot, snapRestoreWhy, snapsListed, renderSnapshots, initSnapshots, SNAP, snapReady, snapRow,
 	snapStoreView, snapPicker, snapEditName, snapEditEnd, snapDeleteAll, snapDelete, snapSwitch, downloadSnapshot, snapOfBuild };

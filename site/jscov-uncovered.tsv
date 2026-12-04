@@ -17,13 +17,14 @@ bmdata.js	322	13eac78c	the Page tab's ☆ with no page selected: the page follow
 bookmarks.js	136	3bff6978	bmRenderPages without #pages_box: the element is in index.html
 bookmarks.js	144	c9b0b481	a page bookmark beyond the grid (made with more RAM than now): the bookmarks tests keep one RAM size per kernel
 bookmarks.js	182	ab9d9b16	Save in the dialog with no draft: the dialog is open only with a draft
-bookmarks.js	275-277	d9896f10	a pending jump older than two minutes: a kernel that does not run for 120 s (a failed fetch now drops the jump at once)
-bookmarks.js	279	bcdef68a	sometimes: a pending jump while the machine is not ready: it ticks every 300 ms and the switch's boot in the tests is usually ready sooner; on a slow runner a tick comes first (ran in run 43619245589, not in 43588908776, 43600287802, 43602952211, 43605289270, 43611610762)
-bookmarks.js	282	51849c8a	sometimes: a pending bookmark jump for another kernel while the switched machine is not ready yet: bmPendingTick returns and retries; the tests' jumps usually land after the switch is ready (ran in run 43628096699, with 444)
-bookmarks.js	380	33ddae1b	bmNote without #bm_status: the element is in index.html
-bookmarks.js	388	3337b23d	Delete of a bookmark not in the list: each row's ✕ is for a listed bookmark and the list is redrawn on every change
-bookmarks.js	420	96a5c082	a rename finished without a change (Escape or the same name): the tests rename with a new name and Enter
-bookmarks.js	542	6b17f7cd	bmRender without #bm_list: the element is in index.html
+bookmarks.js	303-306	886570a5	a pending jump past its limit (two minutes for a switch, five for a link): a kernel that does not start running that long; a failed fetch drops the jump at once, and a machine of other files or without the debugger ends it with its reason (suite bmapply)
+bookmarks.js	313	bcdef68a	sometimes: a pending jump while the machine is not ready: it ticks every 300 ms and the switch's boot in the tests is usually ready sooner; on a slow runner a tick comes first (ran in run 43619245589, not in 43588908776, 43600287802, 43602952211, 43605289270, 43611610762)
+bookmarks.js	316	7bd28296	sometimes: a pending jump while the kernel's hash is still computed: the SHA-256 of a shipped kernel is done within milliseconds of its load, so a 300 ms tick rarely falls in between
+bookmarks.js	319	1878b91d	sometimes: a pending bookmark jump for another kernel while the switch's kernel is still loading and the machine before it runs on: bmPendingTick returns and retries; the tests' switches usually load faster than a tick (the line it replaced, plan A3m, ran in run 43628096699, with 444)
+bookmarks.js	422	33ddae1b	bmNote without #bm_status: the element is in index.html
+bookmarks.js	443	3337b23d	Delete of a bookmark not in the list: each row's ✕ is for a listed bookmark and the list is redrawn on every change
+bookmarks.js	475	96a5c082	a rename finished without a change (Escape or the same name): the tests rename with a new name and Enter
+bookmarks.js	613	6b17f7cd	bmRender without #bm_list: the element is in index.html
 boot.js	139-143	00eea390	the V86 constructor throwing synchronously: with any listed RAM size and the header check's no-fit guard (Boot starts nothing then) it does not throw
 boot.js	147	809d7cec	sometimes: ran in run 44155072867 (kit job: rebuild_debian boots the rebuilt kernel right after Back to the shipped one): the emulator-loaded listener of a machine already replaced by another boot: a boot started while the previous one is still loading v86, a race the tests cannot force
 boot.js	222	78e4297b	sometimes: ran in run 44723254418 (kit job: suite hotpatch replays a run that starts paused at the reset vector and presses Continue); otherwise: a replay that starts paused at the reset vector and goes on (resume): replays in the suites start running; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
@@ -313,11 +314,11 @@ replay.js	287	867c6556	a snapshot save or a JIT checkpoint during a replay: JIT 
 replay.js	301	366a13b0	Restore during a replay: reachable (Restore while a replay runs) but not in a test yet; replayStop itself is checked for Step and Step back
 replay.js	348	f0d1623c	a scancode on the real-time clock or for a replaced machine: no test types on real time
 replay.js	391-395	e0f8ed29	runRamHash on a mem8 whose offset in wasm memory is not a multiple of 4: v86 allocates guest RAM page-aligned in its wasm memory, so the word path always runs
-replay.js	556	cc309c5d	replayFinish with no replay or one already done: its callers check replayActive() first
-replay.js	603-610	b51d8d03	sometimes: ran in runs 45328458253 and 45332459845, not in 45345939297 (kit job, preentry_old po_old_page refuses an older page's run file at the entry, on a page whose coverage starts at jscov.release() after Debian's long counted run; the case passed, with this function's status text, in all three)
-replay.js	618	2e745bf3	replayStop with no replay running: its callers check replayActive() first
-replay.js	706	27bb20a4	Download run with no run: the button is disabled whenever runNow() would be null (runNowable)
-replay.js	726	98bdf0a1	the file input's change event with no file: Chromium fires change only when a file was picked
+replay.js	578	cc309c5d	replayFinish with no replay or one already done: its callers check replayActive() first
+replay.js	625-632	b51d8d03	sometimes: ran in runs 45328458253 and 45332459845, not in 45345939297 (kit job, preentry_old po_old_page refuses an older page's run file at the entry, on a page whose coverage starts at jscov.release() after Debian's long counted run; the case passed, with this function's status text, in all three)
+replay.js	640	2e745bf3	replayStop with no replay running: its callers check replayActive() first
+replay.js	728	27bb20a4	Download run with no run: the button is disabled whenever runNow() would be null (runNowable)
+replay.js	748	98bdf0a1	the file input's change event with no file: Chromium fires change only when a file was picked
 reverse.js	169	5ba9ecfb	a checkpoint due at the count of the last one: revTick runs before each slice and a slice runs at least one instruction
 reverse.js	190-193	f6423b37	v86's save_state() throwing while stepping: no device of the shipped machines throws
 reverse.js	214-216	89958298	the previous checkpoint's pack failing: the worker packs every state v86 writes
@@ -375,15 +376,15 @@ snaprecord.js	137	6ac92603	sometimes: ran in runs 45328458253 and 45332459845, n
 snaprecord.js	139	7e255b7d	sometimes: an entry known from a newer snapshot of the same kernel and boot before this page's own fast-forward reached the entry: preentry_old's rows are drawn first with only the older page's records, then after the entry (entriesSeen answers first)
 snaprecord.js	146	61689745	sometimes: an older record drawn while the page does not have the running kernel's SHA-256 yet: preentry_old's last page (A3i, with coverage) draws the older records when IndexedDB answers, before or after that hash; ran in run 46213942984, the first with that page, not in 45568240282, before it
 snaprecord.js	274	18df6ba7	a worker answer for an id nobody waits for: only after onerror cleared the waiters and a late message of that worker still arrives
-snapshots.js	177-179	11a71088	navigator.storage.estimate() rejecting: it resolves in every secure context; Chromium offers no way to make it reject
-snapshots.js	196-199	f442ec7f	getAll() of the snapshot store failing after open() succeeded: a browser-internal IndexedDB error (corrupt LevelDB files) that a page cannot cause
-snapshots.js	211	4bf395d6	Save snapshot with no machine, before it is ready or during a reverse operation: the button is disabled in these states, only a click racing the change reaches it
-snapshots.js	233	56e9e0b3	sometimes: a save while compiled JIT blocks are queued: blocks compile synchronously (fastforward.js jitDetInstall), so the queue is usually empty between the slices where a click lands; under coverage the jitsnap suite's save once found blocks pending (run 43718121755)
-snapshots.js	235	0fceb698	a new boot replacing the machine during that jitFlush await: needs the queue above plus a boot in the same moment
-snapshots.js	299-301	61f1ddb4	v86's save_state() throwing or the kernel hash promise rejecting during a save: neither happens for the shipped kernels and devices
-snapshots.js	309	9b0d6be1	Restore while a reverse operation runs: REV.busy lasts the milliseconds of a Step back; a click in that window is a race
-snapshots.js	476	1dae382c	a rename while the Page tab is the shown tab: names are edited in the Snapshots tab, so tab is never "page" there
-snapshots.js	615	03bb6856	sometimes: a snapshot saved on another day than today (ran in run 45508258144, whose kit job saved across midnight UTC): the suites save and list snapshots in one run (one across midnight would); never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
+snapshots.js	181-183	11a71088	navigator.storage.estimate() rejecting: it resolves in every secure context; Chromium offers no way to make it reject
+snapshots.js	201-204	f442ec7f	getAll() of the snapshot store failing after open() succeeded: a browser-internal IndexedDB error (corrupt LevelDB files) that a page cannot cause
+snapshots.js	217	4bf395d6	Save snapshot with no machine, before it is ready or during a reverse operation: the button is disabled in these states, only a click racing the change reaches it
+snapshots.js	239	56e9e0b3	sometimes: a save while compiled JIT blocks are queued: blocks compile synchronously (fastforward.js jitDetInstall), so the queue is usually empty between the slices where a click lands; under coverage the jitsnap suite's save once found blocks pending (run 43718121755)
+snapshots.js	241	0fceb698	a new boot replacing the machine during that jitFlush await: needs the queue above plus a boot in the same moment
+snapshots.js	305-307	61f1ddb4	v86's save_state() throwing or the kernel hash promise rejecting during a save: neither happens for the shipped kernels and devices
+snapshots.js	328	9d180ddb	Restore while a reverse operation runs: REV.busy lasts the milliseconds of a Step back; a click in that window is a race
+snapshots.js	489	1dae382c	a rename while the Page tab is the shown tab: names are edited in the Snapshots tab, so tab is never "page" there
+snapshots.js	630	03bb6856	sometimes: a snapshot saved on another day than today (ran in run 45508258144, whose kit job saved across midnight UTC): the suites save and list snapshots in one run (one across midnight would); never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
 snapshotspanel.jsx	40	d4419ba9	a name edit ending twice: Enter and Esc remove the field at once (flushSync) and Chromium fires no blur for a removed element; the guard keeps a blur after Esc from saving the name
 snapworker.js	65	3842085f	gzip records (S1) in a browser without DecompressionStream: Chromium, Firefox and WebKit all have it
 snapworker.js	287	ae1739d3	a delta holding more pages than the full state: only when most of RAM changed to zero between two saves, which no kernel run does

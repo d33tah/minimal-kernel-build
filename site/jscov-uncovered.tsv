@@ -327,7 +327,7 @@ reverse.js	267-272	34884b8b	a JIT stretch and a stepped one starting at the same
 reverse.js	303-304	20535a87	the stepping driver's room while stepped back with a JIT stretch ahead: as 234, Continue at a stepping speed after stepping back into a run the JIT went on with
 reverse.js	350	1887fa36	revJitTick's branch: revJit, earlier in the same slice, already branched, so behind() is false here
 reverse.js	362	124e5962	revTrim with no full checkpoint after the first: the first of every group is full and trimming starts only with more than a group
-reverse.js	366	e0870e4f	the cached checkpoint trimmed away: the cache holds a recent checkpoint and trimming drops the oldest group
+reverse.js	366	e0870e4f	sometimes: the cached checkpoint trimmed away: the cache usually holds a recent checkpoint and trimming drops the oldest group; ran in run 47330073647 (the reverse,framegold coverage job, artifact jscov-raw-42), not in 46821296039 nor the runs before it that passed with this row
 reverse.js	390	8d29e6bc	a delta checkpoint whose base was trimmed: revTrim drops whole groups up to the next full one, so bases go with their deltas
 reverse.js	407	97d6f6d3	a boot during the worker's unpack of a checkpoint: a race
 reverse.js	472	6250f926	the JIT running no instruction from a running CPU: v86's main_loop always runs at least one

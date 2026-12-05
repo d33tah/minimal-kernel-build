@@ -14,7 +14,7 @@ import urllib.request
 import jscov
 from playwright.sync_api import Error as PlaywrightError
 from tests.browser.bmapply import RAM32, click_row, import_marks, mark, opened, pick_initrd, row, status, step_n
-from tests.browser.common import bm_open_list, show_tab, snap_click, wait_for
+from tests.browser.common import bm_close_menu, bm_open_list, show_tab, snap_click, wait_for
 from tests.browser.rndops import initrd_file
 from tests.browser.ways import still
 
@@ -80,6 +80,8 @@ def follow(page, text, b, problems, tag, files=None, disk=None, snap=None, rebui
     text = advice(text)
     for kind, arg in steps_of(text):
         done.append(kind + (":" + arg if arg else ""))
+        # (The Machine tab's controls with the menu closed, as a user has them.)
+        bm_close_menu(page)
         show_tab(page, "machine")
         if kind == "clear":
             booted(page, lambda: page.click("#initrd_clear"))
@@ -224,7 +226,17 @@ def fo_hello(browser, base, problems, r):
             problems.append(f"the bookmark of hello with another same.img is listed under {head!r} (want a heading of the initrd)")
         r["same name"] = follow(page, row(page, with_a)["why"], with_a, problems, "same name", {"same.img": a})
         landed(page, with_a, problems, "same name", r)
-        # Without an initrd, on hello with one: "clear the initrd".
+        # Without an initrd, on hello with one: its Switch boots hello again without one.
+        page.evaluate("window.WAS = MKB.stepper")
+        click_row(page, plain, "bmswitch")
+        wait_for(lambda: page.evaluate("!MKB.BM.pending && " + NEW_BOOT) or "not opened" in status(page), 120, 0.2)
+        got = [status(page), page.evaluate("[MKB.image.name, MKB.initrd && MKB.initrd.name]")]
+        r["plain's Switch on hello + A"] = got
+        if not got[0].startswith("At “plain”") or got[1][1]:
+            problems.append(f"the Switch of hello's bookmark without an initrd on hello + same.img: {got}")
+        # Its row's "clear the initrd", followed.
+        pick_initrd(page, a)
+        still(page)
         r["plain on hello + A"] = follow(page, row(page, plain)["why"], plain, problems, "plain", {"same.img": a})
         landed(page, plain, problems, "plain", r)
         # On hello-os without an initrd: the bookmark of hello + A, its row and its Switch.

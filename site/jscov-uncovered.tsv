@@ -8,7 +8,6 @@ asmnames.js	75	f99e340d	sometimes: an operand that ASM_MEM does not parse as mem
 asmnames.js	174	18ec3779	asmLocal for a chain without DWARF local frames: not reached by the operands suite's instructions
 asmnames.js	212	091bc534	sometimes: a memory operand naming a 16-bit (or other non-32-bit) base or index register: the suites list 32-bit kernel code almost always; ran in run 43952378680 (its report: a listed line that ran), not in 43872002921, 43925425362 nor 43943538560
 bminit.js	81-83	be37d080	the contextmenu event a touch long press ends with (Android): Playwright's touch emulation sends none after a long press
-bmdata.js	224	42325197	a code bookmark past the end of its function in another build where the function changed size and its C line has no breakpoint inside it: the rebuildmap suite's changed function keeps the bookmarked line
 bmdata.js	253	ac861e5a	bmTargetText of an unknown kind: bmValid refuses other kinds on load, import and links
 bmdata.js	281	46ffb4ff	This position with no machine or before it runs: only between a kernel load's start and its boot
 bmdata.js	298	9e9b1280	a call stack frame without a function start: frames carry data-fnpa only when a symbol was found
@@ -246,6 +245,7 @@ jumps.js	151	bcf50add	a stub array symbol without a size: the shipped symbols.js
 jumpview.js	215	86f60b84	removing the arcs' svg when a listing box is drawn again without arcs or stubs: not reached by the jumps walks (each listing that had arcs is next drawn with arcs)
 jumpview.js	324-325	70f8592d	a path whose other end has no physical address: every recorded and static transfer of the shipped kernels lands in RAM
 jumpview.js	342	fcf87860	the "no direct path" note in a list of paths into an instruction: not reached by the suites' lists (those with paths in have direct ones)
+kernel.js	134-138	18c09575	a Switch or a Replay that boots the kernel running again with its own initrd (fetched) and that fetch failing: only Debian's kernels have an own initrd, and bmapply's fo_own does it under jscov.hold() (Debian's boots under coverage are about 20 times slower); no test makes the fetch fail
 kgen.js	50	0a435f61	an ELF that is not 32-bit little-endian: the import refuses it before the generators run
 kgen.js	127	78821eac	an allocated section outside every PT_LOAD segment: not in the imported kernels
 kgen.js	138	aa70a5e5	llvm-nm lines without a size: llvm-nm -nS prints sizes for the imported kernels' symbols

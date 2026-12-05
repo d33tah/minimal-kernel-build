@@ -1310,7 +1310,11 @@ as a colour emoji (also checked once in Firefox and WebKit):
   its kernel and the jump into the URL (`?kernel=`, `?bm=`) until it
   lands, so a reload goes on with it; a link's jump does the same. The
   note under the list is asked again when the list is drawn: a reason that
-  no longer holds goes.
+  no longer holds goes. A Step back holds the reverse history from its
+  press on: a Restore pressed while the step back still pauses the
+  machine says a step back is running (it ran at the same time, and the
+  step back then moved the restored machine), and no step back starts
+  while a snapshot is being restored.
 - **Line to address.** Clicking a line in the Source panel (or a C line
   of a listing, which opens the panel at that line) lists the addresses
   of its code above the source: every range whose line table row is that

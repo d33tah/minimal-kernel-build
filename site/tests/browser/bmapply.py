@@ -626,6 +626,45 @@ def ba_nostore(browser, base, problems, r):
 
 
 NEW_BOOT = "MKB.stepper && MKB.stepper !== window.WAS && MKB.emuReady && MKB.runState !== 'off'"
+# Two presses in one task: the Debugger's Step back n and a bookmark's Restore, in the order given.
+BOTH_JS = """([id, first]) => { const back = () => document.getElementById('dbg_backn').click(),
+  restore = () => document.querySelector('#bm_list .bmrow[data-id="' + id + '"] .bmrestore').click();
+  if (first === 'back') { back(); restore(); } else { restore(); back(); } }"""
+
+
+def ba_race(browser, base, problems, r):
+    """A3n, a by-hand check that found a race: Step back 150,000 (the
+    Debugger's button) and a bookmark's Restore pressed right after it
+    (500594d2d: the Restore ran while the step back paused the machine,
+    said "Restored", and the step back then moved the restored machine);
+    and the other order (the step back started while the Restore ran)."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        page = ctx.new_page()
+        opened(page, f"{base}/index.html?kernel={MINI}&speed=100000&mem={RAM32}", MINI)
+        wait_for(lambda: page.evaluate("MKB.stepper.steps") > 1_600_000, 120, 0.05)
+        pause(page)
+        at = page.evaluate("MKB.stepper.steps")
+        b = mark(page, "raced", True)
+        show_tab(page, "debugger")
+        page.fill("#dbg_n", "150000")
+        bm_open_list(page, False)
+        page.evaluate(BOTH_JS, [b["id"], "back"])
+        page.wait_for_timeout(300)
+        wait_for(lambda: not page.evaluate("MKB.REV.busy || MKB.REV.restoring"), 120, 0.1)
+        r["back, then Restore"] = [status(page), page.evaluate("MKB.stepper.steps"), at]
+        if "was not restored: a step back is running" not in status(page) or page.evaluate("MKB.stepper.steps") != at - 150000:
+            problems.append(f"Step back 150,000 then Restore: {r['back, then Restore']} (want the Restore refused, the machine at {at - 150000:,})")
+        bm_open_list(page, False)
+        page.evaluate(BOTH_JS, [b["id"], "restore"])
+        page.wait_for_timeout(300)
+        wait_for(lambda: not page.evaluate("MKB.REV.busy || MKB.REV.restoring") and status(page).startswith("Restored"), 120, 0.1)
+        page.wait_for_timeout(1000)
+        r["Restore, then back"] = [status(page), page.evaluate("MKB.stepper.steps"), at]
+        if not status(page).startswith("Restored") or page.evaluate("MKB.stepper.steps") != at:
+            problems.append(f"Restore then Step back 150,000: {r['Restore, then back']} (want restored at {at:,}, no step back over it)")
+    finally:
+        ctx.close()
 
 
 # The name's button of a row: its width and whether a click at its middle reaches it.
@@ -738,5 +777,5 @@ def suite_bmapply(ctx):
     # MKB_BMAPPLY_ONLY: these cases (by name, comma separated).
     only = [x for x in os.environ.get("MKB_BMAPPLY_ONLY", "").split(",") if x]
     cases = (ba_walk, ba_ram, ba_gone, ba_switch, ba_links, ba_replay, ba_samename, ba_owninitrd, ba_rebuilt, ba_import, ba_reload, ba_nostore,
-             ba_layout)
+             ba_layout, ba_race)
     return run_cases(ctx, "bmapply", tuple(c for c in cases if not only or c.__name__ in only))

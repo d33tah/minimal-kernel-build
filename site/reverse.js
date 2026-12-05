@@ -92,6 +92,7 @@ const REV = {
 	kUsed: 0,       // the spacing of the last stepped checkpoint (revEvery)
 	kFixed: 0,      // ?revk=
 	busy: false,    // a step back or Back to is running
+	restoring: false, // a snapshot is being restored (snapshots.js): no step back starts
 	why: "",        // why the history starts where it does
 	last: null,     // the last reverse operation: { what, ms, ... }
 	cache: null,    // { key, raw }: the full state of the checkpoint restored last (Step back again is quicker)
@@ -506,18 +507,22 @@ function revStatus(text, state, ms) {
 
 // Wait for the machine to stop, then run fn(st) with the history locked.
 async function revRun(what, fn) {
-	if (!stepper || REV.busy)
+	if (!stepper || REV.busy || REV.restoring)
 		return;
+	// A3n: locked from the press on: a snapshot's Restore pressed while the
+	// machine was being paused here ran at the same time (and the step back
+	// then moved the restored machine).
+	REV.busy = true;
 	await api.step.pauseAll();
 	const st = stepper;
 	if (!st || REV.st !== st || !REV.cps.length) {
+		REV.busy = false;
 		revStatus(what + ": " + revNoneText() + ".", "none");
 		api.show.updateDebugUi();
 		return;
 	}
 	if (replayActive())
 		replayStop("stopped by " + what);
-	REV.busy = true;
 	const t0 = realNow();
 	api.show.updateDebugUi();
 	try {

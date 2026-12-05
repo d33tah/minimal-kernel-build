@@ -319,25 +319,24 @@ replay.js	631-638	b51d8d03	sometimes: ran in runs 45328458253 and 45332459845, n
 replay.js	646	2e745bf3	replayStop with no replay running: its callers check replayActive() first
 replay.js	734	27bb20a4	Download run with no run: the button is disabled whenever runNow() would be null (runNowable)
 replay.js	754	98bdf0a1	the file input's change event with no file: Chromium fires change only when a file was picked
-reverse.js	169	5ba9ecfb	a checkpoint due at the count of the last one: revTick runs before each slice and a slice runs at least one instruction
-reverse.js	190-193	f6423b37	v86's save_state() throwing while stepping: no device of the shipped machines throws
-reverse.js	214-216	89958298	the previous checkpoint's pack failing: the worker packs every state v86 writes
-reverse.js	259	6c521c2c	stepping at a slow-motion speed (Continue at a stepping speed) while stepped back into a JIT stretch: Step uses revStepTo there; the tests go on from a step back with Step (jitrev) or the JIT (reverse jit)
-reverse.js	267-272	34884b8b	a JIT stretch and a stepped one starting at the same count: needs a mode switch with no instruction between
-reverse.js	303-304	20535a87	the stepping driver's room while stepped back with a JIT stretch ahead: as 234, Continue at a stepping speed after stepping back into a run the JIT went on with
-reverse.js	350	1887fa36	revJitTick's branch: revJit, earlier in the same slice, already branched, so behind() is false here
-reverse.js	362	124e5962	revTrim with no full checkpoint after the first: the first of every group is full and trimming starts only with more than a group
-reverse.js	390	8d29e6bc	a delta checkpoint whose base was trimmed: revTrim drops whole groups up to the next full one, so bases go with their deltas
-reverse.js	407	97d6f6d3	a boot during the worker's unpack of a checkpoint: a race
-reverse.js	472	6250f926	the JIT running no instruction from a running CPU: v86's main_loop always runs at least one
-reverse.js	489-490	c8794090	as 434 for a stepped re-run
-reverse.js	496	97d6f6d3	a boot during a long reverse operation's yield: a race
-reverse.js	510	1d380376	a reverse button while one runs or without a machine: the buttons are disabled then (revRender)
-reverse.js	514-517	04553ff5	a reverse button without history: disabled then (revRender); only a click racing a revReset reaches it
-reverse.js	531-533	036f45b6	a reverse operation throwing: only the defensive errors listed here (lost base, replaced machine, JIT not getting on)
-reverse.js	555	7de4cda5	Step back at the history's start: the buttons are disabled when the count is not past the first checkpoint, and the count only grows between that render and a click
-reverse.js	595	eca7ac10	revStepTo with nothing ahead: doStep and Continue call it only when stepped back with the JIT ahead (revNeedsJit)
-reverse.js	712	1d380376	Back to without a machine or while busy: the button is disabled then
+reverse.js	170	5ba9ecfb	a checkpoint due at the count of the last one: revTick runs before each slice and a slice runs at least one instruction
+reverse.js	191-194	f6423b37	v86's save_state() throwing while stepping: no device of the shipped machines throws
+reverse.js	215-217	89958298	the previous checkpoint's pack failing: the worker packs every state v86 writes
+reverse.js	260	6c521c2c	stepping at a slow-motion speed (Continue at a stepping speed) while stepped back into a JIT stretch: Step uses revStepTo there; the tests go on from a step back with Step (jitrev) or the JIT (reverse jit)
+reverse.js	268-273	34884b8b	a JIT stretch and a stepped one starting at the same count: needs a mode switch with no instruction between
+reverse.js	304-305	20535a87	the stepping driver's room while stepped back with a JIT stretch ahead: as 234, Continue at a stepping speed after stepping back into a run the JIT went on with
+reverse.js	351	1887fa36	revJitTick's branch: revJit, earlier in the same slice, already branched, so behind() is false here
+reverse.js	363	124e5962	revTrim with no full checkpoint after the first: the first of every group is full and trimming starts only with more than a group
+reverse.js	391	8d29e6bc	a delta checkpoint whose base was trimmed: revTrim drops whole groups up to the next full one, so bases go with their deltas
+reverse.js	408	97d6f6d3	a boot during the worker's unpack of a checkpoint: a race
+reverse.js	473	6250f926	the JIT running no instruction from a running CPU: v86's main_loop always runs at least one
+reverse.js	490-491	c8794090	as 434 for a stepped re-run
+reverse.js	497	97d6f6d3	a boot during a long reverse operation's yield: a race
+reverse.js	518-522	17397324	a reverse button without history: disabled then (revRender); only a click racing a revReset reaches it
+reverse.js	536-538	036f45b6	a reverse operation throwing: only the defensive errors listed here (lost base, replaced machine, JIT not getting on)
+reverse.js	560	7de4cda5	Step back at the history's start: the buttons are disabled when the count is not past the first checkpoint, and the count only grows between that render and a click
+reverse.js	600	eca7ac10	revStepTo with nothing ahead: doStep and Continue call it only when stepped back with the JIT ahead (revNeedsJit)
+reverse.js	717	1d380376	Back to without a machine or while busy: the button is disabled then
 run.js	87	4bf395d6	resume() while no machine is ready or a reverse step is busy: the controls are disabled then; a race between Continue and Boot
 run.js	103	201c4cbc	Continue along the recorded run that did not get to its end: the machine was replaced meanwhile, or the re-run failed (reverse.js revRun says so); no test makes a re-run fail there
 run.js	115-117	cf8b4bc3	a replay whose inputs end exactly as Continue resumes it (the run's end due at that count): a timing that a replay file cannot pin to a Continue
@@ -381,9 +380,8 @@ snapshots.js	218	4bf395d6	Save snapshot with no machine, before it is ready or d
 snapshots.js	240	56e9e0b3	sometimes: a save while compiled JIT blocks are queued: blocks compile synchronously (fastforward.js jitDetInstall), so the queue is usually empty between the slices where a click lands; under coverage the jitsnap suite's save once found blocks pending (run 43718121755)
 snapshots.js	242	0fceb698	a new boot replacing the machine during that jitFlush await: needs the queue above plus a boot in the same moment
 snapshots.js	306-308	61f1ddb4	v86's save_state() throwing or the kernel hash promise rejecting during a save: neither happens for the shipped kernels and devices
-snapshots.js	331	9d180ddb	Restore while a reverse operation runs: REV.busy lasts the milliseconds of a Step back; a click in that window is a race
-snapshots.js	492	1dae382c	a rename while the Page tab is the shown tab: names are edited in the Snapshots tab, so tab is never "page" there
-snapshots.js	652	03bb6856	sometimes: a snapshot saved on another day than today (ran in run 45508258144, whose kit job saved across midnight UTC): the suites save and list snapshots in one run (one across midnight would); never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
+snapshots.js	495	1dae382c	a rename while the Page tab is the shown tab: names are edited in the Snapshots tab, so tab is never "page" there
+snapshots.js	655	03bb6856	sometimes: a snapshot saved on another day than today (ran in run 45508258144, whose kit job saved across midnight UTC): the suites save and list snapshots in one run (one across midnight would); never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
 snapshotspanel.jsx	40	d4419ba9	a name edit ending twice: Enter and Esc remove the field at once (flushSync) and Chromium fires no blur for a removed element; the guard keeps a blur after Esc from saving the name
 snapworker.js	65	3842085f	gzip records (S1) in a browser without DecompressionStream: Chromium, Firefox and WebKit all have it
 snapworker.js	287	ae1739d3	a delta holding more pages than the full state: only when most of RAM changed to zero between two saves, which no kernel run does

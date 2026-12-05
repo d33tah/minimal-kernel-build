@@ -337,6 +337,8 @@ async function restoreSnapshot(s) {
 	// A3j: a running machine is paused meanwhile (its next slice ran between
 	// the new count and the new state) and goes on as the restored run does.
 	const running = runState === "jit" || runState === "stepped";
+	// A3n: a step back pressed meanwhile does not start (reverse.js revRun).
+	REV.restoring = true;
 	if (running)
 		await api.step.pause();
 	try {
@@ -444,6 +446,7 @@ async function restoreSnapshot(s) {
 	} catch (e) {
 		snapSay("restore_state failed: " + e);
 	}
+	REV.restoring = false;
 	if (running)
 		api.step.resume(true);
 	return SNAP.status;

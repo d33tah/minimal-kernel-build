@@ -5,8 +5,8 @@ open their bookmark, and a Restore pressed while a step back is running."""
 
 import re
 
-from tests.browser.bmapply import RAM32, click_row, import_marks, mark, opened, pause, pick_initrd, row, status, step_n
-from tests.browser.bmfollow import booted, file_of, SW_TITLE_JS
+from tests.browser.bmapply import RAM32, click_row, import_marks, mark, opened, pick_initrd, row, status, step_n
+from tests.browser.bmfollow import booted, file_of, HEAD_JS, pause, SW_TITLE_JS
 from tests.browser.common import bm_open_list, show_tab, snap_rows, wait_for
 from tests.browser.hprun import MINI
 from tests.browser.rndops import initrd_file
@@ -115,6 +115,13 @@ def fo_promise(browser, base, problems, r):
         r["snapshots tab switch"] = title
         if "can be restored" in title or "had other bytes" not in title:
             problems.append(f"the Snapshots tab's Switch with another same.img promises {title!r} (want the reason it cannot open it)")
+        # A3o item 3: the rebuilt kernel's bookmark here (hello + same.img): another build and another initrd, as its heading says.
+        import_marks(page, [{**rb, "id": "brb2", "name": "rebuilt, here"}])
+        bm_open_list(page, False)
+        head = page.evaluate(HEAD_JS, "brb2")
+        r["rebuilt here heading"] = head
+        if head != "For another build of hello with another initrd":
+            problems.append(f"the rebuilt kernel's bookmark seen on hello + same.img is listed under {head!r} (want another build, another initrd)")
     finally:
         ctx.close()
 

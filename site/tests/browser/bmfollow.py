@@ -12,7 +12,8 @@ import tempfile
 import urllib.request
 
 import jscov
-from tests.browser.bmapply import RAM32, click_row, import_marks, mark, opened, pause, pick_initrd, row, status, step_n
+from playwright.sync_api import Error as PlaywrightError
+from tests.browser.bmapply import RAM32, click_row, import_marks, mark, opened, pick_initrd, row, status, step_n
 from tests.browser.common import bm_open_list, show_tab, snap_click, wait_for
 from tests.browser.rndops import initrd_file
 from tests.browser.ways import still
@@ -34,6 +35,19 @@ STEPS = (("clear", re.compile(r"[Cc]lear the initrd(?: “[^”]+”)? \(Machine
          ("disk", re.compile(r"[Ll]oad that (?:build's )?bzImage from disk(?: \(Machine tab\))?(?: with the initrd “([^”]+)”)?")),
          ("replay", re.compile(r"[Ii]ts Replay gets there again")),
          ("rebuild", re.compile(r"[Rr]ebuild and boot")))
+
+
+def pause(page):
+    """The Machine tab's Pause, where the machine runs; one that stops by
+    itself meanwhile (a halt, a stop) disables it before the click lands
+    (CI run 47546637539: fo_replaydbg)."""
+    show_tab(page, "machine")
+    try:
+        if page.is_enabled("#dbg_pause"):
+            page.click("#dbg_pause", timeout=3000)
+    except PlaywrightError:
+        pass
+    still(page)
 
 
 def steps_of(text):

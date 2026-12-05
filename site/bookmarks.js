@@ -689,24 +689,25 @@ function bmRender() {
 	ul.textContent = "";
 	// A3o: "other" rows of this kernel with another initrd are listed under
 	// their own heading (they were "For another kernel").
-	const groups = { this: [], build: [], initrd: [], other: [] };
+	const groups = { this: [], build: [], initrd: [], buildInitrd: [], other: [] };
 	for (const b of BM.list) {
-		const g = bmGroup(b);
-		groups[g === "other" && !bmDiff(b).includes("kernel") ? "initrd" : g].push(b);
+		const g = bmGroup(b), d = g === "other" ? bmDiff(b) : [];
+		groups[g !== "other" || d.includes("kernel") ? g : d.includes("build") ? "buildInitrd" : "initrd"].push(b);
 	}
 	let shown = 0;
-	for (const g of ["this", "build", "initrd", "other"]) {
+	for (const g of ["this", "build", "initrd", "buildInitrd", "other"]) {
 		if (!groups[g].length)
 			continue;
 		const h = document.createElement("li");
 		h.className = "bmghead";
 		h.textContent = g === "this" ? "This kernel (" + (snapKernelName() || "none") + ")" :
 			g === "build" ? "Other builds of " + buildFamily() + " (placed in this one by function and line)" :
-				g === "initrd" ? "For " + (image ? image.name : "this kernel") + " with another initrd" : "For another kernel";
+				g === "initrd" ? "For " + (image ? image.name : "this kernel") + " with another initrd" :
+					g === "buildInitrd" ? "For another build of " + (image ? rdFamily(image.name) : "this kernel") + " with another initrd" : "For another kernel";
 		ul.append(h);
 		let n = 0;
 		for (const b of groups[g]) {
-			const li = bmRowEl(b, g === "initrd" ? "other" : g);
+			const li = bmRowEl(b, g === "this" || g === "build" ? g : "other");
 			li.hidden = !!q && !b.name.toLowerCase().includes(q);
 			if (!li.hidden)
 				n++;
@@ -723,7 +724,7 @@ function bmRender() {
 		ul.append(e);
 	}
 	ul.dataset.count = BM.list.length;
-	const mine = groups.this.length + groups.build.length, others = groups.initrd.length + groups.other.length;
+	const mine = groups.this.length + groups.build.length, others = groups.initrd.length + groups.buildInitrd.length + groups.other.length;
 	$("bm_count").textContent = mine ? "(" + mine + (others ? " + " + others : "") + ")" : others ? "(0 + " + others + ")" : "";
 	$("bm_store").textContent = BM.stored ? "" : "Not kept after a reload: " + BM.why + ".";
 	$("bm_store").hidden = BM.stored;

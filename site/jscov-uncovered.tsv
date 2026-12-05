@@ -332,7 +332,8 @@ reverse.js	408	97d6f6d3	a boot during the worker's unpack of a checkpoint: a rac
 reverse.js	473	6250f926	the JIT running no instruction from a running CPU: v86's main_loop always runs at least one
 reverse.js	490-491	c8794090	as 434 for a stepped re-run
 reverse.js	497	97d6f6d3	a boot during a long reverse operation's yield: a race
-reverse.js	518-522	17397324	a reverse button without history: disabled then (revRender); only a click racing a revReset reaches it
+reverse.js	519-522	0febdef8	a reverse button without history: disabled then (revRender); only a click racing a revReset reaches it
+reverse.js	523	76a30678	the closing brace of the block 519-522 (no history), not run for the same reason; the report of CI run 47457326508 judged it apart from the block
 reverse.js	536-538	036f45b6	a reverse operation throwing: only the defensive errors listed here (lost base, replaced machine, JIT not getting on)
 reverse.js	560	7de4cda5	Step back at the history's start: the buttons are disabled when the count is not past the first checkpoint, and the count only grows between that render and a click
 reverse.js	600	eca7ac10	revStepTo with nothing ahead: doStep and Continue call it only when stepped back with the JIT ahead (revNeedsJit)

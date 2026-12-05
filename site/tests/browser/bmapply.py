@@ -632,6 +632,28 @@ BOTH_JS = """([id, first]) => { const back = () => document.getElementById('dbg_
   if (first === 'back') { back(); restore(); } else { restore(); back(); } }"""
 
 
+def ba_fngone(browser, base, problems, r):
+    """A function's bookmark of another build of hello (other bytes) whose
+    function this build does not have: listed with the other builds, it
+    says it is not in this build (jscov: CI run 47453468188 found the line
+    of that reason run in no job, where an earlier run had it run)."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        page = ctx.new_page()
+        opened(page, f"{base}/index.html?kernel=hello&paused=1", "hello")
+        gone = {"id": "bfngone", "name": "a function gone", "kind": "fn", "t": {"pa": 0x100000, "name": "no_such_fn"}, "kernel": "hello",
+                "kernelKey": "sha256:" + "2" * 64, "build": "build 9 of hello (made here at 10:00:00 from your boot/hello.c)"}
+        import_marks(page, [gone])
+        bm_open_list(page, False)
+        got = page.evaluate("""() => { const l = document.querySelector('#bm_list .bmrow[data-id="bfngone"]');
+          return l ? [l.dataset.group, l.dataset.placed, l.querySelector('.bmwhat').textContent] : null; }""")
+        r["row"] = got
+        if not got or got[0] != "build" or got[1] != "gone" or "not in this build: no no_such_fn() in this build" not in got[2]:
+            problems.append(f"a function's bookmark of another build, gone here: {got}")
+    finally:
+        ctx.close()
+
+
 def ba_race(browser, base, problems, r):
     """A3n, a by-hand check that found a race: Step back 150,000 (the
     Debugger's button) and a bookmark's Restore pressed right after it
@@ -777,5 +799,5 @@ def suite_bmapply(ctx):
     # MKB_BMAPPLY_ONLY: these cases (by name, comma separated).
     only = [x for x in os.environ.get("MKB_BMAPPLY_ONLY", "").split(",") if x]
     cases = (ba_walk, ba_ram, ba_gone, ba_switch, ba_links, ba_replay, ba_samename, ba_owninitrd, ba_rebuilt, ba_import, ba_reload, ba_nostore,
-             ba_layout, ba_race)
+             ba_layout, ba_race, ba_fngone)
     return run_cases(ctx, "bmapply", tuple(c for c in cases if not only or c.__name__ in only))

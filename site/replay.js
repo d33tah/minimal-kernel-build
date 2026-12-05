@@ -35,15 +35,16 @@
 import { CLOCK, GUEST } from "./clock.js";
 import { VERSION } from "./util.js";
 import { controller } from "./ui.jsx";
-import { emulator, stepper, runState, image, initrd, booted, emuRam, prefSpeed, startPaused, kernels, setPrefSpeed,
+import { emulator, stepper, runState, image, booted, emuRam, prefSpeed, startPaused, kernels, setPrefSpeed,
 	setStartPaused, setCounting, noDebugger, api, provide } from "./page.js";
 import { setCmdlineFromUrl } from "./symimport.js";
 import { ffEnabled, ffOnTheWay } from "./fastforward.js";
 import { v86ResetHidden } from "./cpustate.js";
 import { wayRecord, wayRestore, wayReplayLeft, wayCountable, wayClock, wayPlanned, wayStopped, stopCount, isWay, wayBox } from "./way.js";
-import { keyIsBytes } from "./filekey.js";
+import { keyIsBytes, rdMachine, rdBootOf, rdOfRun } from "./filekey.js";
+import { recDiff, recSay } from "./recdiff.js";
 import { showHeader } from "./header.js";
-import { imageLabel, RB_SUFFIX } from "./buildmap.js";
+import { imageLabel } from "./buildmap.js";
 import { MSET, CLOCKS, SPEEDS, setSettings, setCmdline, addRam, setGuestKeys } from "./machtab.js";
 
 const RUN_FORMAT = "mkb-run";
@@ -489,11 +490,20 @@ function replayOff() {
 	runStatus("Cannot replay: " + replayOffWhy() + ".", "error");
 }
 
-// The machine's kernel is run's: the replay boots it again.
-const replaySame = (run) => !!image && image.name === run.kernel && (!run.initrd || (!!initrd && initrd.name === run.initrd));
+// The machine's kernel is run's: the replay boots it again (with the
+// machine's initrd, which replayWhy checks).
+const replaySame = (run) => !!image && image.name === run.kernel;
+
+// The files that differ between run and the machine its replay boots
+// (recdiff.js: kernel, build, initrd).
+const replayFiles = (rec, m) => recDiff(rec, m).filter((p) => p === "kernel" || p === "build" || p === "initrd");
 
 // Why run cannot be replayed here, or "". A3m: the bookmarks list says it
-// where Replay was pressed (it was said only in the Snapshots tab).
+// where Replay was pressed (it was said only in the Snapshots tab). A3n:
+// the files the replay would boot, compared as Restore and the bookmarks
+// compare them (recdiff.js): one of another initrd of the same name, or of
+// another build of the kernel running, replayed and differed at its end
+// ("kernel, RAM", where only the initrd differed).
 function replayWhy(run) {
 	const why = runCheck(run);
 	if (why)
@@ -501,24 +511,20 @@ function replayWhy(run) {
 	if (noDebugger())
 		return replayOffWhy();
 	const entry = kernels.find((k) => k.name === run.kernel);
-	const same = replaySame(run);
-	// A kernel rebuilt here (E8): every build has the same name, not the same bytes.
-	const key = api.machine.snapKernelKey();
-	if (run.kernel.endsWith(RB_SUFFIX) && !(same && (!run.kernelKey || !key || run.kernelKey === key)))
-		return "this run is of " + (run.kernelBuild || "a build of " + run.kernel.slice(0, -RB_SUFFIX.length) + " made in the page") +
-			", and the machine has " + (image ? imageLabel() : "no kernel") + ". Rebuild and boot with that build's edits first: the same edits give the same bytes";
-	if (!entry && !same)
+	const rec = rdOfRun(run);
+	let boot = null;
+	if (replaySame(run))
+		boot = rdMachine("the replay's boot");
+	else if (rec.rebuilt)
+		// A kernel rebuilt here (E8): only the same edits make its bytes again.
+		return recSay(["build"], rec, rdMachine());
+	else if (!entry)
 		return "“" + run.kernel + "” is not one of the listed kernels; load that bzImage from disk (Machine tab) first";
+	else
+		boot = rdBootOf(entry, "the replay's boot");
 	if (!CLOCKS.some(([v]) => v === run.clock))
 		return "this page has no clock of " + run.clock + " instructions per microsecond";
-	// A3m: the initrd the replay's boot has (a kernel's own, or one picked
-	// from disk, which a switch keeps). With another one the replay ran on
-	// and said only at its end that it differed.
-	const has = same || (initrd && !initrd.entry) ? (initrd ? initrd.name : null) : entry.initrd ? entry.initrd.split("/").pop() : null;
-	if ((run.initrd || null) !== has)
-		return "the run was booted " + (run.initrd ? "with the initrd “" + run.initrd + "”" : "without an initrd") + ", and its boot here would have " +
-			(has ? "“" + has + "”" : "none") + ": " + (run.initrd ? "pick that initrd (Machine tab) first" : "clear the initrd (Machine tab) first");
-	return "";
+	return recSay(replayFiles(rec, boot), rec, boot, !!entry);
 }
 
 // Boot the run's kernel with its settings and replay it. What the status
@@ -583,9 +589,9 @@ function replayFinish() {
 	const want = rp.run.end, got = runEnd(st);
 	const names = { at: "instruction count", t: "virtual clock", icount: "v86's counter", eip: "EIP", ram: "RAM", screen: "screen" };
 	const diff = Object.keys(names).filter((k) => got[k] !== want[k]);
-	const key = api.machine.snapKernelKey();
-	if (rp.run.kernelKey && key && rp.run.kernelKey !== key)
-		diff.unshift("kernel");
+	// A3n: the files named as they differ (it said "kernel" for any of them).
+	const files = replayFiles(rdOfRun(rp.run), rdMachine());
+	diff.unshift(...(files.includes("kernel") || files.includes("build") ? ["kernel"] : []), ...(files.includes("initrd") ? ["initrd"] : []));
 	rp.ok = diff.length === 0 && rp.late.length === 0;
 	rp.why = rp.ok ? "" : diff.map((k) => names[k] || k).join(", ") + (rp.late.length ? (diff.length ? "; " : "") + rp.late.length + " input" +
 		(rp.late.length === 1 ? " not at its recorded moment" : "s not at their recorded moments") : "");

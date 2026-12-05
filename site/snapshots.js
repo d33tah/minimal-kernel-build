@@ -44,13 +44,14 @@ import { jitPending, jitFlush, ffStop, ffUnsaved } from "./fastforward.js";
 import { v86ResetHidden, v86Restore } from "./cpustate.js";
 import { inputReset, INPUT, inputRestore } from "./replay.js";
 import { REV, RESTORED_WHY, revReset } from "./reverse.js";
-import { snapKernelKey, snapKeyWait, kernelFiles } from "./filekey.js";
+import { snapKernelKey, snapKeyWait, kernelFiles, rdMachine, rdBootOf, rdOfSnap, rdListed } from "./filekey.js";
+import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { snapWorker, SNAP_STORE, SNAP_DB, snapRecord, snapshots, snapKernelName, snapCountText, snapRun, snapById,
 	snapDepth, SNAP_DELTA_MAX, snapMeta, SNAP_LZ4_LEVEL, MAX_SNAPSHOTS, snapPagesText, snapFmtSize, snapBlob,
 	SNAP_EXT, snapCodec, setSnapshots, snapHow, snapRefused, snapIrq0, snapEntryTrue } from "./snaprecord.js";
 import { waySave, wayTurn, wayRestore, wayCountable, isWay, wayBox } from "./way.js";
 import { snapDiff, pageSnapView, renderSnapDiff, setSnapDiff } from "./snapdiff.js";
-import { buildFamily, recFamily, imageLabel } from "./buildmap.js";
+import { recFamily, imageLabel } from "./buildmap.js";
 import { dbgStatus } from "./dbgtab.js";
 import { BM } from "./bmdata.js";
 import { setSettings, addRam, setStatus } from "./machtab.js";
@@ -312,14 +313,16 @@ async function saveSnapshot() {
 
 // Why s cannot be restored on this machine, or "". A3m: a bookmark's row
 // and its Restore say it too (it said nothing outside this tab).
+// A3n: what differs between s and the machine (its files and RAM), as the
+// bookmarks and Replay compare them (recdiff.js).
 function snapRestoreWhy(s) {
 	// A3e: also from a bookmark's Restore.
 	const refused = snapRefused(s);
 	if (refused)
 		return "“" + s.name + "”: " + refused;
-	if (!emulator || emuRam !== s.ram)
-		return "“" + s.name + "” was taken with " + kib(s.ram) + " of RAM; boot with that size to restore it.";
-	return "";
+	const rec = { ...rdOfSnap(s), noun: "“" + s.name + "”" }, m = emulator ? rdMachine("this machine", true) : null;
+	const d = m ? recDiff(rec, m).filter((p) => p !== "debugger") : [];
+	return !m ? "“" + s.name + "” can be restored once a machine runs." : d.length ? recSay(d, rec, m, !!rdListed(rdFamily(rec.kernel))) + "." : "";
 }
 
 // Restore s; what the status line says at the end.
@@ -564,6 +567,14 @@ function snapSwitch(s) {
 			"(Machine tab) with " + kib(s.ram) + " of RAM to restore “" + s.name + "”.");
 		return;
 	}
+	// A3n: a switch keeps an initrd picked from disk; one that would boot
+	// other files than the snapshot's says so instead (recdiff.js).
+	const rec = { ...rdOfSnap(s), noun: "“" + s.name + "”" }, boot = rdBootOf(k, "the switch's boot");
+	const d = recDiff(rec, boot).filter((p) => p === "kernel" || p === "build" || p === "initrd");
+	if (d.length) {
+		snapSay(recSay(d, rec, boot, true) + ".");
+		return;
+	}
 	setSettings({ kernel: k.name });
 	addRam(s.ram);
 	const going = "Switching to " + k.name + " with " + kib(s.ram) + "...";
@@ -581,11 +592,22 @@ function snapSwitch(s) {
 // ---- the table ------------------------------------------------------------
 
 // "match": of this kernel; "build": of another build of it (E8; one made
-// in this page has no entry in the kernel list to switch to); "other".
+// in this page has no entry in the kernel list to switch to); "other". A3n:
+// from what differs (recdiff.js): a snapshot of another initrd of the same
+// name was "of an earlier build" of the kernel.
+const snapFiles = (s) => recDiff(rdOfSnap(s), rdMachine()).filter((p) => p === "kernel" || p === "build" || p === "initrd");
 function snapMatch(s) {
 	const key = snapKernelKey();
 	// "" while the kernel's hash is computed (a row drawn in those milliseconds).
-	return !key ? "" : s.kernelKey === key ? "match" : recFamily(s) === buildFamily() && !kernels.some((k) => k.name === s.kernel) ? "build" : "other";
+	const d = key ? snapFiles(s) : null;
+	return !d ? "" : !d.length ? "match" : d.length === 1 && d[0] === "build" && !kernels.some((k) => k.name === s.kernel) ? "build" : "other";
+}
+
+// What a row of another kernel's, build's or initrd's snapshot says first.
+function snapOtherOf(s) {
+	const d = snapFiles(s);
+	return d.includes("kernel") ? "for another kernel: " : d.includes("build") ? (recFamily(s) === s.kernel.split(" + ")[0] ? "for the shipped build: " : "for another build: ") :
+		"for another initrd: ";
 }
 
 // What a row says of a snapshot of another build of this kernel.
@@ -630,7 +652,7 @@ function snapRow(s) {
 				day.toLocaleString("en-GB")),
 			s.meta ? "instruction " + snapCountText(s.meta) + ", " + (s.meta.sym || "EIP " + hex(s.meta.eip)) : "",
 			match === "build" ? s.kernel + ", " + kib(s.ram) + ", " + snapOfBuild(s) :
-				(match === "other" ? (recFamily(s) === buildFamily() ? "for the shipped build: " : "for another kernel: ") : "") +
+				(match === "other" ? snapOtherOf(s) : "") +
 				(s.build && match === "match" ? s.build : s.kernel) + ", " + kib(s.ram),
 			snapFmtSize(s.size) + (s.where === "stored" ? ", stored" : ", in memory only") + (s.delta ? "; delta of #" +
 				((snapById(s.delta.base) || {}).seq || "?") + ": " + snapPagesText(s.delta.pages) : ""),

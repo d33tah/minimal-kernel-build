@@ -13,14 +13,16 @@ import { asmTargetName } from "./asmnames.js";
 import { srcPanel } from "./source.js";
 import { kernelSymLookup } from "./livedis.js";
 import { snapKernelName, snapshots } from "./snaprecord.js";
-import { snapKernelKey, snapKeyWait, kernelFiles } from "./filekey.js";
+import { snapKernelKey, snapKeyWait, kernelFiles, rdMachine, rdOfBm } from "./filekey.js";
+import { recDiff } from "./recdiff.js";
 import { runNow } from "./replay.js";
 import { DBG, dbgFrames, dbgLineCode } from "./dbginfo.js";
 import { srcFile } from "./srctext.js";
-import { textKeep, buildFamily, recFamily, mapLine } from "./buildmap.js";
+import { textKeep, mapLine } from "./buildmap.js";
 import { srcOpen } from "./srcview.js";
 
 const BM_KEY = "mkb-bookmarks";
+const BM_BROWSER_KEY = "mkb-browser";
 const BM_LONG_MS = 600;   // a long press (touch) opens the add dialog
 const BM_KINDS = { code: "instruction", page: "memory page", line: "source line", file: "source file", fn: "function", pos: "machine position" };
 
@@ -37,6 +39,9 @@ const BM = {
 	keyWait: null,      // the identity promise being waited for
 	undo: null,         // the last deleted bookmark
 	changed: null,      // after any change: bookmarks.js's bmChanged (the list, the marks)
+	browser: null,      // this browser's id (bmBrowser)
+	urlRead: false,     // the URL's ?bm= was read (bookmarks.js bmFromHash)
+	noteAgain: null,    // the note's reason, asked again when the machine changes (bookmarks.js bmNote)
 };
 
 // ---- storage ----------------------------------------------------------------
@@ -82,14 +87,45 @@ function bmKey() {
 	return k;
 }
 
+// What differs between b and the machine (recdiff.js), as its group:
 // "this": a bookmark of the loaded kernel; "build": of another build of
-// it (E8: placed here by bmPlace); "other": of another kernel. While the
-// identity is computed, the kernel's name decides.
+// it (E8: placed here by bmPlace); "other": of another kernel or another
+// initrd (A3n: one of the same name with other bytes was "another build").
+// While the identity is computed, the names decide.
 function bmGroup(b) {
-	const k = bmKey();
-	if (k ? b.kernelKey === k : image && b.kernel === snapKernelName())
-		return "this";
-	return image && recFamily(b) === buildFamily() ? "build" : "other";
+	bmKey();
+	const d = image ? bmDiff(b) : ["kernel"];
+	return d.includes("kernel") || d.includes("initrd") ? "other" : d.includes("build") ? "build" : "this";
+}
+// The files' parts of that (kernel, build, initrd).
+const bmDiff = (b) => recDiff(rdOfBm(b), rdMachine()).filter((p) => p === "kernel" || p === "build" || p === "initrd");
+
+// This browser's own id, kept with the bookmarks it makes (A3n: a
+// bookmark's snapshot missing here is deleted only if it was made here).
+function bmBrowser() {
+	if (!BM.browser) {
+		try {
+			BM.browser = localStorage.getItem(BM_BROWSER_KEY);
+		} catch (e) {
+			BM.browser = null; // no storage: an id for this page only
+		}
+		if (!BM.browser) {
+			BM.browser = "w" + Date.now().toString(36) + Math.floor(Math.random() * 36 ** 6).toString(36);
+			try {
+				localStorage.setItem(BM_BROWSER_KEY, BM.browser);
+			} catch (e) {
+				// no storage: the bookmarks last as long as the id
+			}
+		}
+	}
+	return BM.browser;
+}
+
+// Where b's snapshot is, for recdiff.js: "here", "gone" (made in this
+// browser and deleted since), "elsewhere" (made in another one: an import,
+// a link) or "unknown" (made before A3n kept the browser).
+function bmSnapState(b, held) {
+	return held ? "here" : !b.made ? "unknown" : b.made === bmBrowser() ? "gone" : "elsewhere";
 }
 
 // ---- across builds (E8) ---------------------------------------------------------
@@ -335,5 +371,5 @@ function bmDraftHere(where) {
 	return bmDraftPos();
 }
 
-export { BM_KEY, BM_LONG_MS, BM_KINDS, BM, bmLoad, bmSave, bmValid, bmKey, bmGroup, bmPlace, bmTargetText, bmDraftFn,
+export { BM_KEY, BM_LONG_MS, BM_KINDS, BM, bmLoad, bmSave, bmValid, bmKey, bmGroup, bmDiff, bmBrowser, bmSnapState, bmPlace, bmTargetText, bmDraftFn,
 	bmDraftLine, bmDraftPos, bmDraftAt, bmPressTarget, bmDraftHere };

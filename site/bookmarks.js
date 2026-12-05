@@ -36,13 +36,13 @@
 
 import { realNow } from "./clock.js";
 import { $, escHtml, kib } from "./util.js";
-import { image, initrd, stepper, emulator, runState, tab, selectedPage, grid, kernels, emuReady, emuRam, noDebugger, api, provide } from "./page.js";
+import { image, stepper, emulator, runState, tab, selectedPage, grid, emuReady, emuRam, noDebugger, api, provide } from "./page.js";
 import { setJumpHit, setJumpHitScroll } from "./jumps.js";
 import { G } from "./graphdata.js";
 import { download, graphTick } from "./graph.js";
 import { srcPanel, openSourceLine, openSourceFile, renderSourcePanel } from "./source.js";
 import { snapKernelName, snapshots, snapRefused } from "./snaprecord.js";
-import { snapKeyWait } from "./filekey.js";
+import { snapKeyWait, rdOfBm, rdListed } from "./filekey.js";
 import { saveSnapshot, restoreSnapshot, snapRestoreWhy, snapsListed } from "./snapshots.js";
 import { replayRun, replayWhy, runStatus, runCheck } from "./replay.js";
 import { hideTip } from "./tips.js";
@@ -50,7 +50,9 @@ import { DBG } from "./dbginfo.js";
 import { buildFamily, recFamily, imageLabel } from "./buildmap.js";
 import { srcOpen } from "./srcview.js";
 import { setSettings, setStatus, addRam } from "./machtab.js";
-import { BM_KINDS, BM, bmSave, bmValid, bmKey, bmGroup, bmPlace, bmTargetText } from "./bmdata.js";
+import { rdFamily } from "./recdiff.js";
+import { BM_KINDS, BM, bmSave, bmValid, bmKey, bmGroup, bmDiff, bmBrowser, bmPlace, bmTargetText } from "./bmdata.js";
+import { bmSwitchWhy, bmNotHere, bmSnapWhy, bmRowFilesWhy } from "./bmwhy.js";
 
 // ---- marks --------------------------------------------------------------------
 
@@ -183,8 +185,9 @@ async function bmDialogSave() {
 	const name = $("bm_name").value.trim() || d.name;
 	const withSnap = d.kind === "pos" && !$("bm_snap_l").hidden && $("bm_snap").checked;
 	bmDialogClose();
+	// made: this browser (A3n: where its snapshot is).
 	const b = { id: "b" + Date.now().toString(36) + Math.floor(Math.random() * 36 ** 4).toString(36), name, kind: d.kind, t: { ...d.t },
-		kernel: snapKernelName(), kernelKey: bmKey(), build: imageLabel(), created: Date.now() };
+		kernel: snapKernelName(), kernelKey: bmKey(), build: imageLabel(), created: Date.now(), made: bmBrowser() };
 	const wait = snapKeyWait(); // (the files as they are now)
 	BM.list.push(b);
 	bmSave();
@@ -248,47 +251,61 @@ function bmGo(b) {
 		": placed " + p.how : "") + ".");
 }
 
-// The initrd a load of the listed kernel k boots with: its own, or one
-// picked from disk, which stays (kernel.js).
-const bmInitrdOf = (k) => (initrd && !initrd.entry ? initrd.name : k.initrd ? k.initrd.split("/").pop() : null);
-
 // Load the kernel b is for, then go to b. A3m: b.kernel is "name + initrd"
-// for one booted with an initrd (snapKernelName): the switch said such a
-// kernel was not listed, and one of another initrd never went there.
+// for one booted with an initrd (snapKernelName). A3n: the URL holds the
+// switch (?kernel=, ?bm=) until it lands, so a reload goes on with it (it
+// booted the kernel before and dropped the jump without a word).
 function bmSwitch(b) {
-	const [name, ird = null] = b.kernel.split(" + ");
-	const k = kernels.find((x) => x.name === name);
-	if (!k) {
-		bmNote("“" + name + "” is not one of the listed kernels: load that bzImage from disk (Machine tab)" + (ird ? " with the initrd “" + ird + "”" : "") +
-			" to use “" + b.name + "”.");
+	const why = bmSwitchWhy(b);
+	if (why) {
+		bmNote(why, () => bmSwitchWhy(b));
 		return;
 	}
-	if (bmInitrdOf(k) !== ird) {
-		bmNote("“" + b.name + "” is for " + name + (ird ? " with the initrd “" + ird + "”: pick that initrd (Machine tab)" : " without an initrd: clear the initrd (Machine tab)") +
-			", then use it in this list.");
-		return;
-	}
+	const k = rdListed(rdFamily(rdOfBm(b).kernel));
 	// Its snapshot is restored at the RAM size it was taken with.
 	const s = b.kind === "pos" && b.t.snap ? snapshots.find((x) => x.id === b.t.snap) : null;
 	if (s)
 		addRam(s.ram);
-	BM.pending = { b, until: realNow() + 120000, from: emulator };
+	BM.pending = { b, until: realNow() + 120000, from: emulator, url: location.search };
+	bmPendingUrl(b, k.name, s ? s.ram : null);
 	setSettings({ kernel: k.name });
 	bmNote("Switching to " + k.name + (s ? " with " + kib(s.ram) + " of RAM" : "") + " for “" + b.name + "”...");
 	api.machine.loadKernel(k, s ? String(s.ram) : undefined).catch((e) => {
 		setStatus(String(e));
 		if (BM.pending && BM.pending.b === b)
-			BM.pending = null;
+			bmPendingDone(true);
 		bmNote("Switching to " + k.name + " for “" + b.name + "” failed: " + ((e && e.message) || e) + ".");
 	});
 }
 
-// Why the machine is not b's, and what to do about it.
-function bmNotHere(b) {
-	const [name, ird = null] = b.kernel.split(" + ");
-	return "“" + b.name + "” was not opened: it is for " + b.kernel + ", and this machine runs " + snapKernelName() + ". " +
-		(image && image.name === name ? (ird ? "Pick the initrd “" + ird + "” (Machine tab)" : "Clear the initrd (Machine tab)") + ", then use it in this list." :
-			"Its Switch in this list loads its kernel.");
+// The URL of a jump under way: the switch's kernel and RAM (kernel null: a
+// link's, whose URL has them) and the jump (?bm=, a link's data), or (b
+// null) the URL without the jump.
+function bmPendingUrl(b, kernel, ram) {
+	const p = new URLSearchParams(location.search);
+	if (b) {
+		if (kernel) {
+			p.set("kernel", kernel);
+			if (ram)
+				p.set("mem", String(ram));
+			else
+				p.delete("mem");
+		}
+		p.set("bm", bmB64(JSON.stringify(bmLinkData(b))));
+	} else
+		p.delete("bm");
+	history.replaceState(history.state, "", "?" + p.toString() + location.hash);
+}
+
+// The pending jump ended (landed, or said why not): the URL drops it; one
+// that failed to load its kernel gets its URL back (the reload boots that).
+function bmPendingDone(failed = false) {
+	const p = BM.pending;
+	BM.pending = null;
+	if (failed && p && p.url !== undefined)
+		history.replaceState(history.state, "", (p.url || "?") + location.hash);
+	else if (new URLSearchParams(location.search).has("bm"))
+		bmPendingUrl(null);
 }
 
 // A pending jump (a link, a switch) once its kernel runs and is known.
@@ -300,12 +317,12 @@ function bmPendingTick() {
 	if (!p)
 		return;
 	if (realNow() > p.until) {
-		BM.pending = null;
+		bmPendingDone(true);
 		bmShow("“" + p.b.name + "” was not opened: its kernel did not start running in time.");
 		return;
 	}
 	if (noDebugger() && emulator !== p.from) {
-		BM.pending = null;
+		bmPendingDone();
 		bmShow("“" + p.b.name + "” was not opened: " + noDebugger().replace(/^T/, "t") + ".");
 		return;
 	}
@@ -314,16 +331,19 @@ function bmPendingTick() {
 	const key = bmKey();
 	if (!key)
 		return;
-	if (p.b.kernelKey !== key && recFamily(p.b) !== buildFamily()) {
+	// A3n: the files that differ (recdiff.js); another build of the same
+	// kernel is placed by function and line (E8).
+	const d = bmDiff(p.b);
+	if (d.includes("kernel") || d.includes("initrd")) {
 		if (emulator === p.from)
 			return;
-		BM.pending = null;
-		bmShow(bmNotHere(p.b));
+		bmPendingDone();
+		bmShow(bmNotHere(p.b), () => bmNotHere(p.b));
 		return;
 	}
-	BM.pending = null;
+	bmPendingDone();
 	const b = BM.list.find((x) => x.id === p.b.id) || p.b;
-	if (b.kernelKey !== key) {
+	if (d.includes("build")) {
 		// Another build of the link's kernel: placed by name and line (E8), said so.
 		bmGo(b);
 		const pl = bmPlace(b);
@@ -339,27 +359,37 @@ function bmPendingTick() {
 const bmB64 = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const bmUnB64 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
 
+// A link's data (mb: the browser it was made in, A3n).
+const bmLinkData = (b) => ({ n: b.name, k: b.kind, t: b.t, kn: b.kernel, kk: b.kernelKey, bd: b.build, ...(b.made ? { mb: b.made } : {}) });
+
 function bmLink(b) {
-	const data = { n: b.name, k: b.kind, t: b.t, kn: b.kernel, kk: b.kernelKey, bd: b.build };
-	return location.origin + location.pathname + "?kernel=" + encodeURIComponent(b.kernel.split(" + ")[0]) + "#bm=" + bmB64(JSON.stringify(data));
+	return location.origin + location.pathname + "?kernel=" + encodeURIComponent(b.kernel.split(" + ")[0]) + "#bm=" + bmB64(JSON.stringify(bmLinkData(b)));
 }
 
 // A link's #bm=...: add the bookmark (once) and go there when its kernel
 // runs. The hash becomes the Machine tab's. True when the hash was one.
+// A3n: also a switch's ?bm= after a reload (bmSwitch), once per page.
 function bmFromHash() {
-	if (!location.hash.startsWith("#bm="))
+	const q = !BM.urlRead && new URLSearchParams(location.search).get("bm");
+	BM.urlRead = true;
+	if (!location.hash.startsWith("#bm=") && !q)
 		return false;
 	let b = null;
 	try {
-		const d = JSON.parse(bmUnB64(location.hash.slice(4)));
+		const d = JSON.parse(bmUnB64(q || location.hash.slice(4)));
 		b = { id: "b" + Date.now().toString(36) + Math.floor(Math.random() * 36 ** 4).toString(36), name: String(d.n), kind: d.k, t: d.t,
-			kernel: String(d.kn || ""), kernelKey: d.kk || null, ...(d.bd ? { build: String(d.bd) } : {}),
+			kernel: String(d.kn || ""), kernelKey: d.kk || null, ...(d.bd ? { build: String(d.bd) } : {}), ...(d.mb ? { made: String(d.mb) } : {}),
 			created: Date.now(), from: "link" };
 	} catch (e) {
 		b = null;
 	}
-	history.replaceState(history.state, "", "#machine");
+	if (!q)
+		history.replaceState(history.state, "", "#machine");
+	// (A link's jump goes on after a reload too: the URL keeps it.)
+	if (!q && bmValid(b))
+		bmPendingUrl(b, null, null);
 	if (!bmValid(b)) {
+		bmPendingUrl(null);
 		bmNote("The link's bookmark could not be read.");
 		return true;
 	}
@@ -371,8 +401,9 @@ function bmFromHash() {
 		bmSave();
 	}
 	// (No machine to wait out: the one running, or the URL's first boot, is the link's.)
-	BM.pending = { b, until: realNow() + 300000, from: null };
-	bmNote("Opened “" + b.name + "” from a link" + (same ? "" : "; it is in your bookmarks now") + ".");
+	BM.pending = { b, until: realNow() + (q ? 120000 : 300000), from: null };
+	bmNote(q ? "After the reload, “" + b.name + "” opens when its kernel runs." :
+		"Opened “" + b.name + "” from a link" + (same ? "" : "; it is in your bookmarks now") + ".");
 	return true;
 }
 
@@ -416,12 +447,16 @@ async function bmImport(file) {
 
 // ---- the list (in the menu toggle's menu) ---------------------------------------
 
-function bmNote(text) {
+// again: for a reason (why something cannot be done), the function that
+// says it now; the list asks it again when it is drawn (A3n: after a boot
+// at the size it named the note still said "boot with that size").
+function bmNote(text, again = null) {
 	const el = $("bm_status");
 	if (!el)
 		return;
 	el.textContent = text;
 	BM.undo = null;
+	BM.noteAgain = again;
 	// A3m: the note is under the list; at 844x390 the menu showed the rows
 	// and not the reason. The menu scrolls it into view.
 	const m = $("runbadge_menu"), below = el.getBoundingClientRect().bottom - m.getBoundingClientRect().bottom;
@@ -431,10 +466,22 @@ function bmNote(text) {
 
 // The same, with the menu and the list opened to show it (a jump or a
 // replay that ended after the menu was closed).
-function bmShow(text) {
+function bmShow(text, again = null) {
 	api.show.runBadgeOpen(true);
 	bmListOpen(true);
-	bmNote(text);
+	bmNote(text, again);
+}
+
+// The note's reason as it is now: another one, or none once it no longer holds.
+function bmNoteAgain() {
+	const el = $("bm_status");
+	if (!BM.noteAgain || !el)
+		return;
+	const t = BM.noteAgain();
+	if (t !== el.textContent)
+		el.textContent = t;
+	if (!t)
+		BM.noteAgain = null;
 }
 
 function bmDelete(b) {
@@ -516,8 +563,10 @@ function bmRowEl(b, group) {
 		const sw = document.createElement("button");
 		sw.type = "button";
 		sw.className = "bmswitch";
-		sw.textContent = "Switch to " + b.kernel;
+		// A3n: "Switch to <kernel>" took the name's room (the row's text names the kernel).
+		sw.textContent = "Switch";
 		sw.title = "Load " + b.kernel + " (the Machine tab's kernel) and go to this bookmark";
+		sw.setAttribute("aria-label", "Switch to " + b.kernel + " for “" + b.name + "”");
 		sw.addEventListener("click", () => bmSwitch(b));
 		acts.append(sw);
 	}
@@ -527,12 +576,17 @@ function bmRowEl(b, group) {
 	// A3f: and a run no replay can repeat (one that ends on the fast-forward
 	// to the kernel entry) offers no Replay; the row says why.
 	const runWhy = b.kind === "pos" && b.t.run ? refused || runCheck(b.t.run) : "";
+	// A3n: one that cannot run on this machine says why too (Replay said it
+	// only when pressed), and Replay stays on to say it again, as Restore.
+	const runHere = b.kind === "pos" && b.t.run && !runWhy ? replayWhy(b.t.run) : "";
 	// A3m: why its snapshot cannot be restored here (the row said nothing,
-	// and Restore did nothing: another RAM size, a snapshot deleted).
-	const snapWhy = b.kind !== "pos" || !b.t.snap || refused || !snapsListed() ? "" :
-		!held ? "Restore is off: its snapshot “" + (b.t.snapName || b.t.snap) + "” is not in this browser any more (deleted, or kept in memory only by a page closed since)." :
-			group === "this" ? (emulator ? snapRestoreWhy(held) : "") :
-				group === "build" ? "Restore is off here: it was made on " + (b.build || "another build of " + recFamily(b)) + ", and its snapshot restores only there." : "";
+	// and Restore did nothing: another RAM size, a snapshot deleted). A3n:
+	// from what differs (recdiff.js).
+	const snapWhy = b.kind !== "pos" || !b.t.snap || refused || !snapsListed() || (group === "this" && held && !emulator) ? "" :
+		bmSnapWhy(b, held, group === "this" && !!held);
+	// A3n: a row for other files says why, where it is more than another
+	// listed kernel (its Switch): another initrd, a kernel not listed.
+	const filesWhy = group !== "other" || snapWhy ? "" : bmRowFilesWhy(b);
 	if (b.kind === "pos" && b.t.snap && group === "this" && (held || snapWhy)) {
 		const r = document.createElement("button");
 		r.type = "button";
@@ -541,8 +595,9 @@ function bmRowEl(b, group) {
 		r.disabled = !!refused || !held;
 		r.title = refused || snapWhy || "Restore the snapshot “" + held.name + "” (Snapshots tab): the machine goes back to this position";
 		r.addEventListener("click", () => {
-			bmNote("Restoring “" + held.name + "”...");
-			restoreSnapshot(held).then(bmNote);
+			const why = snapRestoreWhy(held);
+			bmNote(why || "Restoring “" + held.name + "”...", why ? () => snapRestoreWhy(held) : null);
+			restoreSnapshot(held).then((t) => (why ? null : bmNote(t)));
 		});
 		acts.append(r);
 	}
@@ -552,14 +607,15 @@ function bmRowEl(b, group) {
 		p.className = "bmreplay";
 		p.textContent = "Replay";
 		p.disabled = !!runWhy;
-		p.title = (runWhy && runWhy !== refused ? "Cannot replay: " + runWhy + "." : runWhy) || "Boot " + b.t.run.kernel + " again and replay the run that got here (the same keys at the same instruction counts), to " +
+		p.title = (runWhy && runWhy !== refused ? "Cannot replay: " + runWhy + "." : runWhy) || (runHere ? "Cannot replay here: " + runHere + "." : "") ||
+			"Boot " + b.t.run.kernel + " again and replay the run that got here (the same keys at the same instruction counts), to " +
 			b.t.run.end.at.toLocaleString("en") + " instructions";
 		p.addEventListener("click", () => {
 			// A3m: a replay refused here says why in this list (it was said only
 			// in the Snapshots tab), and so does one that fails on the way.
 			const why = replayWhy(b.t.run);
 			if (why) {
-				bmNote("Cannot replay “" + b.name + "”: " + why + ".");
+				bmNote("Cannot replay “" + b.name + "”: " + why + ".", () => (replayWhy(b.t.run) ? "Cannot replay “" + b.name + "”: " + replayWhy(b.t.run) + "." : ""));
 				return;
 			}
 			api.show.runBadgeOpen(false);
@@ -598,10 +654,11 @@ function bmRowEl(b, group) {
 	del.addEventListener("click", () => bmDelete(b));
 	acts.append(link, ren, del);
 	li.append(go, what, acts);
-	if (runWhy || refused || snapWhy) {
+	if (runWhy || refused || snapWhy || filesWhy || runHere) {
 		const why = document.createElement("span");
 		why.className = "bmwhy";
-		why.textContent = [refused || (runWhy ? "Replay is off: " + runWhy + "." : ""), snapWhy].filter(Boolean).join(" ");
+		why.textContent = [refused || (runWhy ? "Replay is off: " + runWhy + "." : ""), snapWhy, filesWhy, runHere ? "Replay cannot run here: " + runHere + "." : ""]
+			.filter(Boolean).join(" ");
 		li.append(why);
 	}
 	return li;
@@ -648,6 +705,7 @@ function bmRender() {
 	$("bm_count").textContent = mine ? "(" + mine + (groups.other.length ? " + " + groups.other.length : "") + ")" : groups.other.length ? "(0 + " + groups.other.length + ")" : "";
 	$("bm_store").textContent = BM.stored ? "" : "Not kept after a reload: " + BM.why + ".";
 	$("bm_store").hidden = BM.stored;
+	bmNoteAgain();
 }
 
 // After any change: the list, the marks in every view.

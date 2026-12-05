@@ -447,7 +447,12 @@ def replay_tampered(browser, base, shots, problems, r):
                    "realtime.json": ({**run, "clock": "real"},
                                      "Cannot replay: the run was on the real-time clock: its inputs were not recorded."),
                    "unreadable.json": ({**run, "log": [{**run["log"][0], "t": "soon"}] + run["log"][1:]},
-                                       "Cannot replay: the log's entry 1 is not readable or out of order.")}
+                                       "Cannot replay: the log's entry 1 is not readable or out of order."),
+                   # A3n: another build of hello (other bytes) is refused before booting (it replayed
+                   # and said "differs (kernel, ...)" at its end).
+                   "otherbuild.json": ({**run, "kernelKey": "sha256:" + "0" * 64},
+                                       "Cannot replay: the run was made on another build of hello, and the replay's boot has hello (shipped). "
+                                       "Load that build's bzImage from disk (Machine tab).")}
         r["tampered refused"] = {}
         for name, (body, want) in refused.items():
             replay(name, body)
@@ -459,11 +464,13 @@ def replay_tampered(browser, base, shots, problems, r):
 
         log = [dict(e) for e in run["log"]]
         log[-1]["t"] += 0.001
-        replay("edited.json", {**run, "kernelKey": "sha256:" + "0" * 64, "end": {**run["end"], "ram": "0" * 16}, "log": log})
+        # (A3n: of this kernel's bytes, so it replays and names only what differs; it had another
+        # kernel key and said "kernel, RAM; ...".)
+        replay("edited.json", {**run, "end": {**run["end"], "ram": "0" * 16}, "log": log})
         if not replay_end(300):
             problems.append(f"{tag}: the edited run's replay did not finish: {page.text_content('#run_status')[:200]!r}")
         c = replay_state(page)
-        want = f"Replay differs from the recording (kernel, RAM; 1 input not at its recorded moment) at instruction {run['end']['at']:,}."
+        want = f"Replay differs from the recording (RAM; 1 input not at its recorded moment) at instruction {run['end']['at']:,}."
         r["tampered differs"] = [c["status"], c["verdict"], c["replay"]]
         if c["status"] != want or c["verdict"] != "differ" or (c["replay"] or {}).get("late") != 1:
             problems.append(f"{tag}: the edited run: {c['status']!r} ({c['verdict']}, {c['replay']}), want {want!r}")

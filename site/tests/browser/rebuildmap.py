@@ -340,7 +340,9 @@ def rebuildmap_run(browser, base, shots):
         snap_click(page, f"#snapshots tr[data-id='{b1['id']}'] button.snapreplay", False)
         wait_for(lambda: "Cannot replay" in page.inner_text("#run_status"), 15)
         r["replay of build 1 in build 2"] = page.inner_text("#run_status")
-        if "Cannot replay: this run is of build 1 of hello" not in r["replay of build 1 in build 2"]:
+        # (A3n: the text of recdiff.js; before: "Cannot replay: this run is of build 1 of hello ...")
+        if "Cannot replay: the run was made on build 1 of hello" not in r["replay of build 1 in build 2"] or \
+                "and the replay's boot has build 2 of hello" not in r["replay of build 1 in build 2"]:
             problems.append(f"build 2: Replay of build 1's snapshot: {r['replay of build 1 in build 2']!r}")
         rb_shots(page, shots, "rebuildmap-1280-snapshots", problems, "build 2")
         page.emulate_media(color_scheme="light")

@@ -489,8 +489,73 @@ def reverse_late(browser, base, shots):
     return problems, r
 
 
+def reverse_trim(browser, base, shots):
+    """The checkpoint a step back restored (REV.cache) trimmed away with its
+    group (reverse.js revTrim; a "sometimes:" row in jscov-uncovered.tsv
+    before A3n: the cache follows the newest checkpoint once its packing
+    ends, and a trim usually comes after that). Here deterministic: hello
+    stepped from the reset vector with a checkpoint every 1,000
+    instructions to exactly REV_MAX (32) of them, a step back into the
+    oldest group (its checkpoint is the cache now), then stepped past the
+    newest: the first checkpoint there makes 33, and the same capture trims
+    the oldest group, the cached one with it, before any packing ends. The
+    stale cache is dropped, and a step back after it is the machine recorded
+    there."""
+    problems, r, errors = [], {}, []
+    tag = "reverse trim hello 1280 light"
+    ctx = browser.new_context(color_scheme="light", viewport={"width": 1280, "height": 1000})
+    page = ctx.new_page()
+    page.on("pageerror", lambda e: errors.append(str(e)[:200]))
+    try:
+        page.goto(f"{base}/index.html?kernel=hello&paused=1&mips=10&fastforward=0&revk=1000#debugger", timeout=120000)
+        if not wait_for(lambda: page.get_attribute("#dbg_state", "data-state") == "paused", 120):
+            return [f"{tag}: did not start paused"], r
+        wait_for(lambda: page.evaluate("!!window.MKB && !!MKB.stepper && !!MKB.emulator && !!MKB.symbols"), 60)
+        show_tab(page, "debugger")
+        full = 31500
+        rev_step_to(page, full)
+        page.evaluate(REV_LATE_READY_JS)
+        cps = page.evaluate("MKB.REV.cps.map((c) => c.steps)")
+        r["history"] = {"checkpoints": len(cps), "first": cps[:3], "last": cps[-1:]}
+        if len(cps) != 32 or cps[1] != 1000 or cps[-1] != 31000:
+            return [f"{tag}: the history is {len(cps)} checkpoints {cps[:3]}..{cps[-1:]} (test setup: want 32, from 0 to 31,000)"], r
+        page.evaluate(f"MKB.revStepBack({full - 1500})")
+        wait_for(lambda: page.evaluate("!MKB.REV.busy"), 120, 0.05)
+        old = page.evaluate("[MKB.stepper.steps, MKB.REV.cache && MKB.REV.cache.key, MKB.REV.cps[1].key, MKB.REV.cps.length]")
+        r["back into the oldest group"] = old
+        if old[0] != 1500 or old[1] != old[2] or old[3] != 32:
+            problems.append(f"{tag}: after Step back to 1,500 [count, cached, checkpoint at 1,000, checkpoints] is {old}")
+        rev_step_to(page, full)
+        want = rev_state(page)
+        rev_step_to(page, 32100)
+        # (A checkpoint is taken before a slice: the Step after the one that passed 32,000.)
+        rev_step_to(page, 32200)
+        after = page.evaluate(f"""[MKB.REV.cps.length, MKB.REV.cps[0].steps, MKB.REV.cps.some((c) => c.key === {json.dumps(old[2])}),
+          MKB.REV.cache ? MKB.REV.cache.key : null, MKB.REV.cache ? MKB.REV.cps.some((c) => c.key === MKB.REV.cache.key) : true]""")
+        r["past the newest"] = after
+        if after[0] != 25 or after[1] != 8000 or after[2] or after[3] == old[2] or not after[4]:
+            problems.append(f"{tag}: past the newest checkpoint [checkpoints, first, the cached one kept, cache, cache listed] is {after} "
+                            f"(want 25 from 8,000, the oldest group and the cache of its checkpoint gone)")
+        page.evaluate(f"MKB.revStepBack({32200 - full})")
+        wait_for(lambda: page.evaluate("!MKB.REV.busy"), 120, 0.05)
+        got = rev_state(page)
+        r["back 700"] = {"steps": got["steps"], "status": page.inner_text("#dbg_status")[:160]}
+        if got["steps"] != full or rev_diff(got, want):
+            problems.append(f"{tag}: Step back 700 to {full:,} after the trim: {rev_diff(got, want)}")
+        page.screenshot(path=str(shots / "reverse-trim-hello-1280-light.png"))
+    finally:
+        if errors:
+            problems.append(f"{tag}: page errors {errors[:3]}")
+        ctx.close()
+    return problems, r
+
+
 def reverse_case(browser, base, shots, entries):
     out = []
+    # MKB_REVERSE_ONLY=trim: that case alone.
+    if os.environ.get("MKB_REVERSE_ONLY") == "trim":
+        problems, r = snapdiff_guard(reverse_trim, browser, base, shots)
+        return bool(report("reverse trim", problems, r))
     runs = [("hello", "dark", True), ("hello", "light", False)]
     if "minified-linux" in entries:
         runs += [("minified-linux", "light", False), ("minified-linux", "dark", True)]
@@ -507,6 +572,8 @@ def reverse_case(browser, base, shots, entries):
         out.append(report("reverse late", problems, r, seconds=round(time.monotonic() - t0)))
     problems, r = snapdiff_guard(reverse_jit, browser, base, shots)
     out.append(report("reverse jit", problems, r))
+    problems, r = snapdiff_guard(reverse_trim, browser, base, shots)
+    out.append(report("reverse trim", problems, r))
     if "debian-6.1-686-initrd" in entries:
         t0 = time.monotonic()
         problems, r = snapdiff_guard(reverse_keys, browser, base, shots, "debian-6.1-686-initrd")

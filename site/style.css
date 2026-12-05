@@ -1004,12 +1004,13 @@ button.bmadd { font: inherit; white-space: nowrap; }
 .bmlist [hidden] { display: none; }
 .bmghead { color: var(--muted); font-size: 0.75rem; font-weight: 600; margin-top: 0.2rem; }
 .bmempty { color: var(--muted); }
-.bmrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.3rem; align-items: center; border-top: 1px solid var(--line); padding-top: 0.2rem; }
+/* The name keeps room for itself; the buttons wrap under each other first (A3n: a long Switch squeezed it to a letter). */
+.bmrow { display: grid; grid-template-columns: minmax(min(9rem, 50%), 1fr) auto; gap: 0 0.3rem; align-items: center; border-top: 1px solid var(--line); padding-top: 0.2rem; }
 .bmgo { text-align: left; border: none; background: none; padding: 0.2rem 0; min-height: 32px; color: var(--accent); font: inherit; font-weight: 600; overflow-wrap: anywhere; }
 .bmgo::before { content: "\2605  "; color: var(--bm); }
 .bmwhat { grid-column: 1 / -1; color: var(--muted); font-size: 0.75rem; overflow-wrap: anywhere; }
 .bmwhy { grid-column: 1 / -1; padding: 0.15rem 0.35rem; border-radius: 3px; font-size: 0.75rem; background: var(--warn-bg); color: var(--warn-fg); }
-.bmacts { grid-column: 2; grid-row: 1; display: flex; gap: 0.15rem; align-items: center; }
+.bmacts { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.15rem; align-items: center; }
 .bmacts button, .bmacts a { min-width: 32px; min-height: 32px; padding: 0 0.3rem; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .bmacts .bmswitch, .bmacts .bmrestore, .bmacts .bmreplay { font-size: 0.75rem; }
 .bmedit { font: inherit; min-height: 30px; min-width: 0; width: 100%; box-sizing: border-box; }

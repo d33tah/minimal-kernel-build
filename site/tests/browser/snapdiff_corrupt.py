@@ -479,7 +479,8 @@ def snapdiff_edges(browser, base, shots):
     gone, odd, orphan = a_id + "g", a_id + "o", a_id + "d"
     page.evaluate(SNAP_INJECT_JS, [
         {"tag": "g", "n": 1, "name": "of a gone kernel", "kernel": "gone-kernel", "key": "sha256:" + "0" * 64},
-        {"tag": "o", "n": 2, "name": "hello at 3 MiB", "key": "sha256:" + "1" * 64, "ram": 3 << 20},
+        # (A3n: of hello-os: a hello of other bytes is refused by its Switch, which would boot the hello running.)
+        {"tag": "o", "n": 2, "name": "hello-os at 3 MiB", "kernel": "hello-os", "key": "sha256:" + "1" * 64, "ram": 3 << 20},
         {"tag": "d", "n": 3, "name": "orphan delta", "delta": {"base": "no-such-snapshot", "pages": 3}}])
     start(url)
     show_tab(page, "snapshots")
@@ -516,9 +517,11 @@ def snapdiff_edges(browser, base, shots):
     show_tab(page, "snapshots")
     snap_wait_rows(page, 4)
     wait_for(lambda: all(x["kernel"] for x in snap_rows(page)["rows"]), 15)
-    s = status_after(f"#snapshots tr[data-id='{a_id}'] button.restore", "boot with that size")
+    s = status_after(f"#snapshots tr[data-id='{a_id}'] button.restore", "Boot with that size")
     r["ram mismatch"] = s[:160]
-    want = f"was taken with {page.evaluate(f'MKB.kib({ram})')} of RAM; boot with that size to restore it."
+    # (A3n: both sizes, recdiff.js; before: "...; boot with that size to restore it.")
+    want = f"was taken with {page.evaluate(f'MKB.kib({ram})')} of RAM, and this machine has {page.evaluate(f'MKB.kib({other})')}. " \
+        "Boot with that size (Machine tab)."
     if want not in s:
         problems.append(f"Restore at {other} bytes of RAM of a {ram}-byte snapshot: {s!r}, want {want!r}")
 
@@ -527,7 +530,7 @@ def snapdiff_edges(browser, base, shots):
     booted = wait_for(lambda: page.evaluate("MKB.emuRam === 3145728 && !!MKB.emulator && MKB.emuReady"), 120)
     r["odd ram"] = [page.input_value("#memory"), booted, page.text_content("#snap_status")[:120]]
     if page.input_value("#memory") != "3145728" or not booted:
-        problems.append(f"Switch to hello at 3 MiB: memory menu {page.input_value('#memory')!r}, booted {booted}")
+        problems.append(f"Switch to hello-os at 3 MiB: memory menu {page.input_value('#memory')!r}, booted {booted}")
     if errors:
         problems.append(f"edges: page errors {errors[:3]}")
     ctx.close()

@@ -4,7 +4,9 @@
 // identity that snapshots, bookmarks, recorded runs and the untouched runs'
 // stops are kept with.
 
-import { image, initrd, booted, api } from "./page.js";
+import { image, initrd, booted, kernels, emuRam, noDebugger, api } from "./page.js";
+import { imageLabel, RB_SUFFIX } from "./buildmap.js";
+import { rdFromKey } from "./recdiff.js";
 
 async function sha256Hex(bytes) {
 	if (!(window.crypto && crypto.subtle))
@@ -48,4 +50,42 @@ const snapKeyWait = (files = kernelFiles()) => Promise.all(keysOf(files).map((k)
 // Whether a key is of the bytes, not of a name and a size.
 const keyIsBytes = (key) => !/(^|\+)name:/.test(key);
 
-export { sha256Hex, kernelFiles, snapKernelKey, snapKeyWait, keyIsBytes };
+// ---- what a record and a machine are, for recdiff.js (plan A3n) ------------
+
+// The listed kernel of a name, and the initrd it brings.
+const rdListed = (name) => kernels.find((k) => k.name === name) || null;
+const rdOwn = (k) => (k && k.initrd ? k.initrd.split("/").pop() : null);
+
+// The machine as it is (where: what the text calls it; withRam: its RAM
+// size counts, as for a Restore).
+function rdMachine(where = "this machine", withRam = false) {
+	const { image: img, initrd: ird } = kernelFiles();
+	const fk = (f) => (f ? fileKey(f).key : null);
+	return { kernel: img ? img.name : "", initrd: ird ? ird.name : null, own: img ? rdOwn(rdListed(img.from || img.name)) : null,
+		kKey: fk(img), iKey: fk(ird), whole: snapKernelKey(), build: img ? imageLabel(img) : "", rebuilt: !!(img && img.build),
+		...(withRam ? { ram: emuRam } : {}), dbg: noDebugger(), where };
+}
+
+// The machine a load of the listed kernel k would boot: its initrd, or one
+// picked from disk, which stays (kernel.js). Its kernel's bytes are known
+// only where it is the shipped kernel running now, the initrd's where it
+// stays or is the one loaded.
+function rdBootOf(k, where) {
+	const keep = initrd && !initrd.entry, ird = keep ? initrd.name : rdOwn(k);
+	const same = !!image && !image.build && image.name === k.name;
+	const irdKnown = keep || (!!initrd && initrd.entry === k.name);
+	return { kernel: k.name, initrd: ird, own: rdOwn(k), kKey: same ? fileKey(image).key : null, iKey: irdKnown && initrd ? fileKey(initrd).key : null,
+		whole: null, build: k.name + " (shipped)", rebuilt: false, dbg: noDebugger(), where };
+}
+
+// A bookmark, a snapshot and a recorded run as records (own: the initrd
+// its kernel's listed entry brings).
+function rdRec(kernelName, key, build) {
+	const r = rdFromKey(kernelName, key);
+	return { ...r, own: rdOwn(rdListed(r.kernel.replace(RB_SUFFIX, ""))), build: build || "", rebuilt: r.kernel.includes(RB_SUFFIX) };
+}
+const rdOfBm = (b) => rdRec(b.kernel, b.kernelKey, b.build);
+const rdOfSnap = (s) => ({ ...rdRec(s.kernel, s.kernelKey, s.build), ram: s.ram });
+const rdOfRun = (run) => ({ ...rdRec(run.kernel + (run.initrd ? " + " + run.initrd : ""), run.kernelKey, run.kernelBuild), noun: "the run" });
+
+export { sha256Hex, kernelFiles, snapKernelKey, snapKeyWait, keyIsBytes, rdListed, rdOwn, rdMachine, rdBootOf, rdOfBm, rdOfSnap, rdOfRun };

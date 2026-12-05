@@ -63,6 +63,7 @@ import * as snapdiff from "./snapdiff.js";
 import * as filekey from "./filekey.js";
 import * as stops from "./stops.js";
 import * as replay from "./replay.js";
+import * as recdiff from "./recdiff.js";
 import * as reverse from "./reverse.js";
 import * as bmdata from "./bmdata.js";
 import * as bookmarks from "./bookmarks.js";
@@ -98,7 +99,7 @@ const MODULES = [util, clock, jumps, jumpview, stepper, v86patch, frames, stepba
 	asmnames, dbginfo, dbgfacts, dbgmerge, dbgimport, source, srctext, srclinks, srcswitch, srcedit, edpatch, coverage, symimport,
 	livedis, fastforward, cpustate, memevents, mevregions, mevview, memmap, memmaplayout, memmapdraw, memmaplist,
 	quests, vars, varseval, vartasks, varlocals, varops, fnfacts, settings, snapshots, snaprecord, snapdiff, filekey, stops, replay,
-	reverse, bmdata, bookmarks, bminit, clang, kit, genimport, rebuild, hotpatch, hpelf, buildmap, pwa, header, scan, memview, listing, debugui, dbgtab, machtab, tabs,
+	recdiff, reverse, bmdata, bookmarks, bminit, clang, kit, genimport, rebuild, hotpatch, hpelf, buildmap, pwa, header, scan, memview, listing, debugui, dbgtab, machtab, tabs,
 	nav, symview, run, runto, boot, tips, kernel, page ];
 
 function exposeMKB(app) {

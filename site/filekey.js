@@ -6,7 +6,7 @@
 
 import { image, initrd, booted, kernels, emuRam, noDebugger, api } from "./page.js";
 import { imageLabel, RB_SUFFIX } from "./buildmap.js";
-import { rdFromKey } from "./recdiff.js";
+import { rdFromKey, recDiff } from "./recdiff.js";
 
 async function sha256Hex(bytes) {
 	if (!(window.crypto && crypto.subtle))
@@ -66,16 +66,39 @@ function rdMachine(where = "this machine", withRam = false) {
 		...(withRam ? { ram: emuRam } : {}), dbg: noDebugger(), where };
 }
 
+// The initrd a Switch or a Replay boots for record rec on the listed kernel
+// k (kernel.js loadKernel's want): "own", the one k brings, or "none", as
+// rec was made; "keep": the one picked from disk stays (it is rec's, or the
+// reason says to pick it). A3o: a switch kept a picked initrd also where
+// the record was made with the kernel's own, and no step brought that back.
+const rdWant = (rec, k) => (!rec ? "keep" : !rec.initrd ? "none" : rec.initrd === rdOwn(k) ? "own" : "keep");
+
 // The machine a load of the listed kernel k would boot: its initrd, or one
-// picked from disk, which stays (kernel.js). Its kernel's bytes are known
-// only where it is the shipped kernel running now, the initrd's where it
-// stays or is the one loaded.
-function rdBootOf(k, where) {
-	const keep = initrd && !initrd.entry, ird = keep ? initrd.name : rdOwn(k);
+// picked from disk, which stays (kernel.js), or (rec) the initrd rdWant
+// says. Its kernel's bytes are known only where it is the shipped kernel
+// running now, the initrd's where it stays or is the one loaded.
+function rdBootOf(k, where, rec = null) {
+	const want = rdWant(rec, k), keep = want === "keep" && !!initrd && !initrd.entry;
+	const ird = want === "none" ? null : keep ? initrd.name : rdOwn(k);
 	const same = !!image && !image.build && image.name === k.name;
-	const irdKnown = keep || (!!initrd && initrd.entry === k.name);
-	return { kernel: k.name, initrd: ird, own: rdOwn(k), kKey: same ? fileKey(image).key : null, iKey: irdKnown && initrd ? fileKey(initrd).key : null,
+	const irdKnown = keep || (!!ird && !!initrd && initrd.entry === k.name);
+	return { kernel: k.name, initrd: ird, own: rdOwn(k), kKey: same ? fileKey(image).key : null, iKey: irdKnown ? fileKey(initrd).key : null,
 		whole: null, build: k.name + " (shipped)", rebuilt: false, dbg: noDebugger(), where };
+}
+
+// The machine a Switch for rec boots (k: the listed kernel of rec's name):
+// the image running, booted again with rec's initrd, where rec is of that
+// image (no kernel or build differs: also a kernel rebuilt here, or loaded
+// from disk); else a load of k.
+function rdSwitchBoot(rec, k, where) {
+	const m = rdMachine(where);
+	if (recDiff(rec, m).some((p) => p === "kernel" || p === "build"))
+		return { boot: rdBootOf(k, where, rec), reuse: false };
+	const want = rdWant(rec, k);
+	if (want === "keep")
+		return { boot: m, reuse: true };
+	const ird = want === "none" ? null : rdOwn(k);
+	return { boot: { ...m, initrd: ird, iKey: ird && initrd && initrd.entry === k.name ? m.iKey : null }, reuse: true };
 }
 
 // A bookmark, a snapshot and a recorded run as records (own: the initrd
@@ -88,4 +111,4 @@ const rdOfBm = (b) => rdRec(b.kernel, b.kernelKey, b.build);
 const rdOfSnap = (s) => ({ ...rdRec(s.kernel, s.kernelKey, s.build), ram: s.ram });
 const rdOfRun = (run) => ({ ...rdRec(run.kernel + (run.initrd ? " + " + run.initrd : ""), run.kernelKey, run.kernelBuild), noun: "the run" });
 
-export { sha256Hex, kernelFiles, snapKernelKey, snapKeyWait, keyIsBytes, rdListed, rdOwn, rdMachine, rdBootOf, rdOfBm, rdOfSnap, rdOfRun };
+export { sha256Hex, kernelFiles, snapKernelKey, snapKeyWait, keyIsBytes, rdListed, rdOwn, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdOfBm, rdOfSnap, rdOfRun };

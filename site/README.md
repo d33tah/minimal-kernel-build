@@ -1298,11 +1298,24 @@ as a colour emoji (also checked once in Firefox and WebKit):
   of the same kernel: rebuilt in the page, or another version), the
   initrd (another name, none on one side, or the same name with other
   bytes), the RAM size, the debugger and the browser the snapshot is in.
-  The text names exactly what differs, with both sides, and what to do:
-  a kernel's own initrd (the site's `initrd.img`) is had by clearing an
-  initrd picked from disk, not by picking it; a kernel rebuilt in the page
-  by rebuilding with the same edits. A Switch keeps an initrd picked from
-  disk, so it says so before loading anything where that would be wrong.
+  The text names exactly what differs, with both sides, and what to do;
+  every step it names does what it says when it is done (A3o; suite
+  `bmapply`'s `bmfollow.py` does each one with the page's controls: A3n's
+  "clear the initrd" booted no initrd where the kernel's own was meant).
+  A Switch (and a Replay) boots the kernel with the initrd the record was
+  made with where that is the kernel's own (the site's `initrd.img`) or
+  none, and at its snapshot's RAM size; an initrd picked from disk stays,
+  so a record of one says to pick it first. Where only the initrd differs
+  the Switch boots the kernel running again (also one rebuilt in the page).
+  A kernel rebuilt in the page is had by rebuilding with the same edits
+  (on another kernel: pick its kernel first; its row says why its Switch
+  cannot), the same bytes under another file name are the same kernel,
+  and a shipped kernel's row seen on a rebuild has a Switch to the shipped
+  one. Rows of this kernel with another initrd are listed under their own
+  heading. A Switch that cannot open its bookmark (or make a snapshot
+  restorable, in the Snapshots tab) says why in its title, and one that
+  expires without its kernel stops that load: the page stays on the
+  kernel it runs. The list is drawn again when a boot's debugger starts.
   A replay whose files are known to differ is refused before it boots, and
   a replay that ends differently names only the files that differ. A
   bookmark keeps the browser it was made in: a snapshot missing here was

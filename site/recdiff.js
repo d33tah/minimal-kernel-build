@@ -60,11 +60,15 @@ const rdOther = (a, b) => rdSame(a, b) && a !== b;
 // What differs: the parts, in RD_PARTS order.
 function recDiff(rec, m) {
 	const out = [];
-	if (rdFamily(rec.kernel) !== rdFamily(m.kernel))
+	// A3o: the same bytes are the same kernel, whatever the file is called
+	// (a bzImage loaded from disk under another name: "load that bzImage
+	// from disk" was not done until the file had the same name).
+	const bytes = rdKind(rec.kKey) === "sha256:" && rec.kKey === m.kKey;
+	if (!bytes && rdFamily(rec.kernel) !== rdFamily(m.kernel))
 		out.push("kernel");
 	// (A key of another form that differs where the names do not: the kernel's.)
-	else if (rdSame(rec.kKey, m.kKey) ? rec.kKey !== m.kKey : rec.kernel !== m.kernel ||
-		(!!rec.odd && !!m.whole && rec.whole !== m.whole && (rec.initrd || null) === (m.initrd || null)))
+	else if (!bytes && (rdSame(rec.kKey, m.kKey) ? rec.kKey !== m.kKey : rec.kernel !== m.kernel ||
+		(!!rec.odd && !!m.whole && rec.whole !== m.whole && (rec.initrd || null) === (m.initrd || null))))
 		out.push("build");
 	if ((rec.initrd || null) !== (m.initrd || null) || (rec.initrd && rdOther(rec.iKey, m.iKey)))
 		out.push("initrd");
@@ -98,36 +102,66 @@ const RD_WHY = {
 			"is not in this browser (deleted, or taken in another one)"),
 };
 
-// What to do about each part, where something can be done; listed: the
-// record's kernel is one of the listed kernels.
-const RD_TODO = {
-	kernel: (rec, m, listed) => (listed ? "its Switch in this list loads " + rdFamily(rec.kernel) : "load that bzImage from disk (Machine tab)"),
-	build: (rec, m, listed) => (rec.rebuilt ? "rebuild and boot with that build's edits (the same edits give the same bytes)" :
-		m.rebuilt && listed ? "its Switch in this list loads the shipped " + rdFamily(rec.kernel) : "load that build's bzImage from disk (Machine tab)"),
-	// The initrd a listed kernel brings (rec.own) is the site's: it cannot be
-	// picked from disk, a load of that kernel brings it (also its Switch, where
-	// the kernel differs too), once one picked from disk is cleared.
-	initrd: (rec, m, listed, parts) => !rec.initrd ? "clear the initrd (Machine tab)" :
-		rec.initrd === rec.own ? (m.initrd && m.initrd !== m.own ? "clear the initrd “" + m.initrd + "” (Machine tab): " + rdFamily(rec.kernel) +
-			" boots with its own “" + rec.own + "”" : parts.includes("kernel") ? "" : "pick " + rdFamily(rec.kernel) +
-			" in the Kernel menu (Machine tab): it boots with its own “" + rec.own + "”") :
-			rec.initrd === m.initrd ? "pick the file “" + rec.initrd + "” it was made with (Machine tab)" : "pick the initrd “" + rec.initrd + "” (Machine tab)",
-	ram: () => "boot with that size (Machine tab)",
-	debugger: () => "",
-	browser: (rec) => (rec.run ? "its Replay gets there again" : ""),
-};
+// What to do. A3o: each step is one a user can do here and that does it
+// (suite bmapply's bmfollow.py does each): "clear the initrd" booted no
+// initrd where the kernel's own was meant, and "pick it in the Kernel menu"
+// named the kernel picked there already.
+//
+// Whether a Switch is what to do (listed: the record's kernel is one of the
+// listed kernels, and the text is said where its Switch is). A Switch boots
+// that kernel with the initrd the record was made with when that is the
+// kernel's own or none (filekey.js rdSwitchBoot), and at its snapshot's RAM:
+// not a kernel rebuilt in the page (only its edits make its bytes) or a
+// build of other bytes.
+function rdSwitches(parts, rec, m, listed) {
+	if (!listed)
+		return false;
+	if (parts.includes("kernel") || parts.includes("build"))
+		return !rec.rebuilt && (parts.includes("kernel") || m.rebuilt);
+	// The same kernel: the Switch boots it again with its own initrd.
+	return parts.includes("initrd") && !!rec.initrd && rec.initrd === rec.own;
+}
 
-// What to do comes in this order: an initrd is picked or cleared on the
+// The Switch's step: what it loads, with what initrd and RAM.
+function rdSwitchSay(parts, rec, m) {
+	const ird = !parts.includes("initrd") ? "" : !rec.initrd ? " without an initrd" : rec.initrd === rec.own ? " with its own “" + rec.own + "”" : "";
+	return "its Switch in this list " + (parts.includes("kernel") || parts.includes("build") ? "loads " : "boots ") +
+		(parts.includes("build") ? "the shipped " : "") + rdFamily(rec.kernel) + ird + (parts.includes("ram") ? (ird ? " and " : " with ") + kib(rec.ram) + " of RAM" : "");
+}
+
+const RD_REBUILD = "rebuild and boot with that build's edits (the same edits give the same bytes)";
+
+// The steps, in the order to do them: an initrd from disk is picked on the
 // kernel running, and a switch keeps it.
-const RD_TODO_ORDER = ["initrd", "kernel", "build", "ram", "debugger", "browser"];
+function recTodo(parts, rec, m, listed) {
+	const out = [], sw = rdSwitches(parts, rec, m, listed);
+	if (parts.includes("initrd") && rec.initrd && rec.initrd !== rec.own)
+		out.push(rec.initrd === m.initrd ? "pick the file “" + rec.initrd + "” it was made with (Machine tab)" : "pick the initrd “" + rec.initrd + "” (Machine tab)");
+	// One made without an initrd, on the kernel running: none is booted.
+	if (parts.includes("initrd") && !rec.initrd && !sw)
+		out.push("clear the initrd (Machine tab)");
+	if (sw)
+		out.push(rdSwitchSay(parts, rec, m));
+	else if (parts.includes("kernel"))
+		out.push(!listed ? "load that bzImage from disk (Machine tab)" : "pick " + rdFamily(rec.kernel) + " in the Kernel menu (Machine tab), then " + RD_REBUILD);
+	else if (parts.includes("build"))
+		out.push(rec.rebuilt ? RD_REBUILD : "load that build's bzImage from disk (Machine tab)");
+	// (A kernel's own initrd where no Switch brings it: a build to make
+	// first; then its row says the Switch.)
+	if (parts.includes("ram") && !sw)
+		out.push("boot with that size (Machine tab)");
+	if (parts.includes("browser") && rec.run)
+		out.push("its Replay gets there again");
+	return out.join(", then ");
+}
 
 // The reason and what to do, as one text: "why; why. Todo, then todo"
 // (the caller ends the sentence), or "" when nothing differs.
 function recSay(parts, rec, m, listed = false) {
 	if (!parts.length)
 		return "";
-	const t = RD_TODO_ORDER.filter((p) => parts.includes(p)).map((p) => RD_TODO[p](rec, m, listed, parts)).filter(Boolean).join(", then ");
+	const t = recTodo(parts, rec, m, listed);
 	return parts.map((p) => RD_WHY[p](rec, m)).join("; ") + (t ? ". " + t[0].toUpperCase() + t.slice(1) : "");
 }
 
-export { RD_RB, RD_PARTS, RD_WHY, RD_TODO, rdFamily, rdKeyParts, rdFromKey, recDiff, recSay };
+export { RD_RB, RD_PARTS, RD_WHY, rdFamily, rdKeyParts, rdFromKey, recDiff, recSay, rdSwitches };

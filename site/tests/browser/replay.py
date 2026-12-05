@@ -368,7 +368,8 @@ def replay_refused(browser, base, shots, problems, r):
             refused("junk.json", "this is no JSON", "Cannot replay junk.json: not JSON"),
             refused("other.json", json.dumps({"format": "something else"}), "Cannot replay: not a run of this page"),
             refused("v0.json", json.dumps({**run, "version": 0}), "Cannot replay: run format version 0"),
-            refused("gone.json", json.dumps({**run, "kernel": "gone-kernel"}),
+            # (A3o: of other bytes too; with the machine's kernel key the same bytes are that kernel, and it replays.)
+            refused("gone.json", json.dumps({**run, "kernel": "gone-kernel", "kernelKey": "sha256:" + "f" * 64}),
                     "Cannot replay: “gone-kernel” is not one of the listed kernels"),
             refused("clock.json", json.dumps({**run, "clock": "7"}),
                     "Cannot replay: this page has no clock of 7 instructions per microsecond"),

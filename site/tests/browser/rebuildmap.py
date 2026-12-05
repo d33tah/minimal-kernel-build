@@ -1,6 +1,7 @@
 """Browser test suite rebuildmap (test_browser.py --suites)."""
 
 import gzip
+import os
 import time
 import urllib.request
 
@@ -390,6 +391,13 @@ def rebuildmap_run(browser, base, shots):
             snap_click(page, f"#snapshots tr[data-id='{rows[1]['id']}'] button.restore", False)
             if not wait_for(lambda: page.get_attribute("#snap_status", "data-restored") == rows[1]["id"], 30):
                 problems.append(f"build 3: build 1's snapshot did not restore: {page.inner_text('#snap_status')!r}")
+            # A3o: build 2's advice for its Replay ("Rebuild and boot with that build's edits"), followed: it replays.
+            snap_click(page, f"#snapshots tr[data-id='{rows[1]['id']}'] button.snapreplay", False)
+            wait_for(lambda: "Replay matched" in page.inner_text("#run_status") or "Replay differs" in page.inner_text("#run_status"), 120)
+            r["replay of build 1 in build 3"] = page.inner_text("#run_status")[:200]
+            if not page.inner_text("#run_status").startswith("Replay matched"):
+                problems.append(f"build 3: Replay of build 1's snapshot: {r['replay of build 1 in build 3']!r}")
+            show_tab(page, "snapshots")
 
         # Build 4: no edit (CI's bytes). A Run to address in e8_extra
         # (build 3's) has no place in it: the field stays, the status says why.
@@ -415,6 +423,51 @@ def rebuildmap_run(browser, base, shots):
     finally:
         if errors:
             problems.append(f"page errors {errors[:3]}")
+        ctx.close()
+    return problems, r
+
+
+def rebuildmap_shipped(browser, base, shots):
+    """A3o item 1: a position with its snapshot of the shipped hello, seen
+    in build 1: its row says why Restore cannot work there and to use its
+    Switch to load the shipped hello; followed, Restore restores (ae79bce16:
+    a row of another build has no Switch). A position of build 1, seen on
+    hello-os: its row says to pick hello and rebuild with that build's
+    edits; followed (build 2 of build 1's text), it lands."""
+    from tests.browser.bmapply import mark, pause, row, step_n
+    from tests.browser.bmfollow import follow, landed, restored
+    problems, r = [], {}
+    t1 = shipped_text(base).replace(RBM_AFTER, RBM_AFTER + RBM_INSERT)
+    ctx = browser.new_context(viewport={"width": 1280, "height": 1000})
+    page = ctx.new_page()
+    try:
+        page.goto(f"{base}/index.html?kernel=hello&paused=1&mips=10#source")
+        srcedit_ready(page, "hello")
+        step_n(page, 3000)
+        at = page.evaluate("MKB.stepper.steps")
+        b = mark(page, "shipped", True)
+        if not edit_text(page, t1, problems, "build 1") or not rebuild(page, 1, problems, "build 1", r):
+            return problems, r
+        pause(page)
+        step_n(page, 2000)
+        b1 = mark(page, "of build 1", False)
+        got = row(page, b)
+        r["row in build 1"] = got
+        if not got or got["group"] != "build" or "Switch" not in got["why"]:
+            problems.append(f"build 1: the shipped position's row {got} (want listed with the other builds, its reason naming its Switch)")
+        r["done"] = follow(page, got["why"] if got else "", b, problems, "build 1")
+        restored(page, b, at, problems, "shipped", r)
+        show_tab(page, "machine")
+        page.evaluate("window.WAS = MKB.stepper")
+        page.select_option("#kernel", "hello-os")
+        page.wait_for_function("MKB.image.name === 'hello-os' && MKB.stepper && MKB.stepper !== window.WAS && MKB.emuReady", timeout=120000)
+        pause(page)
+        got = row(page, b1)
+        r["build 1 on hello-os"] = got
+        r["done 2"] = follow(page, got["why"] if got else "", b1, problems, "build 1 on hello-os",
+                             rebuild=lambda: edit_text(page, t1, problems, "build 2") and rebuild(page, 2, problems, "build 2", r))
+        landed(page, b1, problems, "build 1 on hello-os", r)
+    finally:
         ctx.close()
     return problems, r
 
@@ -527,9 +580,14 @@ def suite_rebuildmap(ctx):
     if not ctx.base.startswith("http") and not (SITE / "kits" / "index.json").exists():
         return report("rebuildmap", ["no site/kits: nothing to rebuild"], {})
     failed = False
+    # MKB_REBUILDMAP_ONLY: these cases (by name, comma separated).
+    only = [x for x in os.environ.get("MKB_REBUILDMAP_ONLY", "").split(",") if x]
     for name, fn in (("builds", lambda: rebuildmap_run(ctx.browser, ctx.base, ctx.shots)),
+                     ("shipped bookmark", lambda: rebuildmap_shipped(ctx.browser, ctx.base, ctx.shots)),
                      ("hot patch 1280", lambda: rebuildmap_hotpatch(ctx.browser, ctx.base, ctx.shots, 1280, "dark")),
                      ("hot patch 390", lambda: rebuildmap_hotpatch(ctx.browser, ctx.base, ctx.shots, 390, "light"))):
+        if only and name not in only:
+            continue
         t0 = time.monotonic()
         try:
             problems, r = fn()

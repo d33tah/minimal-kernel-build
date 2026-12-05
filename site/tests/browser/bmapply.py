@@ -298,8 +298,9 @@ def ba_replay(browser, base, problems, r):
             problems.append(f"the position bookmark has no run: {b}")
             return
         run = b["t"]["run"]
+        # (A3o: the run's kernel key is another kernel's too; with hello's, the same bytes are hello and it replays.)
         others = [{**b, "id": "bnone", "name": "not listed", "kernel": "no-such-kernel", "kernelKey": "f" * 64,
-                   "t": {**b["t"], "run": {**run, "kernel": "no-such-kernel"}}},
+                   "t": {**b["t"], "run": {**run, "kernel": "no-such-kernel", "kernelKey": "sha256:" + "f" * 64}}},
                   {**b, "id": "birdq", "name": "with an initrd", "t": {**b["t"], "run": {**run, "initrd": "mine.cpio"}}}]
         import_marks(page, others)
         # (A3n: birdq from recdiff.js; before: "the run was booted with the initrd “mine.cpio”, and its boot here would have none")
@@ -399,10 +400,11 @@ def ba_samename(browser, base, problems, r):
 def ba_owninitrd(browser, base, problems, r):
     """A3n item 3 (verifier 40-c4r1.log d2): a bookmark and a run of
     debian-6.1-686-initrd with its own initrd.img, seen with an initrd from
-    disk picked: the Switch and the Replay say to clear the picked initrd
-    (initrd.img is the site's: it cannot be picked), not "pick that initrd"
-    (500594d2d). Hello runs (no Debian boot): the switch keeps the picked
-    initrd, so the reasons come before any load."""
+    disk picked: not "pick that initrd" (500594d2d; initrd.img is the
+    site's). A3o: the row says its Switch loads that kernel with its own
+    initrd.img (A3n's "clear the initrd" booted none), and neither the
+    Switch nor the Replay says it cannot work (both boot initrd.img; bmfollow's
+    fo_own follows it on Debian). Hello runs: nothing is pressed here."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
     try:
         page = ctx.new_page()
@@ -422,28 +424,15 @@ def ba_owninitrd(browser, base, problems, r):
         import_marks(page, [own])
         got = row(page, own)
         r["row"] = got
-        want = "it was made with the initrd “initrd.img”, and this machine has “same.img”. Clear the initrd “same.img” (Machine tab): " + deb + \
-            " boots with its own “initrd.img”"
-        if not got or want not in got["why"]:
+        want = "it was made with the initrd “initrd.img”, and this machine has “same.img”. Its Switch in this list loads " + deb + \
+            " with its own “initrd.img”."
+        if not got or want not in got["why"] or "lear the initrd" in got["why"]:
             problems.append(f"the row of {deb}'s bookmark with same.img picked: {got} (want {want!r})")
-        stepper = page.evaluate("window.WAS = MKB.stepper, MKB.image.name")
-        click_row(page, own, "bmswitch")
-        wait_for(lambda: "was not opened" in shown_status(page), 10)
-        r["switch"] = status(page)
-        want = "“debian prompt” was not opened: it was made with the initrd “initrd.img”, and the switch's boot has “same.img”. " \
-            "Clear the initrd “same.img” (Machine tab): " + deb + " boots with its own “initrd.img”, then use its Switch again."
-        if status(page) != want:
-            problems.append(f"the Switch says {status(page)!r}, want {want!r}")
-        click_row(page, own, "bmreplay")
-        wait_for(lambda: "Cannot replay" in shown_status(page), 10)
-        r["replay"] = status(page)
-        want = "Cannot replay “debian prompt”: the run was made with the initrd “initrd.img”, and the replay's boot has “same.img”. " \
-            "Clear the initrd “same.img” (Machine tab): " + deb + " boots with its own “initrd.img”."
-        if status(page) != want:
-            problems.append(f"the Replay says {status(page)!r}, want {want!r}")
-        page.wait_for_timeout(1500)
-        if not page.evaluate("MKB.stepper === window.WAS") or page.evaluate("MKB.image.name") != stepper:
-            problems.append("a refused switch or replay loaded another machine")
+        titles = page.evaluate("""(id) => { const l = document.querySelector('#bm_list .bmrow[data-id="' + id + '"]');
+          return [l.querySelector('.bmswitch').title, l.querySelector('.bmreplay').title]; }""", own["id"])
+        r["titles"] = titles
+        if not titles[0].startswith("Load ") or not titles[1].startswith("Boot "):
+            problems.append(f"the Switch's and the Replay's titles of {deb}'s bookmark with same.img picked: {titles} (want neither refused)")
     finally:
         ctx.close()
 
@@ -473,8 +462,10 @@ def ba_rebuilt(browser, base, problems, r):
         import_marks(page, [rb])
         got = row(page, rb)
         r["row"] = got
-        want = "Replay cannot run here: the run was made on " + label + ", and this machine has hello-os (shipped). " \
-            "Rebuild and boot with that build's edits (the same edits give the same bytes)."
+        # (A3o: against the machine running; A3n said "the run was made on <label>, and this machine has hello-os (shipped).
+        # Rebuild and boot ...", which rebuilt hello-os.)
+        want = "Replay cannot run here: the run is for hello (rebuilt here), and this machine has hello-os. " \
+            "Pick hello in the Kernel menu (Machine tab), then rebuild and boot with that build's edits (the same edits give the same bytes)."
         if not got or got["replay"] != "on" or want not in got["why"]:
             problems.append(f"the row of a rebuilt kernel's bookmark on hello-os: {got} (want {want!r})")
         click_row(page, rb, "bmreplay")
@@ -485,8 +476,8 @@ def ba_rebuilt(browser, base, problems, r):
         click_row(page, rb, "bmswitch")
         wait_for(lambda: "was not opened" in shown_status(page), 10)
         r["switch"] = status(page)
-        want = "“rebuilt” was not opened: it was made on " + label + ", and the switch's boot has hello (shipped). " \
-            "Rebuild and boot with that build's edits (the same edits give the same bytes)."
+        want = "“rebuilt” was not opened: it is for hello (rebuilt here), and this machine has hello-os. " \
+            "Pick hello in the Kernel menu (Machine tab), then rebuild and boot with that build's edits (the same edits give the same bytes)."
         if status(page) != want:
             problems.append(f"the Switch says {status(page)!r}, want {want!r}")
         page.wait_for_timeout(1500)
@@ -626,10 +617,11 @@ def ba_nostore(browser, base, problems, r):
 
 
 NEW_BOOT = "MKB.stepper && MKB.stepper !== window.WAS && MKB.emuReady && MKB.runState !== 'off'"
-# Two presses in one task: the Debugger's Step back n and a bookmark's Restore, in the order given.
+# Two presses in one task: the Debugger's Step back n and a bookmark's Restore, in the order given;
+# whether a step back holds the history between them (A3o: pressed, its pause not yet done).
 BOTH_JS = """([id, first]) => { const back = () => document.getElementById('dbg_backn').click(),
   restore = () => document.querySelector('#bm_list .bmrow[data-id="' + id + '"] .bmrestore').click();
-  if (first === 'back') { back(); restore(); } else { restore(); back(); } }"""
+  let held; if (first === 'back') { back(); held = MKB.REV.busy; restore(); } else { restore(); held = MKB.REV.busy; back(); } return held; }"""
 
 
 def ba_fngone(browser, base, problems, r):
@@ -671,7 +663,9 @@ def ba_race(browser, base, problems, r):
         show_tab(page, "debugger")
         page.fill("#dbg_n", "150000")
         bm_open_list(page, False)
-        page.evaluate(BOTH_JS, [b["id"], "back"])
+        r["step back held at the Restore"] = page.evaluate(BOTH_JS, [b["id"], "back"])
+        if r["step back held at the Restore"] is not True:
+            problems.append("Step back pressed, then Restore: the step back did not hold the history when Restore was pressed")
         page.wait_for_timeout(300)
         wait_for(lambda: not page.evaluate("MKB.REV.busy || MKB.REV.restoring"), 120, 0.1)
         r["back, then Restore"] = [status(page), page.evaluate("MKB.stepper.steps"), at]
@@ -691,9 +685,12 @@ def ba_race(browser, base, problems, r):
 
 
 def suite_bmapply(ctx):
-    from tests.browser.bmapply_texts import ba_layout, ba_walk  # (it imports this module)
+    # (These modules import this one.)
+    from tests.browser.bmapply_texts import ba_layout, ba_walk
+    from tests.browser.bmfollow import FOLLOW_CASES
+    from tests.browser.bmwhen import WHEN_CASES
     # MKB_BMAPPLY_ONLY: these cases (by name, comma separated).
     only = [x for x in os.environ.get("MKB_BMAPPLY_ONLY", "").split(",") if x]
     cases = (ba_walk, ba_ram, ba_gone, ba_switch, ba_links, ba_replay, ba_samename, ba_owninitrd, ba_rebuilt, ba_import, ba_reload, ba_nostore,
-             ba_layout, ba_race, ba_fngone)
+             ba_layout, ba_race, ba_fngone) + FOLLOW_CASES + WHEN_CASES
     return run_cases(ctx, "bmapply", tuple(c for c in cases if not only or c.__name__ in only))

@@ -36,13 +36,13 @@
 
 import { realNow } from "./clock.js";
 import { $, escHtml, kib } from "./util.js";
-import { image, stepper, emulator, runState, tab, selectedPage, grid, emuReady, emuRam, noDebugger, api, provide } from "./page.js";
+import { state, image, stepper, emulator, runState, tab, selectedPage, grid, emuReady, emuRam, noDebugger, api, provide } from "./page.js";
 import { setJumpHit, setJumpHitScroll } from "./jumps.js";
 import { G } from "./graphdata.js";
 import { download, graphTick } from "./graph.js";
 import { srcPanel, openSourceLine, openSourceFile, renderSourcePanel } from "./source.js";
 import { snapKernelName, snapshots, snapRefused } from "./snaprecord.js";
-import { snapKeyWait, rdOfBm, rdListed } from "./filekey.js";
+import { snapKeyWait, rdOfBm, rdListed, rdOwn, rdWant, rdSwitchBoot } from "./filekey.js";
 import { saveSnapshot, restoreSnapshot, snapRestoreWhy, snapsListed } from "./snapshots.js";
 import { replayRun, replayWhy, runStatus, runCheck } from "./replay.js";
 import { hideTip } from "./tips.js";
@@ -52,7 +52,7 @@ import { srcOpen } from "./srcview.js";
 import { setSettings, setStatus, addRam } from "./machtab.js";
 import { rdFamily } from "./recdiff.js";
 import { BM_KINDS, BM, bmSave, bmValid, bmKey, bmGroup, bmDiff, bmBrowser, bmPlace, bmTargetText } from "./bmdata.js";
-import { bmSwitchWhy, bmNotHere, bmSnapWhy, bmRowFilesWhy } from "./bmwhy.js";
+import { bmSwitchCant, bmSwitchWhy, bmBuildSwitch, bmNotHere, bmSnapWhy, bmRowFilesWhy } from "./bmwhy.js";
 
 // ---- marks --------------------------------------------------------------------
 
@@ -261,16 +261,24 @@ function bmSwitch(b) {
 		bmNote(why, () => bmSwitchWhy(b));
 		return;
 	}
-	const k = rdListed(rdFamily(rdOfBm(b).kernel));
+	const rec = rdOfBm(b), k = rdListed(rdFamily(rec.kernel));
 	// Its snapshot is restored at the RAM size it was taken with.
 	const s = b.kind === "pos" && b.t.snap ? snapshots.find((x) => x.id === b.t.snap) : null;
 	if (s)
 		addRam(s.ram);
-	BM.pending = { b, until: realNow() + 120000, from: emulator, url: location.search };
-	bmPendingUrl(b, k.name, s ? s.ram : null);
+	// A3o: with the initrd it was made with where that is the kernel's own
+	// or none; the image running is booted again where it is b's.
+	const want = rdWant(rec, k), reuse = rdSwitchBoot(rec, k, "").reuse;
+	BM.pending = { b, until: realNow() + 120000, from: emulator, url: location.search, load: !reuse };
+	bmPendingUrl(b, reuse ? null : k.name, s ? s.ram : null);
+	if (reuse) {
+		bmNote("Booting " + image.name + (want === "none" ? " without an initrd" : " with its own “" + rdOwn(k) + "”") + " for “" + b.name + "”...");
+		api.machine.bootWithInitrd(k, want, s ? s.ram : 0);
+		return;
+	}
 	setSettings({ kernel: k.name });
 	bmNote("Switching to " + k.name + (s ? " with " + kib(s.ram) + " of RAM" : "") + " for “" + b.name + "”...");
-	api.machine.loadKernel(k, s ? String(s.ram) : undefined).catch((e) => {
+	api.machine.loadKernel(k, s ? String(s.ram) : undefined, want).catch((e) => {
 		setStatus(String(e));
 		if (BM.pending && BM.pending.b === b)
 			bmPendingDone(true);
@@ -317,6 +325,10 @@ function bmPendingTick() {
 	if (!p)
 		return;
 	if (realNow() > p.until) {
+		// A3o: a switch's kernel that comes later is not booted (it booted
+		// under the old URL and a note that the bookmark was not opened).
+		if (p.load && emulator === p.from)
+			api.machine.loadCancel();
 		bmPendingDone(true);
 		bmShow("“" + p.b.name + "” was not opened: its kernel did not start running in time.");
 		return;
@@ -559,13 +571,18 @@ function bmRowEl(b, group) {
 		li.dataset.placed = pl.gone ? "gone" : bmTargetText({ ...b, t: pl.t });
 	const acts = document.createElement("span");
 	acts.className = "bmacts";
-	if (group === "other") {
+	// A3o: also a shipped kernel's row seen on a rebuild (its Restore's
+	// reason says to use it).
+	if (group === "other" || (group === "build" && bmBuildSwitch(b))) {
 		const sw = document.createElement("button");
 		sw.type = "button";
 		sw.className = "bmswitch";
 		// A3n: "Switch to <kernel>" took the name's room (the row's text names the kernel).
 		sw.textContent = "Switch";
-		sw.title = "Load " + b.kernel + " (the Machine tab's kernel) and go to this bookmark";
+		// A3o: one that cannot open it says why (pressed, it says it again).
+		const cant = bmSwitchCant(b);
+		sw.title = cant ? "It cannot open this bookmark here: " + cant + "." : "Load " + (group === "build" ? "the shipped " + rdFamily(b.kernel) : b.kernel) +
+			" (the Machine tab's kernel) and go to this bookmark";
 		sw.setAttribute("aria-label", "Switch to " + b.kernel + " for “" + b.name + "”");
 		sw.addEventListener("click", () => bmSwitch(b));
 		acts.append(sw);
@@ -670,21 +687,26 @@ function bmRender() {
 		return;
 	const q = BM.q.toLowerCase();
 	ul.textContent = "";
-	const groups = { this: [], build: [], other: [] };
-	for (const b of BM.list)
-		groups[bmGroup(b)].push(b);
+	// A3o: "other" rows of this kernel with another initrd are listed under
+	// their own heading (they were "For another kernel").
+	const groups = { this: [], build: [], initrd: [], other: [] };
+	for (const b of BM.list) {
+		const g = bmGroup(b);
+		groups[g === "other" && !bmDiff(b).includes("kernel") ? "initrd" : g].push(b);
+	}
 	let shown = 0;
-	for (const g of ["this", "build", "other"]) {
+	for (const g of ["this", "build", "initrd", "other"]) {
 		if (!groups[g].length)
 			continue;
 		const h = document.createElement("li");
 		h.className = "bmghead";
 		h.textContent = g === "this" ? "This kernel (" + (snapKernelName() || "none") + ")" :
-			g === "build" ? "Other builds of " + buildFamily() + " (placed in this one by function and line)" : "For another kernel";
+			g === "build" ? "Other builds of " + buildFamily() + " (placed in this one by function and line)" :
+				g === "initrd" ? "For " + (image ? image.name : "this kernel") + " with another initrd" : "For another kernel";
 		ul.append(h);
 		let n = 0;
 		for (const b of groups[g]) {
-			const li = bmRowEl(b, g);
+			const li = bmRowEl(b, g === "initrd" ? "other" : g);
 			li.hidden = !!q && !b.name.toLowerCase().includes(q);
 			if (!li.hidden)
 				n++;
@@ -701,8 +723,8 @@ function bmRender() {
 		ul.append(e);
 	}
 	ul.dataset.count = BM.list.length;
-	const mine = groups.this.length + groups.build.length;
-	$("bm_count").textContent = mine ? "(" + mine + (groups.other.length ? " + " + groups.other.length : "") + ")" : groups.other.length ? "(0 + " + groups.other.length + ")" : "";
+	const mine = groups.this.length + groups.build.length, others = groups.initrd.length + groups.other.length;
+	$("bm_count").textContent = mine ? "(" + mine + (others ? " + " + others : "") + ")" : others ? "(0 + " + others + ")" : "";
 	$("bm_store").textContent = BM.stored ? "" : "Not kept after a reload: " + BM.why + ".";
 	$("bm_store").hidden = BM.stored;
 	bmNoteAgain();
@@ -752,6 +774,19 @@ BM.snapsChanged = () => {
 	if (!$("bm_box").hidden && !$("bm_list").querySelector(".bmedit"))
 		bmRender();
 };
+// A3o: and once a boot's debugger starts (a row drawn while a replay's
+// boot had none yet said "the debugger is off" until the next change).
+// Drawn after the boot's step that changed it is done.
+let bmDrawLater = false;
+state.subscribe(() => {
+	if (bmDrawLater)
+		return;
+	bmDrawLater = true;
+	setTimeout(() => {
+		bmDrawLater = false;
+		BM.snapsChanged();
+	}, 0);
+}, ["stepper", "emuReady", "emulator", "initrd", "image"]);
 provide({ bmLineStar, bmFnNames, bmTip });
 
 export { bmMarks, bmTip, bmStarEl, bmCodeStar, bmFnStar, bmFnNames, bmAddButton, bmRenderPages, bmAsk, bmDialogClose,

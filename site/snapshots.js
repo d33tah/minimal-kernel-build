@@ -44,7 +44,7 @@ import { jitPending, jitFlush, ffStop, ffUnsaved } from "./fastforward.js";
 import { v86ResetHidden, v86Restore } from "./cpustate.js";
 import { inputReset, INPUT, inputRestore } from "./replay.js";
 import { REV, RESTORED_WHY, revReset } from "./reverse.js";
-import { snapKernelKey, snapKeyWait, kernelFiles, rdMachine, rdBootOf, rdOfSnap, rdListed } from "./filekey.js";
+import { snapKernelKey, snapKeyWait, kernelFiles, rdMachine, rdWant, rdSwitchBoot, rdOfSnap, rdListed } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { snapWorker, SNAP_STORE, SNAP_DB, snapRecord, snapshots, snapKernelName, snapCountText, snapRun, snapById,
 	snapDepth, SNAP_DELTA_MAX, snapMeta, SNAP_LZ4_LEVEL, MAX_SNAPSHOTS, snapPagesText, snapFmtSize, snapBlob,
@@ -562,28 +562,41 @@ function snapDeleteAll() {
 	snapDelete(snapshots.slice(), true).then(() => snapSay("Deleted " + n + " snapshot" + (n === 1 ? "" : "s") + "."));
 }
 
-function snapSwitch(s) {
+// Why the Switch of s cannot make it restorable, or "". A3n: a switch keeps
+// an initrd picked from disk; one that would boot other files than the
+// snapshot's says so instead (recdiff.js). A3o: it boots the kernel's own
+// initrd or none where s was taken so (filekey.js rdSwitchBoot); its
+// button's title says this reason too (it promised "then this snapshot can
+// be restored").
+function snapSwitchWhy(s) {
 	// s.kernel is "name + initrd" for a kernel booted with one (snapKernelName).
 	const k = kernels.find((x) => x.name === s.kernel.split(" + ")[0]);
-	if (!k) {
-		snapSay("“" + s.kernel + "” is not one of the listed kernels: load that bzImage from disk " +
-			"(Machine tab) with " + kib(s.ram) + " of RAM to restore “" + s.name + "”.");
+	if (!k)
+		return "“" + s.kernel + "” is not one of the listed kernels: load that bzImage from disk (Machine tab) with " + kib(s.ram) + " of RAM to restore “" + s.name + "”";
+	const rec = { ...rdOfSnap(s), noun: "“" + s.name + "”" }, { boot } = rdSwitchBoot(rec, k, "the switch's boot");
+	const d = recDiff(rec, boot).filter((p) => p === "kernel" || p === "build" || p === "initrd");
+	return d.length ? recSay(d, rec, boot, true) : "";
+}
+
+function snapSwitch(s) {
+	const why = snapSwitchWhy(s);
+	if (why) {
+		snapSay(why + ".");
 		return;
 	}
-	// A3n: a switch keeps an initrd picked from disk; one that would boot
-	// other files than the snapshot's says so instead (recdiff.js).
-	const rec = { ...rdOfSnap(s), noun: "“" + s.name + "”" }, boot = rdBootOf(k, "the switch's boot");
-	const d = recDiff(rec, boot).filter((p) => p === "kernel" || p === "build" || p === "initrd");
-	if (d.length) {
-		snapSay(recSay(d, rec, boot, true) + ".");
+	const k = kernels.find((x) => x.name === s.kernel.split(" + ")[0]), rec = rdOfSnap(s);
+	const want = rdWant(rec, k);
+	addRam(s.ram);
+	if (rdSwitchBoot(rec, k, "").reuse) {
+		snapSay("Booting " + image.name + (want === "none" ? " without an initrd" : " with its own “" + rec.initrd + "”") + " at " + kib(s.ram) + " of RAM...");
+		api.machine.bootWithInitrd(k, want, s.ram);
 		return;
 	}
 	setSettings({ kernel: k.name });
-	addRam(s.ram);
 	const going = "Switching to " + k.name + " with " + kib(s.ram) + "...";
 	snapSay(going);
 	// A3f: the line said "Switching to..." after the switch was done.
-	api.machine.loadKernel(k, String(s.ram)).then(() => {
+	api.machine.loadKernel(k, String(s.ram), want).then(() => {
 		if (SNAP.status === going && image && image.name === k.name && emuRam === s.ram)
 			snapSay("Switched to " + k.name + " with " + kib(s.ram) + ": “" + s.name + "” can be restored on its row.");
 	}).catch((e) => {
@@ -706,4 +719,4 @@ function initSnapshots() {
 provide({ snapKernelKey, snapKeyDone, snapWorker });
 
 export { snapTx, saveSnapshot, restoreSnapshot, snapRestoreWhy, snapsListed, renderSnapshots, initSnapshots, SNAP, snapReady, snapRow,
-	snapStoreView, snapPicker, snapEditName, snapEditEnd, snapDeleteAll, snapDelete, snapSwitch, downloadSnapshot, snapOfBuild };
+	snapStoreView, snapPicker, snapEditName, snapEditEnd, snapDeleteAll, snapDelete, snapSwitch, snapSwitchWhy, downloadSnapshot, snapOfBuild };

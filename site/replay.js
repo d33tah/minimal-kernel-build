@@ -41,8 +41,8 @@ import { setCmdlineFromUrl } from "./symimport.js";
 import { ffEnabled, ffOnTheWay } from "./fastforward.js";
 import { v86ResetHidden } from "./cpustate.js";
 import { wayRecord, wayRestore, wayReplayLeft, wayCountable, wayClock, wayPlanned, wayStopped, stopCount, isWay, wayBox } from "./way.js";
-import { keyIsBytes, rdMachine, rdBootOf, rdOfRun } from "./filekey.js";
-import { recDiff, recSay } from "./recdiff.js";
+import { keyIsBytes, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdOfRun } from "./filekey.js";
+import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { showHeader } from "./header.js";
 import { imageLabel } from "./buildmap.js";
 import { MSET, CLOCKS, SPEEDS, setSettings, setCmdline, addRam, setGuestKeys } from "./machtab.js";
@@ -490,13 +490,16 @@ function replayOff() {
 	runStatus("Cannot replay: " + replayOffWhy() + ".", "error");
 }
 
-// The machine's kernel is run's: the replay boots it again (with the
-// machine's initrd, which replayWhy checks).
-const replaySame = (run) => !!image && image.name === run.kernel;
-
 // The files that differ between run and the machine its replay boots
 // (recdiff.js: kernel, build, initrd).
 const replayFiles = (rec, m) => recDiff(rec, m).filter((p) => p === "kernel" || p === "build" || p === "initrd");
+const replayKernelDiffers = (rec, m) => replayFiles(rec, m).some((p) => p === "kernel" || p === "build");
+
+// The machine's kernel is run's: the replay boots it again (with the
+// machine's initrd, which replayWhy checks, or the kernel's own or none
+// as the run was made). A3o: also one of the same bytes under another name
+// (that build's bzImage loaded from disk, as its reason says to).
+const replaySame = (run) => !!image && (image.name === run.kernel || !replayKernelDiffers(rdOfRun(run), rdMachine()));
 
 // Why run cannot be replayed here, or "". A3m: the bookmarks list says it
 // where Replay was pressed (it was said only in the Snapshots tab). A3n:
@@ -513,15 +516,21 @@ function replayWhy(run) {
 	const entry = kernels.find((k) => k.name === run.kernel);
 	const rec = rdOfRun(run);
 	let boot = null;
-	if (replaySame(run))
+	if (replaySame(run)) {
 		boot = rdMachine("the replay's boot");
-	else if (rec.rebuilt)
-		// A kernel rebuilt here (E8): only the same edits make its bytes again.
-		return recSay(["build"], rec, rdMachine());
+		if (entry && !replayKernelDiffers(rec, boot))
+			boot = rdSwitchBoot(rec, entry, "the replay's boot").boot;
+	} else if (rec.rebuilt) {
+		// A kernel rebuilt here (E8): only the same edits make its bytes
+		// again. A3o: said against the machine running (on another kernel it
+		// said to rebuild that one).
+		const m = rdMachine();
+		return recSay(replayFiles(rec, m), rec, m, kernels.some((k) => k.name === rdFamily(run.kernel)));
+	}
 	else if (!entry)
 		return "“" + run.kernel + "” is not one of the listed kernels; load that bzImage from disk (Machine tab) first";
 	else
-		boot = rdBootOf(entry, "the replay's boot");
+		boot = rdBootOf(entry, "the replay's boot", rec);
 	if (!CLOCKS.some(([v]) => v === run.clock))
 		return "this page has no clock of " + run.clock + " instructions per microsecond";
 	return recSay(replayFiles(rec, boot), rec, boot, !!entry);
@@ -565,14 +574,18 @@ async function replayRun(run) {
 	addRam(mem);
 	INPUT.next = run;
 	runStatus("Booting " + run.kernel + " to replay it...", "running");
-	if (same) {
+	// A3o: with the kernel's own initrd or none, as the run was made.
+	const want = entry ? rdWant(rdOfRun(run), entry) : "keep";
+	if (same && want !== "keep")
+		await api.machine.bootWithInitrd(entry, want, mem);
+	else if (same) {
 		setSettings({ ram: mem });
 		showHeader();
 		api.memory.drawMaps();
 		await api.machine.boot();
 	} else {
 		setSettings({ kernel: entry.name });
-		await api.machine.loadKernel(entry, mem);
+		await api.machine.loadKernel(entry, mem, want);
 	}
 	return "";
 }

@@ -12,7 +12,7 @@ import { useStore, useController, Tip } from "./ui.jsx";
 import { snapshots, SNAP_LZ4_LEVEL, snapRefused, snapKernelName } from "./snaprecord.js";
 import { snapKernelKey } from "./filekey.js";
 import { SNAP, saveSnapshot, restoreSnapshot, snapRow, snapStoreView, snapPicker, snapEditName, snapEditEnd, snapDeleteAll,
-	snapDelete, snapSwitch, downloadSnapshot } from "./snapshots.js";
+	snapDelete, snapSwitch, snapSwitchWhy, downloadSnapshot } from "./snapshots.js";
 import { DIFF, snapDiff, snapRunDiff, snapDiffView, snapPageGroups, snapSideTag, snapShowHex, snapHexAll, snapHexView,
 	snapOpenPage } from "./snapdiff.js";
 import { RUN, replayRun, runStatus, downloadRun, replayNow, replayFile } from "./replay.js";
@@ -61,6 +61,8 @@ function SnapRow({ s }) {
 	const r = snapRow(s), m = r.match;
 	const run = s.meta && s.meta.run;
 	const refused = snapRefused(s);
+	// A3o: a Switch that cannot make it restorable says why (pressed, it says it again).
+	const swWhy = m === "other" ? snapSwitchWhy(s) : "";
 	return (
 		<tr className={m === "other" || m === "build" ? "snapother" : undefined} data-id={r.data.id} data-raw={r.data.raw}
 			data-full={r.data.full} data-stored={r.data.stored} data-kernel={r.data.kernel} data-where={r.data.where}
@@ -71,8 +73,8 @@ function SnapRow({ s }) {
 			</td>
 			{r.cells.map((v, i) => <td key={i} className={i === 5 ? "ratio" : undefined} data-label={SNAP_HEAD[i + 1]}>{v}</td>)}
 			<td className="snapacts">
-				{m === "other" && <><SnapButton text={"Switch to " + s.kernel} cls="snapswitch" title={"Load " + s.kernel + " with " +
-					kib(s.ram) + " of RAM; then this snapshot can be restored"} onClick={() => snapSwitch(s)} />{" "}</>}
+				{m === "other" && <><SnapButton text={"Switch to " + s.kernel} cls="snapswitch" title={swWhy ? "It cannot make this snapshot restorable here: " +
+					swWhy + "." : "Load " + s.kernel + " with " + kib(s.ram) + " of RAM; then this snapshot can be restored"} onClick={() => snapSwitch(s)} />{" "}</>}
 				{m === "match" && <><SnapButton text="Restore" cls="restore" off={refused} title={refused} onClick={() => restoreSnapshot(s)} />{" "}</>}
 				{run && <><SnapButton text="Replay" cls="snapreplay" off={refused} title={refused || "Boot " + run.kernel + " again and replay this snapshot's run " +
 					"(the same keys at the same instruction counts) to " + run.end.at.toLocaleString("en") +

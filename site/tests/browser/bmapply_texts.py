@@ -51,16 +51,22 @@ WALK_JS = """() => {
     ["kernel not listed", { kernel: "mine", kKey: "sha256:cc", build: "mine (shipped)" }, {}, ["kernel"], ["is for mine", "has hello", "load that bzImage from disk"]],
     ["build rebuilt", { kernel: "hello (rebuilt here)", rebuilt: true, kKey: "sha256:dd", build: "build 1 of hello (made here)" }, {}, ["build"],
       ["made on build 1 of hello (made here)", "has hello (shipped)", "Rebuild and boot with that build's edits"]],
-    ["build bytes", { kKey: "sha256:ee", build: "" }, {}, ["build"], ["made on another build of hello", "has hello (shipped)", "load that build's bzImage"]]];
+    ["build bytes", { kKey: "sha256:ee", build: "" }, {}, ["build"], ["made on another build of hello", "has hello (shipped)", "load that build's bzImage"]],
+    // A3o: a rebuilt kernel's record on another kernel: no Switch makes its bytes.
+    ["kernel rebuilt", { kernel: "hello (rebuilt here)", rebuilt: true, kKey: "sha256:dd", build: "build 1 of hello (made here)" },
+      { kernel: "hello-os", kKey: "sha256:bb", build: "hello-os (shipped)" }, ["kernel"],
+      ["is for hello (rebuilt here)", "has hello-os", "ick hello in the Kernel menu (Machine tab), then rebuild and boot with that build's edits"]],
+    // A3o: a shipped kernel's record on a rebuild: its Switch loads the shipped one.
+    ["build on a rebuild", {}, { kernel: "hello (rebuilt here)", rebuilt: true, kKey: "sha256:ff", build: "build 2 of hello (made here)" }, ["build"],
+      ["made on hello (shipped)", "has build 2 of hello (made here)", "Switch in this list loads the shipped hello"]]];
   const I = [["same", {}, {}, [], []],
     ["names", { initrd: "a.img", iKey: "sha256:11" }, { initrd: "b.img", iKey: "sha256:22" }, ["initrd"], ["initrd “a.img”", "has “b.img”", "ick the initrd “a.img”"]],
-    ["rec none", {}, { initrd: "b.img", iKey: "sha256:22" }, ["initrd"], ["without an initrd", "has “b.img”", "lear the initrd"]],
+    ["rec none", {}, { initrd: "b.img", iKey: "sha256:22" }, ["initrd"], ["without an initrd", "has “b.img”"]],
     ["machine none", { initrd: "a.img", iKey: "sha256:11" }, {}, ["initrd"], ["initrd “a.img”", "has none", "ick the initrd “a.img”"]],
     ["bytes", { initrd: "a.img", iKey: "sha256:11" }, { initrd: "a.img", iKey: "sha256:22" }, ["initrd"], ["“a.img” had other bytes than the “a.img”", "ick the file “a.img” it was made with"]],
-    ["own", { initrd: "initrd.img", iKey: null, own: "initrd.img" }, { initrd: "my.img", iKey: "sha256:33" }, ["initrd"],
-      ["initrd “initrd.img”", "has “my.img”", "lear the initrd “my.img”", "boots with its own “initrd.img”"]],
+    ["own", { initrd: "initrd.img", iKey: null, own: "initrd.img" }, { initrd: "my.img", iKey: "sha256:33" }, ["initrd"], ["initrd “initrd.img”", "has “my.img”"]],
     ["own cleared", { initrd: "initrd.img", iKey: null, own: "initrd.img" }, {}, ["initrd"], ["initrd “initrd.img”", "has none"]]];
-  const R = [["same", { ram: kib2 }, { ram: kib2 }, [], []], ["ram", { ram: kib32 }, { ram: kib2 }, ["ram"], ["32,768 KiB of RAM", "has 2,048 KiB", "oot with that size"]]];
+  const R = [["same", { ram: kib2 }, { ram: kib2 }, [], []], ["ram", { ram: kib32 }, { ram: kib2 }, ["ram"], ["32,768 KiB of RAM", "has 2,048 KiB"]]];
   const D = [["on", {}, {}, [], []], ["off", {}, { dbg: "The debugger is off (a test)" }, ["debugger"], ["the debugger is off (a test)"]]];
   const B = [["here", {}, {}, [], []],
     ["gone", { snap: { name: "s1", state: "gone" } }, {}, ["browser"], ["snapshot “s1” was deleted from this browser"]],
@@ -70,6 +76,8 @@ WALK_JS = """() => {
   const MARK = { kernel: " is for ", build: " made on ", initrd: "initrd", ram: " of RAM", debugger: "debugger is off", browser: "snapshot “" };
   let n = 0;
   for (const k of K) for (const i of I) for (const r of R) for (const d of D) for (const b of B) {
+    // (A kernel's own initrd is of a listed kernel.)
+    if (k[0] === "kernel not listed" && i[0].startsWith("own")) continue;
     const rec = { kernel: "hello", initrd: null, kKey: "sha256:aa", iKey: null, build: "hello (shipped)", rebuilt: false };
     const m = { kernel: "hello", initrd: null, own: null, kKey: "sha256:aa", iKey: null, build: "hello (shipped)", rebuilt: false, dbg: "", where: "this machine" };
     const want = [], says = [];
@@ -82,9 +90,21 @@ WALK_JS = """() => {
     for (const s of says) if (!text.toLowerCase().includes(s.toLowerCase())) fail.push(name + ": the text does not say " + JSON.stringify(s) + ": " + text);
     for (const p of P) if (!order.includes(p) && text.includes(MARK[p])) fail.push(name + ": the text names " + p + ", which does not differ: " + text);
     if (!order.length && text) fail.push(name + ": nothing differs and the text is " + JSON.stringify(text));
-    // A kernel's own initrd comes with the kernel: its Switch where the kernel differs, else the Kernel menu.
-    if (i[0] === "own cleared" && text.includes("in the Kernel menu") === order.includes("kernel"))
-      fail.push(name + ": the kernel's own initrd: " + text);
+    // A3o: what to do is a step that does it. The Switch: where the kernel differs (not one rebuilt in the
+    // page), a shipped build seen on a rebuild, and a kernel's own initrd on the same kernel; it boots the
+    // own initrd or none and the snapshot's RAM, so no step says to clear the initrd or boot with that size
+    // then; "the Kernel menu" only for a kernel to rebuild (another kernel than the one picked there).
+    const own = i[0].startsWith("own");
+    const sw = k[0] === "kernel listed" || k[0] === "build on a rebuild" || (own && k[0] === "same");
+    const wantSw = sw ? ["Switch in this list"] : [];
+    if (sw && r[0] === "ram") wantSw.push("32,768 KiB of RAM");
+    if (sw && own) wantSw.push("with its own “initrd.img”");
+    if (sw && i[0] === "rec none") wantSw.push("without an initrd");
+    for (const s of wantSw) if (!text.includes(s)) fail.push(name + ": the Switch's step does not say " + JSON.stringify(s) + ": " + text);
+    if (sw && /oot with that size|lear the initrd/.test(text)) fail.push(name + ": a step the Switch does: " + text);
+    if (!sw && order.includes("ram") && !text.includes("oot with that size")) fail.push(name + ": no step for the RAM: " + text);
+    if (!sw && i[0] === "rec none" && !text.includes("lear the initrd")) fail.push(name + ": no step for the initrd: " + text);
+    if (text.includes("Kernel menu") !== (k[0] === "kernel rebuilt")) fail.push(name + ": the Kernel menu: " + text);
   }
   return { n, fail: fail.slice(0, 20), failed: fail.length };
 }"""
@@ -105,7 +125,7 @@ def ba_walk(browser, base, problems, r):
         r["walk"] = got
         if not got:
             problems.append("the page has no comparison of what differs (MKB.recDiff)")
-        elif got["failed"] or got["n"] != 5 * 7 * 2 * 2 * 4:
+        elif got["failed"] or got["n"] != (7 * 7 - 2) * 2 * 2 * 4:
             problems.append(f"{got['failed']} of {got['n']} combinations: {got['fail']}")
     finally:
         ctx.close()

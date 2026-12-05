@@ -3,7 +3,7 @@
 // Loading a kernel: its bzImage, symbols.json and disasm.json.
 
 import { kib, withV, httpWhy } from "./util.js";
-import { image, setImage, setSymbols, setDisasm, initrd, setInitrd, kernels, api, provide } from "./page.js";
+import { image, setImage, setSymbols, setDisasm, initrd, setInitrd, kernels, emulator, emuRam, api, provide } from "./page.js";
 import { dbgUseShards, dbgFresh } from "./dbginfo.js";
 import { srcUseShipped, srcFresh } from "./srctext.js";
 import { setSettings, ramHas, ramSizes, setStatus } from "./machtab.js";
@@ -95,11 +95,58 @@ const loadEnded = (e) => {
 		throw e;
 };
 
-function loadKernel(entry, memFromUrl) {
-	return loadKernelSteps(entry, memFromUrl, loadStep()).catch(loadEnded);
+// want (filekey.js rdWant): "own", entry's own initrd also where one was
+// picked from disk; "none", no initrd; else the rule below.
+function loadKernel(entry, memFromUrl, want) {
+	return loadKernelSteps(entry, memFromUrl, loadStep(), want).catch(loadEnded);
 }
 
-async function loadKernelSteps(entry, memFromUrl, step) {
+// A3o: a load that is not wanted any more (a bookmark's switch that
+// expired) stops at its next step, and the page says what runs.
+function loadCancel() {
+	loadGen++;
+	if (image)
+		setSettings({ kernel: image.from || image.name });
+	setStatus(emulator && image ? "Running " + image.name + " with " + kib(emuRam) + "." : "");
+}
+
+// entry's own initrd, fetched (step: the load's), as the initrd.
+async function ownInitrd(entry, step) {
+	setStatus("Fetching " + entry.initrd + "...");
+	const r = await step(fetch(withV(entry.initrd)));
+	if (!r.ok)
+		throw new Error(entry.initrd + ": " + httpWhy(r));
+	const name = entry.initrd.split("/").pop();
+	const bytes = new Uint8Array(await step(r.arrayBuffer()));
+	const info = await step(analyzeInitrd(bytes, name));
+	setInitrd({ name, bytes, entry: entry.name, info });
+}
+
+// The image running booted again with the initrd want says for the listed
+// kernel entry (a bookmark's or a snapshot's Switch where only the initrd
+// differs, a replay's boot), at RAM size ram when given.
+async function bootWithInitrd(entry, want, ram) {
+	const step = loadStep();
+	try {
+		if (want === "none")
+			setInitrd(null);
+		else if (want === "own" && !(initrd && initrd.entry === entry.name))
+			await ownInitrd(entry, step);
+	} catch (e) {
+		loadEnded(e);
+		return;
+	}
+	if (ram)
+		setSettings({ ram: String(ram) });
+	else
+		ramForInitrd();
+	initrdNote();
+	showHeader();
+	drawMaps();
+	await boot();
+}
+
+async function loadKernelSteps(entry, memFromUrl, step, want) {
 	api.source.srcKernelSwitch(entry.name);
 	setStatus("Fetching " + entry.path + "...");
 	// The bzImage, its disassembly and its symbols are fetched at once (each
@@ -118,16 +165,11 @@ async function loadKernelSteps(entry, memFromUrl, step) {
 	const ramDefault = entry.ram && ramHas(entry.ram) ? String(entry.ram) : null;
 	// kernels.json "initrd": the initrd that comes with this entry. One the
 	// user loaded stays; one from another entry goes.
-	if (entry.initrd && (!initrd || initrd.entry)) {
-		setStatus("Fetching " + entry.initrd + "...");
-		const r = await step(fetch(withV(entry.initrd)));
-		if (!r.ok)
-			throw new Error(entry.initrd + ": " + httpWhy(r));
-		const name = entry.initrd.split("/").pop();
-		const bytes = new Uint8Array(await step(r.arrayBuffer()));
-		const info = await step(analyzeInitrd(bytes, name));
-		setInitrd({ name, bytes, entry: entry.name, info });
-	} else if (!entry.initrd && initrd && initrd.entry)
+	if (want === "none")
+		setInitrd(null);
+	else if (entry.initrd && (want === "own" || !initrd || initrd.entry))
+		await ownInitrd(entry, step);
+	else if (!entry.initrd && initrd && initrd.entry)
 		setInitrd(null);
 	const kernelBytes = await step(bytesP), syms = await step(symbolsP);
 	useImage(entry.name, kernelBytes, memFromUrl || ramDefault, syms);
@@ -181,6 +223,6 @@ async function bootFromDiskSteps(f, step) {
 }
 
 // The page API's entries of this module (page.js).
-provide({ loadKernel, useImage });
+provide({ loadKernel, loadCancel, bootWithInitrd, useImage });
 
-export { LOAD_GONE, loadStep, loadKernel, useImage, loadSymbols, loadDisasm, shippedDebugFor, chooseKernel, chooseRam, bootFromDisk };
+export { LOAD_GONE, loadStep, loadKernel, loadCancel, bootWithInitrd, useImage, loadSymbols, loadDisasm, shippedDebugFor, chooseKernel, chooseRam, bootFromDisk };

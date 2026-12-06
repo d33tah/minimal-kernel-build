@@ -4,8 +4,8 @@
 // between the bookmark and the machine, or the machine a switch would boot
 // (recdiff.js, plan A3n).
 
-import { image, emulator } from "./page.js";
-import { rdMachine, rdSwitchBoot, rdOfBm, rdListed } from "./filekey.js";
+import { emulator } from "./page.js";
+import { rdMachine, rdSwitchCant, rdOfBm, rdListed } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { bmSnapState } from "./bmdata.js";
 
@@ -21,18 +21,12 @@ const bmSayNot = (b, rec, m, d) => "“" + b.name + "” was not opened: " + rec
 // page. A3o: a switch boots the kernel's own initrd or none where b was
 // made so (filekey.js rdSwitchBoot); a kernel rebuilt in the page is said
 // against the machine running (its row offered Switch without a word).
+// A3p: the same text as the Snapshots tab's Switch (filekey.js rdSwitchCant).
 function bmSwitchCant(b) {
 	const rec = rdOfBm(b), k = rdListed(rdFamily(rec.kernel));
 	if (!k)
 		return "“" + rec.kernel + "” is not one of the listed kernels: load that bzImage from disk (Machine tab)" + (rec.initrd ? " with the initrd “" + rec.initrd + "”" : "");
-	if (rec.rebuilt) {
-		const m = rdMachine(), d = bmFilesOf(rec, m);
-		if (d.includes("kernel") || d.includes("build"))
-			return recSay(d, rec, m, true);
-	}
-	const { boot } = rdSwitchBoot(rec, k, "the switch's boot"), d = bmFilesOf(rec, boot);
-	// An initrd from disk is picked on the kernel running and kept by the switch.
-	return !d.length ? "" : recSay(d, rec, boot, true) + (image && image.name !== k.name && d.includes("initrd") ? ", then use its Switch again" : "");
+	return rdSwitchCant(rec, k);
 }
 
 function bmSwitchWhy(b) {

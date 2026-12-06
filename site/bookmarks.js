@@ -44,7 +44,7 @@ import { srcPanel, openSourceLine, openSourceFile, renderSourcePanel } from "./s
 import { snapKernelName, snapshots, snapRefused } from "./snaprecord.js";
 import { snapKeyWait, rdOfBm, rdListed, rdOwn, rdWant, rdSwitchBoot } from "./filekey.js";
 import { saveSnapshot, restoreSnapshot, snapRestoreWhy, snapsListed } from "./snapshots.js";
-import { replayRun, replayWhy, runStatus, runCheck } from "./replay.js";
+import { replayRun, replayWhy, replayBoots, runStatus, runCheck } from "./replay.js";
 import { hideTip } from "./tips.js";
 import { DBG } from "./dbginfo.js";
 import { buildFamily, recFamily, imageLabel } from "./buildmap.js";
@@ -625,7 +625,7 @@ function bmRowEl(b, group) {
 		p.textContent = "Replay";
 		p.disabled = !!runWhy;
 		p.title = (runWhy && runWhy !== refused ? "Cannot replay: " + runWhy + "." : runWhy) || (runHere ? "Cannot replay here: " + runHere + "." : "") ||
-			"Boot " + b.t.run.kernel + " again and replay the run that got here (the same keys at the same instruction counts), to " +
+			"Boot " + replayBoots(b.t.run) + " again and replay the run that got here (the same keys at the same instruction counts), to " +
 			b.t.run.end.at.toLocaleString("en") + " instructions";
 		p.addEventListener("click", () => {
 			// A3m: a replay refused here says why in this list (it was said only

@@ -31,7 +31,7 @@ import { initReverse } from "./reverse.js";
 import { initBookmarks } from "./bminit.js";
 import { initRebuild } from "./rebuild.jsx";
 import { initHotPatch } from "./hotpatch.jsx";
-import { setStatus } from "./machtab.js";
+import { MHEAD, setStatus } from "./machtab.js";
 import { setAutoscan, scan } from "./scan.js";
 import { initLegend, drawMaps, pageAt, showHover } from "./memview.js";
 import { selectPage } from "./listing.js";
@@ -147,11 +147,19 @@ async function init() {
 		setStatus("No kernels.json (" + e + "). Load a bzImage from disk.");
 		return;
 	}
-	const wanted = kernels.find((k) => k.name === params.get("kernel")) || kernels[0];
+	const asked = params.get("kernel"), wanted = kernels.find((k) => k.name === asked) || kernels[0];
 	setSettings({ kernels: kernels.map((k) => [k.name, k.label || k.name]), kernel: wanted ? wanted.name : "" });
 	if (!wanted) {
 		setStatus("kernels.json lists no kernels. Load a bzImage from disk.");
 		return;
+	}
+	// A3p: the URL names the kernel that ran (boot.js): one from disk is not
+	// kept after a reload, and the reload booted the first listed kernel
+	// without a word.
+	if (asked && asked !== wanted.name) {
+		MHEAD.urlMiss = { kernel: wanted.name, text: "“" + asked + "” in the URL is not one of the listed kernels (a bzImage from disk is not kept after a reload), so " +
+			wanted.name + " was booted. Load that bzImage from disk (Machine tab) to run it again." };
+		MHEAD.changed();
 	}
 	await loadKernel(wanted, memParam);
 }

@@ -15,7 +15,7 @@ import { SNAP, saveSnapshot, restoreSnapshot, snapRow, snapStoreView, snapPicker
 	snapDelete, snapSwitch, snapSwitchWhy, downloadSnapshot } from "./snapshots.js";
 import { DIFF, snapDiff, snapRunDiff, snapDiffView, snapPageGroups, snapSideTag, snapShowHex, snapHexAll, snapHexView,
 	snapOpenPage } from "./snapdiff.js";
-import { RUN, replayRun, runStatus, downloadRun, replayNow, replayFile } from "./replay.js";
+import { RUN, replayRun, replayBoots, runStatus, downloadRun, replayNow, replayFile } from "./replay.js";
 
 // A button of the tab's tables (a title only when it has one).
 function SnapButton({ text, cls, title, onClick, off }) {
@@ -76,7 +76,7 @@ function SnapRow({ s }) {
 				{m === "other" && <><SnapButton text={"Switch to " + s.kernel} cls="snapswitch" title={swWhy ? "It cannot make this snapshot restorable here: " +
 					swWhy + "." : "Load " + s.kernel + " with " + kib(s.ram) + " of RAM; then this snapshot can be restored"} onClick={() => snapSwitch(s)} />{" "}</>}
 				{m === "match" && <><SnapButton text="Restore" cls="restore" off={refused} title={refused} onClick={() => restoreSnapshot(s)} />{" "}</>}
-				{run && <><SnapButton text="Replay" cls="snapreplay" off={refused} title={refused || "Boot " + run.kernel + " again and replay this snapshot's run " +
+				{run && <><SnapButton text="Replay" cls="snapreplay" off={refused} title={refused || "Boot " + replayBoots(run) + " again and replay this snapshot's run " +
 					"(the same keys at the same instruction counts) to " + run.end.at.toLocaleString("en") +
 					" instructions: the same state without restoring it"}
 				onClick={() => replayRun(run).catch((e) => runStatus("Replay failed: " + e, "error"))} />{" "}</>}

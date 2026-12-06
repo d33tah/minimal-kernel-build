@@ -6,7 +6,7 @@ import { kib, withV, httpWhy } from "./util.js";
 import { image, setImage, setSymbols, setDisasm, initrd, setInitrd, kernels, emulator, emuRam, api, provide } from "./page.js";
 import { dbgUseShards, dbgFresh } from "./dbginfo.js";
 import { srcUseShipped, srcFresh } from "./srctext.js";
-import { setSettings, ramHas, ramSizes, setStatus } from "./machtab.js";
+import { MHEAD, setSettings, ramHas, ramSizes, setStatus } from "./machtab.js";
 import { ramForInitrd, initrdNote, showImported, restoreImported, restoreCmdline, analyzeInitrd } from "./symimport.js";
 import { renderSnapshots } from "./snapshots.js";
 import { ram, parseHeader, DEFAULT_RAM, showHeader, kernelEnd } from "./header.js";
@@ -24,10 +24,21 @@ window.addEventListener("error", (e) => {
 });
 window.addEventListener("unhandledrejection", (e) => reportError(e.reason));
 
+// A bzImage from disk named as a listed kernel is "<name> (from disk)"
+// (A3p: hello-os's bytes in a file called hello were said to be hello
+// (shipped), and its bookmarks and runs were listed kernels' ones).
+const DISK_SUFFIX = " (from disk)";
+const diskName = (name) => (kernels.some((k) => k.name === name) ? name + DISK_SUFFIX : name);
+
 // Every kernel starts with 2 MB; the header check says when that is too little.
-function useImage(name, buffer, memFromUrl, syms) {
+// disk: a bzImage from disk (no listed kernel, whatever its bytes).
+function useImage(name, buffer, memFromUrl, syms, disk = false) {
 	const bytes = new Uint8Array(buffer);
-	setImage({ name, bytes, hdr: parseHeader(bytes) });
+	if (MHEAD.urlMiss && MHEAD.urlMiss.kernel !== name) {
+		MHEAD.urlMiss = null;
+		MHEAD.changed();
+	}
+	setImage({ name, bytes, hdr: parseHeader(bytes), ...(disk ? { disk: true } : {}) });
 	setSymbols(syms || null);
 	let mem = memFromUrl || String(DEFAULT_RAM);
 	// A kernel that needs more than the default (a distro kernel decompresses
@@ -210,12 +221,13 @@ function bootFromDisk(f) {
 }
 
 async function bootFromDiskSteps(f, step) {
-	api.source.srcKernelSwitch(f.name);
+	const name = diskName(f.name);
+	api.source.srcKernelSwitch(name);
 	setDisasm(null);
 	srcFresh(null, "no C source for a bzImage from disk");
 	dbgFresh(null, "no debug info for a bzImage from disk: import its unstripped vmlinux for file:line");
 	syncSrcToggle();
-	useImage(f.name, await step(f.arrayBuffer()));
+	useImage(name, await step(f.arrayBuffer()), undefined, undefined, true);
 	showImported();
 	await step(restoreImported());
 	await step(restoreCmdline());
@@ -223,6 +235,6 @@ async function bootFromDiskSteps(f, step) {
 }
 
 // The page API's entries of this module (page.js).
-provide({ loadKernel, loadCancel, bootWithInitrd, useImage });
+provide({ loadKernel, loadCancel, bootWithInitrd, useImage, diskName });
 
-export { LOAD_GONE, loadStep, loadKernel, loadCancel, bootWithInitrd, useImage, loadSymbols, loadDisasm, shippedDebugFor, chooseKernel, chooseRam, bootFromDisk };
+export { LOAD_GONE, DISK_SUFFIX, diskName, loadStep, loadKernel, loadCancel, bootWithInitrd, useImage, loadSymbols, loadDisasm, shippedDebugFor, chooseKernel, chooseRam, bootFromDisk };

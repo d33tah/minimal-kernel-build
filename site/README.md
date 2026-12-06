@@ -712,7 +712,11 @@ as a colour emoji (also checked once in Firefox and WebKit):
   only while the Machine tab is shown (Alt+Left/Right go to the jump
   history until the screen is clicked again).
   `?kernel=`, `?mem=`, `?speed=`, `?cmdline=` work as before, and a
-  bzImage or symbol file dropped on the page loads from any tab.
+  bzImage or symbol file dropped on the page loads from any tab. The URL
+  follows the kernel that boots (a Kernel menu pick, a Switch, a replay:
+  `?kernel=` and `?mem=`), so a reload boots it again; a bzImage from disk
+  is not kept after a reload, and the page then says which kernel it
+  booted instead (A3p).
 
 - **Memory.** The region bars and one square per 4 KiB page of guest RAM,
   coloured by region (IVT/BDA/EBDA, real-mode setup and command line, VGA
@@ -1309,10 +1313,16 @@ as a colour emoji (also checked once in Firefox and WebKit):
   the Switch boots the kernel running again (also one rebuilt in the page).
   A kernel rebuilt in the page is had by rebuilding with the same edits
   (on another kernel: pick its kernel first; its row says why its Switch
-  cannot), the same bytes under another file name are the same kernel,
-  and a shipped kernel's row seen on a rebuild has a Switch to the shipped
-  one. Rows of this kernel with another initrd are listed under their own
-  heading. A Switch that cannot open its bookmark (or make a snapshot
+  cannot), the same bytes under another file name are the same kernel
+  (A3p: except two listed kernels, which are each their bytes with their
+  own command line, initrd and RAM: debian-6.1-686 and
+  debian-6.1-686-initrd share one bzImage), and a shipped kernel's row
+  seen on a rebuild has a Switch to the shipped one. A bzImage from disk
+  named as a listed kernel is called "NAME (from disk)", and no bzImage
+  from disk is called shipped. A run of one (no symbols, so no
+  fast-forward to the kernel entry) is replayed without the fast-forward,
+  also on the listed kernel of its bytes. Rows of this kernel with another
+  initrd are listed under their own heading. A Switch that cannot open its bookmark (or make a snapshot
   restorable, in the Snapshots tab) says why in its title, and one that
   expires without its kernel stops that load: the page stays on the
   kernel it runs. The list is drawn again when a boot's debugger starts.

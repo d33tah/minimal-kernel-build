@@ -87,7 +87,10 @@ function buildLabel(b, name) {
 		(files.length ? " from your " + files.join(", ") : " with no edit") + ")";
 }
 
-const imageLabel = (img = image) => (img ? buildLabel(img.build || null, img.from || img.name) : "");
+// A3p: a bzImage from disk is not called shipped ("hello (shipped)" for
+// hello-os's bytes in a file called hello).
+const imageLabel = (img = image) => (!img ? "" : img.disk ? (img.name.endsWith(" (from disk)") ? img.name : img.name + " (from disk)") :
+	buildLabel(img.build || null, img.from || img.name));
 
 // The new line of each line of text a in text b: m[l] for l in 1..lines
 // of a, 0 where the line was changed or removed.

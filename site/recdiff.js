@@ -18,9 +18,11 @@
 //   ram: its snapshot's RAM size (a Restore), else undefined;
 //   snap: its snapshot { name, state: "here", "gone" (deleted from this
 //   browser), "elsewhere" (made in another one) or "unknown" }, or null;
-//   run: its recorded run, if any; noun: what the texts call it ("it").
-// A machine: { kernel, initrd, own, kKey, iKey, build, rebuilt, ram, dbg, where }
+//   run: its recorded run, if any; noun: what the texts call it ("it");
+//   entry: the listed kernel it was made on (its family), or null.
+// A machine: { kernel, initrd, own, kKey, iKey, build, rebuilt, ram, dbg, where, entry }
 //   own: the initrd the listed kernel of that name brings ("initrd.img"), or null;
+//   entry: the listed kernel it runs (or rebuilt), null for one from disk;
 //   dbg: why the debugger is off (page.js noDebugger), or "";
 //   where: what the text calls it ("this machine", "the replay's boot").
 
@@ -62,8 +64,11 @@ function recDiff(rec, m) {
 	const out = [];
 	// A3o: the same bytes are the same kernel, whatever the file is called
 	// (a bzImage loaded from disk under another name: "load that bzImage
-	// from disk" was not done until the file had the same name).
-	const bytes = rdKind(rec.kKey) === "sha256:" && rec.kKey === m.kKey;
+	// from disk" was not done until the file had the same name). A3p: not
+	// two listed kernels (entry): one is its bytes with its own command
+	// line, initrd and RAM (debian-6.1-686 and debian-6.1-686-initrd share a
+	// bzImage, and a switch to one booted the other).
+	const bytes = rdKind(rec.kKey) === "sha256:" && rec.kKey === m.kKey && !(rec.entry && m.entry && rec.entry !== m.entry);
 	if (!bytes && rdFamily(rec.kernel) !== rdFamily(m.kernel))
 		out.push("kernel");
 	// (A key of another form that differs where the names do not: the kernel's.)

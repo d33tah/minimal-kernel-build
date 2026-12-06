@@ -7,7 +7,7 @@ import { CLOCK, GUEST, realNow } from "./clock.js";
 import { withV, $, V86_KERNEL_ADDR, V86_INITRD_ADDR, kib } from "./util.js";
 import { wasmPatchError, setWasmPatchError, image, setStepper, setEmuReady, setRunState, emulator, setUsedPages,
 	setChangedPages, setEmuRam, initrd, booted, setBooted, setEmulator, emuRam, stepper, prefSpeed, setEntryPhase,
-	setCounting, setCountStart, startPaused, disasm, setStartPaused,
+	setCounting, setCountStart, startPaused, disasm, setStartPaused, kernels,
 	provide } from "./page.js";
 import { patchV86Wasm } from "./v86patch.js";
 import { Stepper } from "./stepper.js";
@@ -68,6 +68,22 @@ async function loadWasm(env) {
 // running on the new one's state: "fast-forwarding", nothing running).
 let bootGen = 0;
 let destroying = Promise.resolve();
+
+// A3p: the URL names the kernel that boots (and its RAM where that kernel
+// is new to the URL), so a reload boots it again: a Kernel menu pick or a
+// Snapshots tab Switch kept ?kernel= of the kernel before, and a replay
+// named its run's kernel where it booted another of the same bytes. A
+// kernel rebuilt in the page is its kernel's (a reload boots the shipped
+// one); one from disk is named, and a reload says it is not kept (app.js).
+function urlFollow() {
+	const p = new URLSearchParams(location.search), name = image.from || image.name;
+	if ((p.get("kernel") || (kernels[0] && kernels[0].name)) === name)
+		return;
+	p.set("kernel", name);
+	p.set("mem", String(emuRam));
+	history.replaceState(history.state, "", "?" + p.toString() + location.hash);
+}
+
 async function boot() {
 	if (!image)
 		return;
@@ -118,6 +134,7 @@ async function boot() {
 		if (!clockMips())
 			CLOCK.set(false, null);
 		setBooted({ image, initrd, cmdline: cmdline() });
+		urlFollow();
 		setEmulator(new V86({
 			memory_size: emuRam,
 			vga_memory_size: 256 * 1024,

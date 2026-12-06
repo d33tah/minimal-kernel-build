@@ -500,6 +500,12 @@ const replayKernelDiffers = (rec, m) => replayFiles(rec, m).some((p) => p === "k
 // as the run was made). A3o: also one of the same bytes under another name
 // (that build's bzImage loaded from disk, as its reason says to).
 const replaySame = (run) => !!image && (image.name === run.kernel || !replayKernelDiffers(rdOfRun(run), rdMachine()));
+// The kernel run's replay boots (A3p: it said "Boot mini.bin again" and booted minified-linux).
+const replayBoots = (run) => (replaySame(run) ? image.name : run.kernel);
+// A3p: a run whose boot had no fast-forward where one was on (a bzImage from disk has no symbols to name
+// the entry) is replayed without one: on the listed kernel of its bytes the fast-forward put the run's
+// first input (stepping from 0) in 1,407,471 instructions late on the minified Linux.
+const replayNoFf = (run) => !run.paused && run.fastforward !== false && isWay(run.way) && run.way.hist.length > 0 && run.way.hist[0].kind !== "ff";
 
 // Why run cannot be replayed here, or "". A3m: the bookmarks list says it
 // where Replay was pressed (it was said only in the Snapshots tab). A3n:
@@ -553,7 +559,8 @@ async function replayRun(run) {
 	// ?panicbudget= are read from it at boot) and the controls.
 	const p = new URLSearchParams(location.search);
 	const set = (k, v) => (v === null || v === undefined ? p.delete(k) : p.set(k, String(v)));
-	set("kernel", run.kernel);
+	// A3p: the kernel it boots (?kernel=mini.bin while minified-linux ran).
+	set("kernel", same ? image.from || image.name : entry.name);
 	set("mem", run.ram);
 	set("mips", run.clock);
 	set("speed", run.speed);
@@ -561,7 +568,7 @@ async function replayRun(run) {
 	set("rtc", run.rtc);
 	set("seed", run.seed);
 	set("paused", run.paused ? "1" : null);
-	set("fastforward", run.fastforward === false ? "0" : null);
+	set("fastforward", run.fastforward === false || replayNoFf(run) ? "0" : null);
 	set("panicbudget", run.panicbudget);
 	set("cmdline", run.cmdline);
 	history.replaceState(history.state, "", "?" + p.toString() + location.hash);
@@ -573,7 +580,7 @@ async function replayRun(run) {
 	const mem = String(run.ram);
 	addRam(mem);
 	INPUT.next = run;
-	runStatus("Booting " + run.kernel + " to replay it...", "running");
+	runStatus("Booting " + replayBoots(run) + " to replay it...", "running");
 	// A3o: with the kernel's own initrd or none, as the run was made.
 	const want = entry ? rdWant(rdOfRun(run), entry) : "keep";
 	if (same && want !== "keep")
@@ -784,6 +791,6 @@ function initReplay() {
 provide({ runInputs, inputsAhead, inputsWaiting, replayActive, replayKind });
 
 export { INPUT, replayActive, inputRedo, inputRewind, inputFlush, inputRoom, inputMark, inputClock, runStopped,
-	inputTaint, inputReset, inputRestore, inputBoot, inputPatch, inputPatchHere, runScreenHash, runNow, runCheck, replayWhy, replayRun, replayFinish,
+	inputTaint, inputReset, inputRestore, inputBoot, inputPatch, inputPatchHere, runScreenHash, runNow, runCheck, replayWhy, replayRun, replayBoots, replayFinish,
 	replayEndsBeforeEntry, replayStop,
 	replayAfterStop, runStatus, initReplay, RUN, downloadRun, replayNow, replayFile };

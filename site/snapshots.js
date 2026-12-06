@@ -44,7 +44,7 @@ import { jitPending, jitFlush, ffStop, ffUnsaved } from "./fastforward.js";
 import { v86ResetHidden, v86Restore } from "./cpustate.js";
 import { inputReset, INPUT, inputRestore } from "./replay.js";
 import { REV, RESTORED_WHY, revReset } from "./reverse.js";
-import { snapKernelKey, snapKeyWait, kernelFiles, rdMachine, rdWant, rdSwitchBoot, rdOfSnap, rdListed } from "./filekey.js";
+import { snapKernelKey, snapKeyWait, kernelFiles, rdMachine, rdWant, rdSwitchBoot, rdSwitchCant, rdOfSnap, rdListed } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { snapWorker, SNAP_STORE, SNAP_DB, snapRecord, snapshots, snapKernelName, snapCountText, snapRun, snapById,
 	snapDepth, SNAP_DELTA_MAX, snapMeta, SNAP_LZ4_LEVEL, MAX_SNAPSHOTS, snapPagesText, snapFmtSize, snapBlob,
@@ -567,15 +567,16 @@ function snapDeleteAll() {
 // snapshot's says so instead (recdiff.js). A3o: it boots the kernel's own
 // initrd or none where s was taken so (filekey.js rdSwitchBoot); its
 // button's title says this reason too (it promised "then this snapshot can
-// be restored").
+// be restored"). A3p: the bookmarks' text (filekey.js rdSwitchCant): it said
+// "not one of the listed kernels" for a kernel rebuilt in the page, and
+// only "pick the initrd" where its Switch has to be used again after that.
+// s.kernel is "name + initrd" for a kernel booted with one (snapKernelName).
+const snapEntry = (s) => rdListed(rdFamily(rdOfSnap(s).kernel));
 function snapSwitchWhy(s) {
-	// s.kernel is "name + initrd" for a kernel booted with one (snapKernelName).
-	const k = kernels.find((x) => x.name === s.kernel.split(" + ")[0]);
+	const k = snapEntry(s);
 	if (!k)
 		return "“" + s.kernel + "” is not one of the listed kernels: load that bzImage from disk (Machine tab) with " + kib(s.ram) + " of RAM to restore “" + s.name + "”";
-	const rec = { ...rdOfSnap(s), noun: "“" + s.name + "”" }, { boot } = rdSwitchBoot(rec, k, "the switch's boot");
-	const d = recDiff(rec, boot).filter((p) => p === "kernel" || p === "build" || p === "initrd");
-	return d.length ? recSay(d, rec, boot, true) : "";
+	return rdSwitchCant({ ...rdOfSnap(s), noun: "“" + s.name + "”" }, k);
 }
 
 function snapSwitch(s) {
@@ -584,7 +585,7 @@ function snapSwitch(s) {
 		snapSay(why + ".");
 		return;
 	}
-	const k = kernels.find((x) => x.name === s.kernel.split(" + ")[0]), rec = rdOfSnap(s);
+	const k = snapEntry(s), rec = rdOfSnap(s);
 	const want = rdWant(rec, k);
 	addRam(s.ram);
 	if (rdSwitchBoot(rec, k, "").reuse) {

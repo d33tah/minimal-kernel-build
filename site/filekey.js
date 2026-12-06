@@ -6,7 +6,7 @@
 
 import { image, initrd, booted, kernels, emuRam, noDebugger, api } from "./page.js";
 import { imageLabel, RB_SUFFIX } from "./buildmap.js";
-import { rdFromKey, recDiff } from "./recdiff.js";
+import { rdFromKey, recDiff, recSay } from "./recdiff.js";
 
 async function sha256Hex(bytes) {
 	if (!(window.crypto && crypto.subtle))
@@ -61,7 +61,9 @@ const rdOwn = (k) => (k && k.initrd ? k.initrd.split("/").pop() : null);
 function rdMachine(where = "this machine", withRam = false) {
 	const { image: img, initrd: ird } = kernelFiles();
 	const fk = (f) => (f ? fileKey(f).key : null);
-	return { kernel: img ? img.name : "", initrd: ird ? ird.name : null, own: img ? rdOwn(rdListed(img.from || img.name)) : null,
+	// (A bzImage from disk is no listed kernel, whatever its bytes: A3p.)
+	const ent = img && !img.disk ? rdListed(img.from || img.name) : null;
+	return { kernel: img ? img.name : "", initrd: ird ? ird.name : null, own: rdOwn(ent), entry: ent ? ent.name : null,
 		kKey: fk(img), iKey: fk(ird), whole: snapKernelKey(), build: img ? imageLabel(img) : "", rebuilt: !!(img && img.build),
 		...(withRam ? { ram: emuRam } : {}), dbg: noDebugger(), where };
 }
@@ -80,9 +82,9 @@ const rdWant = (rec, k) => (!rec ? "keep" : !rec.initrd ? "none" : rec.initrd ==
 function rdBootOf(k, where, rec = null) {
 	const want = rdWant(rec, k), keep = want === "keep" && !!initrd && !initrd.entry;
 	const ird = want === "none" ? null : keep ? initrd.name : rdOwn(k);
-	const same = !!image && !image.build && image.name === k.name;
+	const same = !!image && !image.build && !image.disk && image.name === k.name;
 	const irdKnown = keep || (!!ird && !!initrd && initrd.entry === k.name);
-	return { kernel: k.name, initrd: ird, own: rdOwn(k), kKey: same ? fileKey(image).key : null, iKey: irdKnown ? fileKey(initrd).key : null,
+	return { kernel: k.name, initrd: ird, own: rdOwn(k), entry: k.name, kKey: same ? fileKey(image).key : null, iKey: irdKnown ? fileKey(initrd).key : null,
 		whole: null, build: k.name + " (shipped)", rebuilt: false, dbg: noDebugger(), where };
 }
 
@@ -101,14 +103,32 @@ function rdSwitchBoot(rec, k, where) {
 	return { boot: { ...m, initrd: ird, iKey: ird && initrd && initrd.entry === k.name ? m.iKey : null }, reuse: true };
 }
 
+// Why a Switch cannot make record rec (a bookmark's, a snapshot's) of the
+// listed kernel k this machine's and what to do, or "" (it can). A kernel
+// rebuilt in the page is said against the machine running (only its edits
+// make its bytes). A3p: one function for the bookmarks and the Snapshots
+// tab (the tab's said "not one of the listed kernels" for a rebuilt kernel
+// and left out "then use its Switch again").
+function rdSwitchCant(rec, k) {
+	const files = (m) => recDiff(rec, m).filter((p) => p === "kernel" || p === "build" || p === "initrd");
+	if (rec.rebuilt) {
+		const m = rdMachine(), d = files(m);
+		if (d.includes("kernel") || d.includes("build"))
+			return recSay(d, rec, m, true);
+	}
+	const { boot } = rdSwitchBoot(rec, k, "the switch's boot"), d = files(boot);
+	// An initrd from disk is picked on the kernel running and kept by the switch.
+	return !d.length ? "" : recSay(d, rec, boot, true) + (image && image.name !== k.name && d.includes("initrd") ? ", then use its Switch again" : "");
+}
+
 // A bookmark, a snapshot and a recorded run as records (own: the initrd
 // its kernel's listed entry brings).
 function rdRec(kernelName, key, build) {
-	const r = rdFromKey(kernelName, key);
-	return { ...r, own: rdOwn(rdListed(r.kernel.replace(RB_SUFFIX, ""))), build: build || "", rebuilt: r.kernel.includes(RB_SUFFIX) };
+	const r = rdFromKey(kernelName, key), k = rdListed(r.kernel.replace(RB_SUFFIX, ""));
+	return { ...r, own: rdOwn(k), entry: k ? k.name : null, build: build || "", rebuilt: r.kernel.includes(RB_SUFFIX) };
 }
 const rdOfBm = (b) => rdRec(b.kernel, b.kernelKey, b.build);
 const rdOfSnap = (s) => ({ ...rdRec(s.kernel, s.kernelKey, s.build), ram: s.ram });
 const rdOfRun = (run) => ({ ...rdRec(run.kernel + (run.initrd ? " + " + run.initrd : ""), run.kernelKey, run.kernelBuild), noun: "the run" });
 
-export { sha256Hex, kernelFiles, snapKernelKey, snapKeyWait, keyIsBytes, rdListed, rdOwn, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdOfBm, rdOfSnap, rdOfRun };
+export { sha256Hex, kernelFiles, snapKernelKey, snapKeyWait, keyIsBytes, rdListed, rdOwn, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdSwitchCant, rdOfBm, rdOfSnap, rdOfRun };

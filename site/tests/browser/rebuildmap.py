@@ -433,7 +433,8 @@ def rebuildmap_shipped(browser, base, shots):
     Switch to load the shipped hello; followed, Restore restores (ae79bce16:
     a row of another build has no Switch). A position of build 1, seen on
     hello-os: its row says to pick hello and rebuild with that build's
-    edits; followed (build 2 of build 1's text), it lands."""
+    edits; followed (build 2 of build 1's text), it lands. A3p item 4: its
+    snapshot's Switch in the Snapshots tab on hello-os says the same."""
     from tests.browser.bmapply import mark, pause, row, step_n
     from tests.browser.bmfollow import follow, landed, restored
     problems, r = [], {}
@@ -450,7 +451,7 @@ def rebuildmap_shipped(browser, base, shots):
             return problems, r
         pause(page)
         step_n(page, 2000)
-        b1 = mark(page, "of build 1", False)
+        b1 = mark(page, "of build 1", True)
         got = row(page, b)
         r["row in build 1"] = got
         if not got or got["group"] != "build" or "Switch" not in got["why"]:
@@ -464,6 +465,19 @@ def rebuildmap_shipped(browser, base, shots):
         pause(page)
         got = row(page, b1)
         r["build 1 on hello-os"] = got
+        # A3p item 4: its snapshot's Switch in the Snapshots tab gives the row's reason (a7ce33356: "“hello (rebuilt
+        # here)” is not one of the listed kernels: load that bzImage from disk", the row: rebuild with its edits).
+        show_tab(page, "snapshots")
+        sw = f"#snapshots tr[data-id='{b1['t']['snap']}'] button.snapswitch"
+        wait_for(lambda: page.evaluate(f"!!document.querySelector(\"{sw}\")"), 20)
+        title = page.evaluate(f"(document.querySelector(\"{sw}\") || {{}}).title || ''")
+        snap_click(page, sw, False)
+        wait_for(lambda: "rebuild" in page.inner_text("#snap_status").lower() or "listed" in page.inner_text("#snap_status"), 10)
+        said = [title, page.inner_text("#snap_status")]
+        r["build 1 snapshot, its Switch on hello-os"] = said
+        want = "Pick hello in the Kernel menu (Machine tab), then rebuild and boot with that build's edits"
+        if want not in said[0] or want not in said[1] or "not one of the listed" in said[0] + said[1] or page.evaluate("MKB.image.name") != "hello-os":
+            problems.append(f"build 1's snapshot on hello-os, its Switch in the Snapshots tab: {said} (want {want!r}, as its bookmark's row, and nothing loaded)")
         r["done 2"] = follow(page, got["why"] if got else "", b1, problems, "build 1 on hello-os",
                              rebuild=lambda: edit_text(page, t1, problems, "build 2") and rebuild(page, 2, problems, "build 2", r))
         landed(page, b1, problems, "build 1 on hello-os", r)

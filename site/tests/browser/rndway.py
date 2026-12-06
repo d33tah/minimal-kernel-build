@@ -89,12 +89,17 @@ def pick_initrd(page, letter):
 
 
 # v86's own loop is started by emulator.run() only: a hook on it, not the
-# page's record, says whether it ran since the last look (OWN_TAKE_JS).
-OWN_HOOK_JS = """() => { const e = window.MKB && MKB.emulator;
-  if (!e || e.ownHook) return;
-  const run = e.run;
-  e.ownHook = true;
-  e.run = function (...a) { e.ownRan = true; return run.apply(this, a); }; }"""
+# page's record, says whether it ran since the last look (OWN_TAKE_JS). On
+# V86's prototype (A3p): one on the emulator missed the machine a Boot made
+# (seed 12079: Boot on the real-time clock; the look after it saw the new
+# machine still running, the halted-for-good fallback in moved() came a few
+# ms early, and the check after v86's own loop halted it took the counts
+# shown for the page's own).
+OWN_HOOK_JS = """() => { const P = window.V86 && V86.prototype;
+  if (!P || P.ownHook) return;
+  const run = P.run;
+  P.ownHook = true;
+  P.run = function (...a) { this.ownRan = true; return run.apply(this, a); }; }"""
 OWN_TAKE_JS = """() => { const e = window.MKB && MKB.emulator, ran = !!(e && e.ownRan);
   if (e) e.ownRan = false;
   return ran; }"""
@@ -432,6 +437,7 @@ class Rnd(Row):
         page = self.page
         page.wait_for_function("(n) => window.MKB && MKB.stepper && MKB.image && MKB.image.name === n && MKB.runState !== 'off'",
                                arg=self.kernel, timeout=300000)
+        page.evaluate(OWN_HOOK_JS)
         show_tab(page, "machine")
         self.booted("paused=1" in page.url)
         self.pause()

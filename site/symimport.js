@@ -645,7 +645,7 @@ function initImport() {
 			srcFresh(null, "no C source for a bzImage from disk");
 			dbgFresh(null, "no debug info for a bzImage from disk: import its unstripped vmlinux for file:line");
 			api.source.syncSrcToggle();
-			api.machine.useImage(files[k].name, await files[k].arrayBuffer());
+			api.machine.useImage(api.machine.diskName(files[k].name), await files[k].arrayBuffer(), undefined, undefined, true);
 		}
 		const m = files.findIndex((_, i) => i !== k);
 		if (m >= 0)

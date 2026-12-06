@@ -39,7 +39,6 @@ function useImage(name, buffer, memFromUrl, syms, disk = false) {
 		MHEAD.changed();
 	}
 	setImage({ name, bytes, hdr: parseHeader(bytes), ...(disk ? { disk: true } : {}) });
-	api.source.rbSync(); // A3q: Rebuild is for this kernel (it kept the last one's title and built "hello (from disk)")
 	setSymbols(syms || null);
 	setSettings({ ram: memFromUrl || ramOfLoad(image.hdr, null) });
 	ramForInitrd(); // keeps a loaded initrd: v86 needs RAM above 64 MiB + its size
@@ -220,8 +219,11 @@ async function bootFromDiskSteps(f, step) {
 	syncSrcToggle();
 	useImage(name, await step(f.arrayBuffer()), undefined, undefined, true);
 	// A3q: the Kernel menu shows it (it showed the listed kernel picked last,
-	// and picking that one did nothing).
+	// and picking that one did nothing), and Rebuild is said for it (its
+	// debug info was dropped before it loaded: Rebuild kept the last kernel's
+	// title and built "hello (from disk)").
 	setSettings({ kernel: name });
+	api.source.rbSync();
 	showImported();
 	await step(restoreImported());
 	await step(restoreCmdline());

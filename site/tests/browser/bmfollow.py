@@ -362,7 +362,10 @@ def fo_disk(browser, base, problems, r):
     a = initrd_file("A")
     try:
         page = ctx.new_page()
-        mine = file_of(base, "kernels/hello-os/bzImage", "mine.bin")
+        orig = file_of(base, "kernels/hello-os/bzImage", "mine.bin")
+        # (16 zero bytes more: bytes no listed kernel has. A3q: a copy of a listed kernel's bzImage is that
+        # kernel's, and its row's Switch loads it: bmcarry.py qa_diskbm.)
+        mine = {**orig, "buffer": orig["buffer"] + bytes(16)}
         opened(page, f"{base}/index.html?kernel=hello&paused=1&mips=10", "hello")
         show_tab(page, "machine")
         booted(page, lambda: page.set_input_files("#file", mine))
@@ -414,7 +417,7 @@ def fo_disk(browser, base, problems, r):
         import_marks(page, [old])
         text = row(page, old)["why"]
         r["older says"] = text
-        r["older done"] = follow(page, text, old, problems, "older", disk={**mine, "name": "bzImage"})
+        r["older done"] = follow(page, text, old, problems, "older", disk={**orig, "name": "bzImage"})
         got = row(page, old)
         r["older row"] = got
         if not got or got["group"] != "this" or got["why"]:

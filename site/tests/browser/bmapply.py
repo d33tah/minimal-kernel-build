@@ -268,7 +268,8 @@ def ba_links(browser, base, problems, r):
                 page.set_input_files("#initrd_file", initrd_file("A"))
                 page.wait_for_function("MKB.stepper && MKB.stepper !== window.WAS && MKB.emuReady && MKB.runState !== 'off'", timeout=60000)
             t0 = time.monotonic()
-            page.goto(url + link(b))
+            # (A hash change: the URL as it is now; A3q: it names the RAM the initrd made the machine boot with.)
+            page.goto((page.url.split("#")[0] if pre == "initrd" else url) + link(b))
             ok = wait_for(lambda: want in shown_status(page), 60)
             r[what] = [status(page), shown_status(page) != "", round(time.monotonic() - t0)]
             if not ok:

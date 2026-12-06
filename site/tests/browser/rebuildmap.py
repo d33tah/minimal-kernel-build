@@ -533,8 +533,11 @@ def rebuildmap_fromdisk(browser, base, shots):
             problems.append(f"Rebuild and boot on {r['menu'][0]!r}: {go} (want its reason under it)")
         got = row(page, b1)
         r["row"] = got
+        # (Hello picked in the Kernel menu runs to its end before the rebuild, as in every other rebuild of the
+        # suites: coverage.js covKeep's "nothing recorded" stays a case no suite makes; CI run 47661211440 ran it.)
         r["done"] = follow(page, got["why"] if got else "", b1, problems, "from disk",
-                           rebuild=lambda: edit_text(page, t1, problems, "build 2") and rebuild(page, 2, problems, "build 2", r))
+                           rebuild=lambda: wait_for(lambda: page.evaluate("MKB.image.name === 'hello' && !!MKB.stepper && MKB.stepper.dead()"), 120, 0.2)
+                           and edit_text(page, t1, problems, "build 2") and rebuild(page, 2, problems, "build 2", r))
         landed(page, b1, problems, "from disk", r)
     finally:
         ctx.close()

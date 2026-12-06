@@ -296,10 +296,14 @@ const BuildInfo = memo(function BuildInfo() {
 	);
 });
 
+// A kernel that is not listed (a bzImage from disk) is shown as chosen, so
+// that picking a listed one loads it (A3q).
 const KernelSel = memo(function KernelSel() {
-	const kernels = useField(MSET, "kernels");
+	const kernels = useField(MSET, "kernels"), kernel = useField(MSET, "kernel");
+	const other = !!kernel && !kernels.some(([name]) => name === kernel);
 	return (
-		<select id="kernel" value={useField(MSET, "kernel")} onChange={(e) => chooseKernel(e.target.value)}>
+		<select id="kernel" value={kernel} onChange={(e) => chooseKernel(e.target.value)}>
+			{other ? <option key={"\0" + kernel} value={kernel} disabled>{kernel}</option> : null}
 			{kernels.map(([name, label]) => <option key={name} value={name}>{label}</option>)}
 		</select>
 	);

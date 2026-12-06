@@ -17,7 +17,7 @@ import { num } from "./util.js";
 import { image, setCompactTabs } from "./page.js";
 import { dbgIdbOp } from "./dbginfo.js";
 import { dbgForget } from "./dbgimport.js";
-import { MAP_KEY, CMDLINE_KEY, cmdlineFromUrl, forgetImported, defaultCmdline } from "./symimport.js";
+import { MAP_KEY, CMDLINE_KEY, cmdlineForUrl, forgetImported, defaultCmdline } from "./symimport.js";
 import { WATCH_KEY, watchKernel, setWatchKernel, watchLoad, renderWatches } from "./vars.js";
 import { compactDefault, chooseCompactTabs } from "./tabs.jsx";
 import { useStore, useController } from "./ui.jsx";
@@ -111,7 +111,7 @@ async function setForget(k) {
 		return;
 	}
 	setRemove(k);
-	if (k.startsWith(CMDLINE_KEY) && cur && k === CMDLINE_KEY + cur && cmdlineFromUrl === null) {
+	if (k.startsWith(CMDLINE_KEY) && cur && k === CMDLINE_KEY + cur && !(image && cmdlineForUrl(image.from || image.name, !!image.disk))) {
 		MSET.cmdlineTyped = false;
 		setCmdline(defaultCmdline()); // for the next Boot
 	}

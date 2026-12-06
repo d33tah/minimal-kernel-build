@@ -22,11 +22,11 @@ bookmarks.js	468	33ddae1b	bmNote without #bm_status: the element is in index.htm
 bookmarks.js	502	3337b23d	Delete of a bookmark not in the list: each row's ✕ is for a listed bookmark and the list is redrawn on every change
 bookmarks.js	534	96a5c082	a rename finished without a change (Escape or the same name): the tests rename with a new name and Enter
 bookmarks.js	687	6b17f7cd	bmRender without #bm_list: the element is in index.html
-boot.js	156-160	00eea390	the V86 constructor throwing synchronously: with any listed RAM size and the header check's no-fit guard (Boot starts nothing then) it does not throw
-boot.js	164	809d7cec	sometimes: ran in run 44155072867 (kit job: rebuild_debian boots the rebuilt kernel right after Back to the shipped one): the emulator-loaded listener of a machine already replaced by another boot: a boot started while the previous one is still loading v86, a race the tests cannot force
-boot.js	239	78e4297b	sometimes: ran in run 44723254418 (kit job: suite hotpatch replays a run that starts paused at the reset vector and presses Continue); otherwise: a replay that starts paused at the reset vector and goes on (resume): replays in the suites start running; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
-boot.js	253-254	0ff248b9	the fast-forward to the kernel entry failing (its breakpoint never hit within its budget): every shipped kernel reaches its entry
-boot.js	263	7b6dca1e	sometimes: ran in runs 45328458253 and 45332459845, not in 45345939297 (kit job, preentry_old po_old_page: the boot of a refused replay stays at the entry; coverage of that page starts at jscov.release() after Debian's long counted run; the case passed in all three)
+boot.js	165-169	00eea390	the V86 constructor throwing synchronously: with any listed RAM size and the header check's no-fit guard (Boot starts nothing then) it does not throw
+boot.js	173	809d7cec	sometimes: ran in run 44155072867 (kit job: rebuild_debian boots the rebuilt kernel right after Back to the shipped one): the emulator-loaded listener of a machine already replaced by another boot: a boot started while the previous one is still loading v86, a race the tests cannot force
+boot.js	248	78e4297b	sometimes: ran in run 44723254418 (kit job: suite hotpatch replays a run that starts paused at the reset vector and presses Continue); otherwise: a replay that starts paused at the reset vector and goes on (resume): replays in the suites start running; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
+boot.js	262-263	0ff248b9	the fast-forward to the kernel entry failing (its breakpoint never hit within its budget): every shipped kernel reaches its entry
+boot.js	272	7b6dca1e	sometimes: ran in runs 45328458253 and 45332459845, not in 45345939297 (kit job, preentry_old po_old_page: the boot of a refused replay stays at the entry; coverage of that page starts at jscov.release() after Debian's long counted run; the case passed in all three)
 buildmap.js	52	e158c7c3	more than 400 file texts kept in one page: the suites see a few texts per file
 buildmap.js	115	b8d99835	more than 64 line maps in one page: the suites map a few texts
 calltree.js	27-30	e5880000	drawTree without a stepper: as line 326 (graphTick needs one, and a tree toggle exists only in a tree drawn from one)
@@ -128,28 +128,28 @@ dwexpr.js	212	c3aaec52	DW_OP_deref_type in an evaluated location: DWARF 5 typed 
 dwexpr.js	215	6ee26849	DW_OP_entry_value in an evaluated location: a parameter whose value is known only at the function's entry; not at the frames the suites show; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
 edpatch.js	78-80	5f7242f3	unreachable: edDiff takes the common head off before edMiddle, so the middle's first lines differ and the backtrace never ends inside a snake at d = 0
 edpatch.js	113	8b2e458e	edFilePatch of equal texts: in the page its callers pass only stored edits, and edPut drops an edit equal to its base; site/test_srcedit.mjs (Node) calls it with equal texts
-fastforward.js	44	b3a1b191	sometimes: ran in run 44114343482 (kit job, rebuild_debian: a boot of the rebuilt Debian while its symbols came from its ELF), not in 44099591689: a kernel without startup_32: every shipped kernel's symbols have it; only an imported symbol file lacking it reaches the _text fallback
-fastforward.js	93-95	ceea7302	new WebAssembly.Module() refused for a JIT block: Chromium compiles modules of this size synchronously on the main thread; the fallback is for browsers with a smaller synchronous limit
-fastforward.js	107-109	ba5085bf	waiting for an asynchronously compiled block: only after the fallback at 83
-fastforward.js	111	626deafb	a JIT request flushed by another caller while this one waited: a race between two JIT users; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
-fastforward.js	114-116	61b53f45	a JIT block that fails to compile: v86 emits valid wasm
-fastforward.js	142	4d0a6c19	jitChunk with its budget already reached: callers pass an until past the current count
-fastforward.js	178	6160cc7f	both panic lines written within one JIT slice before the exact stop: the J3 budget stops at the instruction writing the last line, so the exact end is found first
-fastforward.js	295	76acdf38	the stepped BIOS part reaching the target's code range without its address: the target is the kernel entry, first reached at its own address
-fastforward.js	308-310	0410869d	save_state() failing during the fast-forward (PCI not yet set up): the 2 M stepped instructions before it (FF_STEP_FIRST) get past SeaBIOS's PCI setup for every shipped kernel
-fastforward.js	312	0a19a3c6	save_state() failing during the fast-forward (PCI not yet set up): the 2 M stepped instructions before it (FF_STEP_FIRST) get past SeaBIOS's PCI setup for every shipped kernel
-fastforward.js	315	fc861f78	save_state() failing during the fast-forward (PCI not yet set up): the 2 M stepped instructions before it (FF_STEP_FIRST) get past SeaBIOS's PCI setup for every shipped kernel
-fastforward.js	324	61a171fa	Pause or a new boot during a fast-forward's jitFlush: blocks compile synchronously (83), so the flush does not yield
-fastforward.js	352-359	568cbec8	restore_state of the slice's own save failing: v86 restores every state it wrote after PCI setup
-fastforward.js	373	7be9f7a4	the CPU dead before the kernel entry: every shipped kernel reaches its entry
-fastforward.js	434	ba0be284	disasm.json with no instruction starting exactly at a Run to target: targets are function starts or breakpoint addresses of the same build
-fastforward.js	450	005c25f2	a fast Run to already at its target: Run to from a target goes on to its next hit (app.js steps off it first)
-fastforward.js	471	99bb1ff0	the target reached while stepping until its code matches the build: the code at a target runs only once it is in place
-fastforward.js	475	cdfb4b72	a boot during that stepping: a race
-fastforward.js	477-480	bcf5d2e0	as 351
-fastforward.js	518	61a171fa	Pause or a boot during the breakpoint run's jitFlush: blocks compile synchronously (83)
-fastforward.js	550	cdfb4b72	a boot during the breakpoint run: a race
-fastforward.js	553	937b2ff7	a Run to with the JIT whose target is not reached before the kernel prints its panic: that text needs Debian, and Debian's boots run without coverage (site/jscov.py); no suite runs this case
+fastforward.js	57	b3a1b191	sometimes: ran in run 44114343482 (kit job, rebuild_debian: a boot of the rebuilt Debian while its symbols came from its ELF), not in 44099591689: a kernel without startup_32: every shipped kernel's symbols have it; only an imported symbol file lacking it reaches the _text fallback
+fastforward.js	106-108	ceea7302	new WebAssembly.Module() refused for a JIT block: Chromium compiles modules of this size synchronously on the main thread; the fallback is for browsers with a smaller synchronous limit
+fastforward.js	120-122	ba5085bf	waiting for an asynchronously compiled block: only after the fallback at 83
+fastforward.js	124	626deafb	a JIT request flushed by another caller while this one waited: a race between two JIT users; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
+fastforward.js	127-129	61b53f45	a JIT block that fails to compile: v86 emits valid wasm
+fastforward.js	155	4d0a6c19	jitChunk with its budget already reached: callers pass an until past the current count
+fastforward.js	191	6160cc7f	both panic lines written within one JIT slice before the exact stop: the J3 budget stops at the instruction writing the last line, so the exact end is found first
+fastforward.js	308	76acdf38	the stepped BIOS part reaching the target's code range without its address: the target is the kernel entry, first reached at its own address
+fastforward.js	321-323	0410869d	save_state() failing during the fast-forward (PCI not yet set up): the 2 M stepped instructions before it (FF_STEP_FIRST) get past SeaBIOS's PCI setup for every shipped kernel
+fastforward.js	325	0a19a3c6	save_state() failing during the fast-forward (PCI not yet set up): the 2 M stepped instructions before it (FF_STEP_FIRST) get past SeaBIOS's PCI setup for every shipped kernel
+fastforward.js	328	fc861f78	save_state() failing during the fast-forward (PCI not yet set up): the 2 M stepped instructions before it (FF_STEP_FIRST) get past SeaBIOS's PCI setup for every shipped kernel
+fastforward.js	337	61a171fa	Pause or a new boot during a fast-forward's jitFlush: blocks compile synchronously (83), so the flush does not yield
+fastforward.js	365-372	568cbec8	restore_state of the slice's own save failing: v86 restores every state it wrote after PCI setup
+fastforward.js	386	7be9f7a4	the CPU dead before the kernel entry: every shipped kernel reaches its entry
+fastforward.js	447	ba0be284	disasm.json with no instruction starting exactly at a Run to target: targets are function starts or breakpoint addresses of the same build
+fastforward.js	463	005c25f2	a fast Run to already at its target: Run to from a target goes on to its next hit (app.js steps off it first)
+fastforward.js	484	99bb1ff0	the target reached while stepping until its code matches the build: the code at a target runs only once it is in place
+fastforward.js	488	cdfb4b72	a boot during that stepping: a race
+fastforward.js	490-493	bcf5d2e0	as 351
+fastforward.js	531	61a171fa	Pause or a boot during the breakpoint run's jitFlush: blocks compile synchronously (83)
+fastforward.js	563	cdfb4b72	a boot during the breakpoint run: a race
+fastforward.js	566	937b2ff7	a Run to with the JIT whose target is not reached before the kernel prints its panic: that text needs Debian, and Debian's boots run without coverage (site/jscov.py); no suite runs this case
 fnfacts.js	52	c19d25fb	the function name of a fact without a stepper (from the symbols): facts are shown only for a booted kernel, which has a stepper; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
 fnfacts.js	143	2767537f	sometimes: "and N more out-of-line copies" (ran in run 45528152591, not in 45508258144 nor 45450290524): needs a function with more than FN_OOL_SHOWN (8) out-of-line copies among those the suites show
 frames.js	70-72	213847cb	sometimes: Frames.push with a start more than 2^32 instructions after its chunk's first frame: needs a JIT stretch of over 4.29 billion instructions between two stepped stretches while the chunk of 65,536 frames is not yet full (possible in the JIT suites' Debian runs; not run in any run seen so far); site/test_frames.mjs runs it
@@ -245,7 +245,7 @@ jumps.js	151	bcf50add	a stub array symbol without a size: the shipped symbols.js
 jumpview.js	215	86f60b84	removing the arcs' svg when a listing box is drawn again without arcs or stubs: not reached by the jumps walks (each listing that had arcs is next drawn with arcs)
 jumpview.js	324-325	70f8592d	a path whose other end has no physical address: every recorded and static transfer of the shipped kernels lands in RAM
 jumpview.js	342	fcf87860	the "no direct path" note in a list of paths into an instruction: not reached by the suites' lists (those with paths in have direct ones)
-kernel.js	145-149	18c09575	a Switch or a Replay that boots the kernel running again with its own initrd (fetched) and that fetch failing: only Debian's kernels have an own initrd, and bmapply's fo_own does it under jscov.hold() (Debian's boots under coverage are about 20 times slower); no test makes the fetch fail
+kernel.js	136-140	18c09575	a Switch or a Replay that boots the kernel running again with its own initrd (fetched) and that fetch failing: only Debian's kernels have an own initrd, and bmapply's fo_own does it under jscov.hold() (Debian's boots under coverage are about 20 times slower); no test makes the fetch fail
 kgen.js	50	0a435f61	an ELF that is not 32-bit little-endian: the import refuses it before the generators run
 kgen.js	127	78821eac	an allocated section outside every PT_LOAD segment: not in the imported kernels
 kgen.js	138	aa70a5e5	llvm-nm lines without a size: llvm-nm -nS prints sizes for the imported kernels' symbols
@@ -303,20 +303,20 @@ quests.jsx	215	2ece24a2	sometimes: the E820 quest answered right: ran in every r
 quests.jsx	241	b4091e2d	the first-paint quest on a v86 build without memory events (MEV.missing): the site ships only the gen-v86.sh build, which reports them
 quests.jsx	460	f86b4bd8	localStorage.setItem throwing (storage blocked or full) when the Quests panel is opened or closed: the quests suite's no-storage case does not open or close it; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
 quests.jsx	480-481	8d0b32b4	sometimes: save() with no storage: only the quests suite's no-storage case solves a quest with localStorage blocked; under coverage on a slow runner its rom quest did not open within 120 s (run 43687111640, quests coverage job: suite 182 s, 54 s in 43682889014), so the case ended before the save; ran in 43682889014 and the runs before it
-rebuild.jsx	303-305	fef891fe	sometimes: the text of a file the kernel shown was not read yet when a build boots; the suites open the edited file in the editor before building, which reads it
-rebuild.jsx	411-412	0f132132	the rebuilt kernel cannot be loaded: parseSymbolFile of the kit's own ELF (made by CI's link step, checked by SHA-256) or v86 throws, no kit makes such an ELF; or another kernel is picked during rbBoot's own short awaits, which no test holds open (A3c)
-rebuild.jsx	524	db4f8280	a kernel chosen while the rebuilt one's data files are made (a race of under a second for hello; the tests wait for the files)
+rebuild.jsx	307-309	fef891fe	sometimes: the text of a file the kernel shown was not read yet when a build boots; the suites open the edited file in the editor before building, which reads it
+rebuild.jsx	415-416	0f132132	the rebuilt kernel cannot be loaded: parseSymbolFile of the kit's own ELF (made by CI's link step, checked by SHA-256) or v86 throws, no kit makes such an ELF; or another kernel is picked during rbBoot's own short awaits, which no test holds open (A3c)
+rebuild.jsx	528	db4f8280	a kernel chosen while the rebuilt one's data files are made (a race of under a second for hello; the tests wait for the files)
 replay.js	166	8b8d40d8	inputFlush for a stepper that is not the machine's, or before inputBoot: every caller passes the current stepper after the boot set INPUT.send
 replay.js	272-274	1af88ed7	inputTaint during a replay: its callers stop the replay first (replayStop in doStep, revRun, restore) or cannot run while one is active
 replay.js	288	867c6556	a snapshot save or a JIT checkpoint during a replay: JIT checkpoints are off during replays (revJitTick) and no test saves mid-replay; the replayStop path itself is checked for Step and Step back
 replay.js	302	366a13b0	Restore during a replay: reachable (Restore while a replay runs) but not in a test yet; replayStop itself is checked for Step and Step back
 replay.js	349	f0d1623c	a scancode on the real-time clock or for a replaced machine: no test types on real time
 replay.js	392-396	e0f8ed29	runRamHash on a mem8 whose offset in wasm memory is not a multiple of 4: v86 allocates guest RAM page-aligned in its wasm memory, so the word path always runs
-replay.js	604	cc309c5d	replayFinish with no replay or one already done: its callers check replayActive() first
-replay.js	651-658	b51d8d03	sometimes: ran in runs 45328458253 and 45332459845, not in 45345939297 (kit job, preentry_old po_old_page refuses an older page's run file at the entry, on a page whose coverage starts at jscov.release() after Debian's long counted run; the case passed, with this function's status text, in all three)
-replay.js	666	2e745bf3	replayStop with no replay running: its callers check replayActive() first
-replay.js	754	27bb20a4	Download run with no run: the button is disabled whenever runNow() would be null (runNowable)
-replay.js	774	98bdf0a1	the file input's change event with no file: Chromium fires change only when a file was picked
+replay.js	607	cc309c5d	replayFinish with no replay or one already done: its callers check replayActive() first
+replay.js	654-661	b51d8d03	sometimes: ran in runs 45328458253 and 45332459845, not in 45345939297 (kit job, preentry_old po_old_page refuses an older page's run file at the entry, on a page whose coverage starts at jscov.release() after Debian's long counted run; the case passed, with this function's status text, in all three)
+replay.js	669	2e745bf3	replayStop with no replay running: its callers check replayActive() first
+replay.js	757	27bb20a4	Download run with no run: the button is disabled whenever runNow() would be null (runNowable)
+replay.js	777	98bdf0a1	the file input's change event with no file: Chromium fires change only when a file was picked
 reverse.js	170	5ba9ecfb	a checkpoint due at the count of the last one: revTick runs before each slice and a slice runs at least one instruction
 reverse.js	191-194	f6423b37	v86's save_state() throwing while stepping: no device of the shipped machines throws
 reverse.js	215-217	89958298	the previous checkpoint's pack failing: the worker packs every state v86 writes
@@ -439,7 +439,7 @@ sw.js	130	16ddd8be	sometimes: keepPage of an index.html from another deploy (pwa
 sw.js	169	d154bd52	sometimes: keepPage skips storing when the storage estimate is above 80% of the quota: a test cannot shrink the origin's quota for a service worker, and the quota follows the runner's free disk (ran in run 43628096699)
 symimport.js	52	1ab3716f	parseElf reads only the ranges elfSlices fetched (header, program and section headers, .shstrtab, .symtab and its string table); an invariant check
 symimport.js	387,389	99da46f4	localStorage throwing while an import is forgotten: storage that throws there is tested elsewhere (the page keeps no data), this catch only logs nothing
-symimport.js	441,443	b84d4bf6	localStorage throwing while the command line is remembered: same as above, the catch only drops the write
+symimport.js	446,448	b84d4bf6	localStorage throwing while the command line is remembered: same as above, the catch only drops the write
 symview.js	98	e6498a00	followEip while the JIT runs: callers only call it when paused or stepping
 symview.js	132	44d956f2	jumpTo an address outside RAM: every link points into RAM (EIP, ESP, symbols of the loaded kernel)
 symview.js	158	b194ed90	openFnSource when no DWARF frame names the function opened (a symbol name the DWARF does not know): the shipped DWARF names every symbol the Calls chart and the bookmarks open

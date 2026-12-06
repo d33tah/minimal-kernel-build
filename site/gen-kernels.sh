@@ -3,7 +3,7 @@
 # kernels/<name>/symbols.json, disasm.json, dwarf/ and src/ (gen-symbols.py,
 # gen-disasm.py, gen-dwarf.js, gen-src.js), kernels/<name>/initrd.img (the initrd the
 # page loads with that kernel) and the members of kernels/<name>/meta.json
-# (label, cmdline, ram) when present. A directory with a file "base"
+# (label, cmdline, ram) when present, and the bzImage's SHA-256. A directory with a file "base"
 # (holding another kernel's name) and no bzImage is a variant of that
 # kernel: same bzImage and symbol files, its own initrd and meta.json.
 # The page offers them in its kernel dropdown; the first one boots first.
@@ -22,7 +22,9 @@ cd "$(dirname "$0")"
 		[ -f "$d/base" ] && src=kernels/$(cat "$d/base")
 		f=$src/bzImage
 		[ -f "$f" ] || continue
-		extra=
+		# "sha256": the bzImage's bytes, so a copy of it loaded from disk is
+		# known as this kernel (filekey.js).
+		extra=", \"sha256\": \"$(sha256sum "$f" | cut -d' ' -f1)\""
 		[ -f "$src/symbols.json" ] && extra="$extra, \"symbols\": \"$src/symbols.json\""
 		[ -f "$src/disasm.json" ] && extra="$extra, \"disasm\": \"$src/disasm.json\""
 		[ -f "$src/src/index.json" ] && extra="$extra, \"src\": \"$src/src/\""

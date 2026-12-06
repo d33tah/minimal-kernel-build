@@ -38,10 +38,10 @@ import { controller } from "./ui.jsx";
 import { emulator, stepper, runState, image, booted, emuRam, prefSpeed, startPaused, kernels, setPrefSpeed,
 	setStartPaused, setCounting, noDebugger, api, provide } from "./page.js";
 import { setCmdlineFromUrl } from "./symimport.js";
-import { ffEnabled, ffOnTheWay } from "./fastforward.js";
+import { ffEnabled, ffOnTheWay, setFfNext } from "./fastforward.js";
 import { v86ResetHidden } from "./cpustate.js";
 import { wayRecord, wayRestore, wayReplayLeft, wayCountable, wayClock, wayPlanned, wayStopped, stopCount, isWay, wayBox } from "./way.js";
-import { keyIsBytes, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdOfRun } from "./filekey.js";
+import { keyIsBytes, rdListed, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdOfRun } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { showHeader } from "./header.js";
 import { imageLabel } from "./buildmap.js";
@@ -500,8 +500,10 @@ const replayKernelDiffers = (rec, m) => replayFiles(rec, m).some((p) => p === "k
 // as the run was made). A3o: also one of the same bytes under another name
 // (that build's bzImage loaded from disk, as its reason says to).
 const replaySame = (run) => !!image && (image.name === run.kernel || !replayKernelDiffers(rdOfRun(run), rdMachine()));
+// The listed kernel of run: of its name, or (A3q) of its bytes for a bzImage from disk (filekey.js rdRec).
+const replayEntry = (run) => (rdOfRun(run).rebuilt ? null : rdListed(rdOfRun(run).entry));
 // The kernel run's replay boots (A3p: it said "Boot mini.bin again" and booted minified-linux).
-const replayBoots = (run) => (replaySame(run) ? image.name : run.kernel);
+const replayBoots = (run) => (replaySame(run) ? image.name : (replayEntry(run) || { name: run.kernel }).name);
 // A3p: a run whose boot had no fast-forward where one was on (a bzImage from disk has no symbols to name
 // the entry) is replayed without one: on the listed kernel of its bytes the fast-forward put the run's
 // first input (stepping from 0) in 1,407,471 instructions late on the minified Linux.
@@ -519,7 +521,7 @@ function replayWhy(run) {
 		return why;
 	if (noDebugger())
 		return replayOffWhy();
-	const entry = kernels.find((k) => k.name === run.kernel);
+	const entry = replayEntry(run);
 	const rec = rdOfRun(run);
 	let boot = null;
 	if (replaySame(run)) {
@@ -553,14 +555,15 @@ async function replayRun(run) {
 			runStatus("Cannot replay: " + why + ".", "error");
 		return RUN.status;
 	}
-	const entry = kernels.find((k) => k.name === run.kernel);
+	const entry = replayEntry(run);
 	const same = replaySame(run);
-	// The settings go into the URL (J2's ?rtc= and ?seed=, ?fastforward=,
-	// ?panicbudget= are read from it at boot) and the controls.
+	// The settings go into the URL (?rtc=, ?seed=, ?panicbudget= are read at boot) and the controls. A3q: its
+	// fast-forward and command line are its boot's only (they went to every later boot of the tab).
 	const p = new URLSearchParams(location.search);
 	const set = (k, v) => (v === null || v === undefined ? p.delete(k) : p.set(k, String(v)));
 	// A3p: the kernel it boots (?kernel=mini.bin while minified-linux ran).
-	set("kernel", same ? image.from || image.name : entry.name);
+	const boots = same ? image.from || image.name : entry.name;
+	set("kernel", boots);
 	set("mem", run.ram);
 	set("mips", run.clock);
 	set("speed", run.speed);
@@ -568,14 +571,14 @@ async function replayRun(run) {
 	set("rtc", run.rtc);
 	set("seed", run.seed);
 	set("paused", run.paused ? "1" : null);
-	set("fastforward", run.fastforward === false || replayNoFf(run) ? "0" : null);
 	set("panicbudget", run.panicbudget);
 	set("cmdline", run.cmdline);
 	history.replaceState(history.state, "", "?" + p.toString() + location.hash);
+	setFfNext(!(run.fastforward === false || replayNoFf(run)));
 	setSettings({ clock: run.clock, count: !!run.count });
 	setPrefSpeed(SPEEDS.some(([v]) => v === run.speed) ? run.speed : prefSpeed);
 	setStartPaused(!!run.paused);
-	setCmdlineFromUrl(run.cmdline);
+	setCmdlineFromUrl(run.cmdline, boots);
 	setCmdline(run.cmdline);
 	const mem = String(run.ram);
 	addRam(mem);

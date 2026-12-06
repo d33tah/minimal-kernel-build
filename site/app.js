@@ -93,8 +93,6 @@ async function init() {
 	document.addEventListener("visibilitychange", onVisibility);
 	document.addEventListener("resume", onVisibility);
 	loadVersion();
-	if (params.has("cmdline"))
-		setCmdlineFromUrl(params.get("cmdline"));
 	let storedCount = null;
 	try {
 		storedCount = localStorage.getItem(COUNT_KEY);
@@ -161,6 +159,10 @@ async function init() {
 			wanted.name + " was booted. Load that bzImage from disk (Machine tab) to run it again." };
 		MHEAD.changed();
 	}
+	// ?cmdline= is the command line of the kernel the URL names, and of a
+	// bzImage loaded from disk (A3q: not of other listed kernels).
+	if (params.has("cmdline") && (!asked || asked === wanted.name))
+		setCmdlineFromUrl(params.get("cmdline"), wanted.name, true);
 	await loadKernel(wanted, memParam);
 }
 

@@ -96,6 +96,10 @@ function rbCan() {
 		return { ok: false, why: "A rebuild is running." };
 	if (!image)
 		return { ok: false, why: "No kernel is loaded." };
+	// A3q: one named as a listed kernel ("hello (from disk)") was rebuilt
+	// from the kit of its name and failed.
+	if (image.disk)
+		return { ok: false, why: "“" + image.name + "” is a bzImage from disk: the page rebuilds only listed kernels, from their build kits. Pick one in the Kernel menu (Machine tab)." };
 	if (!RB.kits)
 		return { ok: false, why: RB.why ? "No build kits on this site (" + RB.why + ")." : "Reading the list of build kits…" };
 	if (!RB.kits[rbFrom()])

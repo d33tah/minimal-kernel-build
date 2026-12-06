@@ -5,7 +5,7 @@
 
 import { V86_KERNEL_ADDR, hex, kib, V86_INITRD_ADDR } from "./util.js";
 import { initrd, image } from "./page.js";
-import { MSET, MHEAD } from "./machtab.js";
+import { MSET, MHEAD, ramHas, ramSizes } from "./machtab.js";
 
 // Where v86 0.5.471 puts a bzImage (src/kernel.js, load_kernel): the
 // real-mode part at 0x80000, the command line at 0x8e000, the 32-bit part
@@ -124,5 +124,16 @@ function ram() {
 	return Number(MSET.ram);
 }
 
+// The RAM a load of a kernel (header h, listed entry or null) gives without
+// ?mem= (kernel.js): the entry's own size (kernels.json "ram"), else 2 MB,
+// else the smallest listed size that holds the kernel (a distro kernel
+// decompresses to 16 MiB and beyond).
+function ramOfLoad(h, entry) {
+	if (entry && entry.ram && ramHas(entry.ram))
+		return String(entry.ram);
+	const need = kernelEnd(h), opts = ramSizes().sort((a, b) => a - b);
+	return String(need > DEFAULT_RAM ? opts.find((v) => v >= need) || opts[opts.length - 1] : DEFAULT_RAM);
+}
+
 export { ram, V86_SETUP_ADDR, V86_CMDLINE_ADDR, kernelEnd, checkImage, parseHeader, DEFAULT_RAM,
-	showHeader };
+	showHeader, ramOfLoad };

@@ -6,7 +6,8 @@ feature fetches, so no kernel quietly loses a feature.
 
 Reads SITE_DIR/kernels.json (site/gen-kernels.sh) and, for every entry,
 the files the page loads for:
-  symbols         symbols.json (gen-symbols.py)
+  bytes           the bzImage's SHA-256 is kernels.json's "sha256" (filekey.js)
+  symbols        symbols.json (gen-symbols.py)
   line info and   dwarf/index.json and every <hex>.bin shard it lists
   inline chains   (gen-dwarf.js; dbginfo.js)
   line -> address the shards in format MKBD 2 (with the is_stmt breakpoint
@@ -31,6 +32,7 @@ the files the page loads for:
 Fails on any missing or empty file, listing all of them.
 """
 import gzip
+import hashlib
 import json
 import pathlib
 import sys
@@ -159,6 +161,8 @@ def main():
                 problems.append(f"{name}: kernels.json has no {key} (gen-kernels.sh found no {key} data)")
         if not nonempty(site / e["path"]):
             problems.append(f"{name}: {e['path']} missing")
+        elif e.get("sha256") != hashlib.sha256((site / e["path"]).read_bytes()).hexdigest():
+            problems.append(f"{name}: kernels.json sha256 {e.get('sha256')!r} is not {e['path']}'s")
         if "symbols" in e and not nonempty(site / e["symbols"]):
             problems.append(f"{name}: {e['symbols']} missing")
         idx = files = types = None

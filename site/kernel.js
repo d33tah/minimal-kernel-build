@@ -6,10 +6,10 @@ import { kib, withV, httpWhy } from "./util.js";
 import { image, setImage, setSymbols, setDisasm, initrd, setInitrd, kernels, emulator, emuRam, api, provide } from "./page.js";
 import { dbgUseShards, dbgFresh } from "./dbginfo.js";
 import { srcUseShipped, srcFresh } from "./srctext.js";
-import { MHEAD, setSettings, ramHas, ramSizes, setStatus } from "./machtab.js";
+import { MHEAD, setSettings, ramHas, setStatus } from "./machtab.js";
 import { ramForInitrd, initrdNote, showImported, restoreImported, restoreCmdline, analyzeInitrd } from "./symimport.js";
 import { renderSnapshots } from "./snapshots.js";
-import { ram, parseHeader, DEFAULT_RAM, showHeader, kernelEnd } from "./header.js";
+import { ram, parseHeader, showHeader, ramOfLoad } from "./header.js";
 import { drawMaps } from "./memview.js";
 import { syncSrcToggle } from "./debugui.js";
 import { boot } from "./boot.js";
@@ -39,18 +39,9 @@ function useImage(name, buffer, memFromUrl, syms, disk = false) {
 		MHEAD.changed();
 	}
 	setImage({ name, bytes, hdr: parseHeader(bytes), ...(disk ? { disk: true } : {}) });
+	api.source.rbSync(); // A3q: Rebuild is for this kernel (it kept the last one's title and built "hello (from disk)")
 	setSymbols(syms || null);
-	let mem = memFromUrl || String(DEFAULT_RAM);
-	// A kernel that needs more than the default (a distro kernel decompresses
-	// to 16 MiB and beyond) gets the smallest listed size that fits it.
-	if (!memFromUrl) {
-		const need = kernelEnd(image.hdr);
-		const opts = ramSizes().sort((a, b) => a - b);
-		const fit = opts.find((v) => v >= need);
-		if (need > DEFAULT_RAM)
-			mem = String(fit || opts[opts.length - 1]);
-	}
-	setSettings({ ram: mem });
+	setSettings({ ram: memFromUrl || ramOfLoad(image.hdr, null) });
 	ramForInitrd(); // keeps a loaded initrd: v86 needs RAM above 64 MiB + its size
 	initrdNote();
 	showHeader();
@@ -228,6 +219,9 @@ async function bootFromDiskSteps(f, step) {
 	dbgFresh(null, "no debug info for a bzImage from disk: import its unstripped vmlinux for file:line");
 	syncSrcToggle();
 	useImage(name, await step(f.arrayBuffer()), undefined, undefined, true);
+	// A3q: the Kernel menu shows it (it showed the listed kernel picked last,
+	// and picking that one did nothing).
+	setSettings({ kernel: name });
 	showImported();
 	await step(restoreImported());
 	await step(restoreCmdline());

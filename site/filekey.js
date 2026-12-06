@@ -121,11 +121,25 @@ function rdSwitchCant(rec, k) {
 	return !d.length ? "" : recSay(d, rec, boot, true) + (image && image.name !== k.name && d.includes("initrd") ? ", then use its Switch again" : "");
 }
 
+// The listed kernel whose shipped bzImage has the bytes of kKey (kernels.json
+// "sha256"), or null; of two entries of one bzImage, the one whose own
+// initrd is ird (or without one).
+function rdShipped(kKey, ird) {
+	const sha = typeof kKey === "string" && kKey.startsWith("sha256:") ? kKey.slice(7) : "";
+	const ks = sha ? kernels.filter((k) => k.sha256 === sha) : [];
+	return ks.find((k) => rdOwn(k) === (ird || null)) || ks.find((k) => !k.initrd) || ks[0] || null;
+}
+
 // A bookmark, a snapshot and a recorded run as records (own: the initrd
-// its kernel's listed entry brings).
+// its kernel's listed entry brings). A3q: one made on a bzImage from disk
+// with a listed kernel's bytes is that kernel's (seen on another kernel it
+// said "not one of the listed kernels" and its Switch refused).
 function rdRec(kernelName, key, build) {
-	const r = rdFromKey(kernelName, key), k = rdListed(r.kernel.replace(RB_SUFFIX, ""));
-	return { ...r, own: rdOwn(k), entry: k ? k.name : null, build: build || "", rebuilt: r.kernel.includes(RB_SUFFIX) };
+	const r = rdFromKey(kernelName, key), rebuilt = r.kernel.includes(RB_SUFFIX);
+	let k = rdListed(r.kernel.replace(RB_SUFFIX, ""));
+	if (!k && !rebuilt && (k = rdShipped(r.kKey, r.initrd)))
+		r.kernel = k.name;
+	return { ...r, own: rdOwn(k), entry: k ? k.name : null, build: build || "", rebuilt };
 }
 const rdOfBm = (b) => rdRec(b.kernel, b.kernelKey, b.build);
 const rdOfSnap = (s) => ({ ...rdRec(s.kernel, s.kernelKey, s.build), ram: s.ram });

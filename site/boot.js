@@ -12,15 +12,15 @@ import { wasmPatchError, setWasmPatchError, image, setStepper, setEmuReady, setR
 import { patchV86Wasm } from "./v86patch.js";
 import { Stepper } from "./stepper.js";
 import { graphReset } from "./graph.js";
-import { initrdNote } from "./symimport.js";
-import { setFfActive, ffEnabled, ffTarget, jitDetInstall, ffRun, ffAbort, ffInfo } from "./fastforward.js";
+import { initrdNote, cmdlineForUrl } from "./symimport.js";
+import { setFfActive, ffEnabled, ffNextBoot, ffTarget, jitDetInstall, ffRun, ffAbort, ffInfo } from "./fastforward.js";
 import { MEV } from "./memevents.js";
 import { varsTaskNow } from "./vartasks.js";
 import { setPageSnapView, setSnapDiff, renderSnapDiff } from "./snapdiff.js";
 import { snapReady, renderSnapshots } from "./snapshots.js";
 import { snapEntrySeen } from "./snaprecord.js";
 import { INPUT, inputBoot, replayActive, replayEndsBeforeEntry } from "./replay.js";
-import { ram, checkImage, kernelEnd } from "./header.js";
+import { ram, checkImage, kernelEnd, ramOfLoad } from "./header.js";
 import { setScanCopy, setAutoscan } from "./scan.js";
 import { computePageClasses, drawGrid } from "./memview.js";
 import { setLive, inspect, insnIndex } from "./listing.js";
@@ -75,12 +75,21 @@ let destroying = Promise.resolve();
 // named its run's kernel where it booted another of the same bytes. A
 // kernel rebuilt in the page is its kernel's (a reload boots the shipped
 // one); one from disk is named, and a reload says it is not kept (app.js).
+// A3q: also a new RAM size of the same kernel (a reload booted 2 MB after
+// "boot with that size" or an initrd's 96 MB), and ?cmdline= goes with the
+// kernel it was given for (symimport.js).
 function urlFollow() {
 	const p = new URLSearchParams(location.search), name = image.from || image.name;
-	if ((p.get("kernel") || (kernels[0] && kernels[0].name)) === name)
+	const same = (p.get("kernel") || (kernels[0] && kernels[0].name)) === name;
+	const mem = String(emuRam), loadRam = ramOfLoad(image.hdr, kernels.find((k) => k.name === name) || null);
+	if (same && (p.get("mem") || loadRam) === mem)
 		return;
-	p.set("kernel", name);
-	p.set("mem", String(emuRam));
+	if (!same) {
+		p.set("kernel", name);
+		if (!cmdlineForUrl(name, !!image.disk))
+			p.delete("cmdline");
+	}
+	p.set("mem", mem);
 	history.replaceState(history.state, "", "?" + p.toString() + location.hash);
 }
 
@@ -133,7 +142,7 @@ async function boot() {
 		GUEST.reset(new URLSearchParams(location.search));
 		if (!clockMips())
 			CLOCK.set(false, null);
-		setBooted({ image, initrd, cmdline: cmdline() });
+		setBooted({ image, initrd, cmdline: cmdline(), ff: ffNextBoot() });
 		urlFollow();
 		setEmulator(new V86({
 			memory_size: emuRam,

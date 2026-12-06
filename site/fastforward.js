@@ -18,7 +18,7 @@
 
 import { CLOCK, realNow, GUEST } from "./clock.js";
 import { V86_KERNEL_ADDR, PAGE } from "./util.js";
-import { symbols, stepper, emulator, disasm, api } from "./page.js";
+import { symbols, stepper, emulator, disasm, booted, api } from "./page.js";
 import { STEP_CONST } from "./stepper.js";
 import { MEV } from "./memevents.js";
 
@@ -34,7 +34,20 @@ const setFfAbort = (on) => { ffAbort = on; };
 const setFfInfo = (info) => { ffInfo = info; };
 let ffBreaks = null;     // while a fast Run to runs: byte address -> [target, original byte] of its HLTs
 
-const ffEnabled = () => new URLSearchParams(location.search).get("fastforward") !== "0";
+// ?fastforward=0 turns it off. A replay sets it for its own boot only
+// (ffNextBoot), and a machine keeps the setting it booted with (A3q: a
+// replay's ?fastforward=0 stayed in the URL, and every later boot in the tab
+// and its reloads stepped from the reset vector).
+const ffUrl = () => new URLSearchParams(location.search).get("fastforward") !== "0";
+let ffNext = null;
+const setFfNext = (on) => { ffNext = on; };
+const ffEnabled = () => (booted && typeof booted.ff === "boolean" ? booted.ff : ffUrl());
+// The setting of the machine powered on now (boot.js): the replay's, once.
+function ffNextBoot() {
+	const on = ffNext !== null ? ffNext : ffUrl();
+	ffNext = null;
+	return on;
+}
 
 // The kernel's link entry from the symbols (startup_32, else _text).
 function ffTarget() {
@@ -555,6 +568,6 @@ async function fastRunTo(targets, label) {
 	return hit >= 0;
 }
 
-export { ffActive, ffAbort, ffInfo, setFfActive, setFfAbort, setFfInfo, ffBreaks, ffEnabled, ffTarget,
+export { ffActive, ffAbort, ffInfo, setFfActive, setFfAbort, setFfInfo, ffBreaks, ffEnabled, setFfNext, ffNextBoot, ffTarget,
 	codeRange, ffCounter, JIT, jitDetInstall, jitPending, jitFlush, jitChunk, setJitChunk, jitStep, ffYield,
 	ffToEntry, ffWaits, ffRun, ffResume, ffStop, ffUnsaved, ffOnTheWay, fastRunTo };

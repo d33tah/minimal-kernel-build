@@ -486,6 +486,61 @@ def rebuildmap_shipped(browser, base, shots):
     return problems, r
 
 
+def rebuildmap_fromdisk(browser, base, shots):
+    """A3q item 1 (verifier j6 p6-rbdisk): a position with its snapshot of
+    build 1 of hello, then hello's shipped bzImage loaded from disk as a file
+    called hello. The Kernel menu does not show hello as chosen while
+    "hello (from disk)" runs; the Source tab's Rebuild and boot is off with
+    its reason or builds hello; the row's advice (pick hello in the Kernel
+    menu, then rebuild with the build's edits), followed, lands (8141f0b90:
+    the menu showed hello, picking it did nothing, and Rebuild failed with
+    "Not built: .../kits/hello%20(from%20disk).json: HTTP 404")."""
+    from tests.browser.bmapply import mark, pause, row, step_n
+    from tests.browser.bmfollow import booted, file_of, follow, landed
+    problems, r = [], {}
+    t1 = shipped_text(base).replace(RBM_AFTER, RBM_AFTER + RBM_INSERT)
+    ctx = browser.new_context(viewport={"width": 1280, "height": 1000})
+    page = ctx.new_page()
+    try:
+        page.goto(f"{base}/index.html?kernel=hello&paused=1&mips=10#source")
+        srcedit_ready(page, "hello")
+        if not edit_text(page, t1, problems, "build 1") or not rebuild(page, 1, problems, "build 1", r):
+            return problems, r
+        pause(page)
+        step_n(page, 2000)
+        b1 = mark(page, "of build 1", True)
+        show_tab(page, "machine")
+        booted(page, lambda: page.set_input_files("#file", file_of(base, "kernels/hello/bzImage", "hello")))
+        pause(page)
+        r["menu"] = [page.evaluate("MKB.image.name"), page.input_value("#kernel")]
+        if r["menu"][1] == "hello":
+            problems.append(f"while {r['menu'][0]!r} runs the Kernel menu shows hello as chosen: {r['menu']}")
+        # The Source tab's visible Rebuild and boot (the panel's, without C source for a bzImage from disk).
+        show_tab(page, "source")
+        page.wait_for_timeout(1000)
+        btn = "#rb_go" if page.is_visible("#rb_go") else "#rb_go_panel"
+        go = page.evaluate("(s) => { const b = document.querySelector(s), w = document.getElementById('rb_go_why');"
+                           " return b ? [b.disabled, b.title, w ? w.textContent : ''] : null; }", btn)
+        r["rebuild button"] = [btn, go]
+        if go and not go[0]:
+            page.click(btn)
+            st = rb_wait(page, ("done", "failed"), 300)
+            r["rebuild pressed"] = [st["state"], st["status"][:300], page.evaluate("[MKB.image.name, MKB.image.from || null]")]
+            if st["state"] != "done" or page.evaluate("MKB.image.from") != "hello":
+                problems.append(f"Rebuild and boot on {r['menu'][0]!r}: {r['rebuild pressed']} (want it off with its reason, or hello rebuilt)")
+            return problems, r
+        if not go or "from disk" not in go[1] + go[2]:
+            problems.append(f"Rebuild and boot on {r['menu'][0]!r}: {go} (want its reason under it)")
+        got = row(page, b1)
+        r["row"] = got
+        r["done"] = follow(page, got["why"] if got else "", b1, problems, "from disk",
+                           rebuild=lambda: edit_text(page, t1, problems, "build 2") and rebuild(page, 2, problems, "build 2", r))
+        landed(page, b1, problems, "from disk", r)
+    finally:
+        ctx.close()
+    return problems, r
+
+
 def rebuildmap_hotpatch(browser, base, shots, width, scheme):
     """Shipped hello paused at hello_main; put_line patched with one line
     more: the Source panel shows the patched text and every place counts
@@ -598,6 +653,7 @@ def suite_rebuildmap(ctx):
     only = [x for x in os.environ.get("MKB_REBUILDMAP_ONLY", "").split(",") if x]
     for name, fn in (("builds", lambda: rebuildmap_run(ctx.browser, ctx.base, ctx.shots)),
                      ("shipped bookmark", lambda: rebuildmap_shipped(ctx.browser, ctx.base, ctx.shots)),
+                     ("from disk", lambda: rebuildmap_fromdisk(ctx.browser, ctx.base, ctx.shots)),
                      ("hot patch 1280", lambda: rebuildmap_hotpatch(ctx.browser, ctx.base, ctx.shots, 1280, "dark")),
                      ("hot patch 390", lambda: rebuildmap_hotpatch(ctx.browser, ctx.base, ctx.shots, 390, "light"))):
         if only and name not in only:

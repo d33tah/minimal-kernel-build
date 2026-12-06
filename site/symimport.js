@@ -400,12 +400,17 @@ async function forgetImported() {
 // ---- initrd and command line ----------------------------------------------
 
 const CMDLINE_KEY = "mkb-cmdline-";
+// ?cmdline= (or a replay's): { kernel, line, disk }, the command line of that
+// one kernel, and (disk: the page's URL gave it) of a bzImage from disk,
+// which has no line of its own; or null. A3q: a replay's line went to every
+// later boot of other kernels (debian-6.1-686 booted with -initrd's "break").
 let cmdlineFromUrl = null;
-const setCmdlineFromUrl = (c) => { cmdlineFromUrl = c; }; // for other modules (an imported binding is read-only)
+const setCmdlineFromUrl = (line, kernel, disk = false) => { cmdlineFromUrl = line === null ? null : { kernel, line, disk }; };
+const cmdlineForUrl = (kernel, disk = false) => !!cmdlineFromUrl && (cmdlineFromUrl.kernel === kernel || (disk && cmdlineFromUrl.disk));
 
 async function restoreCmdline() {
-	if (cmdlineFromUrl !== null) {
-		setCmdline(cmdlineFromUrl);
+	if (image && cmdlineForUrl(image.from || image.name, !!image.disk)) {
+		setCmdline(cmdlineFromUrl.line);
 		return;
 	}
 	// A remembered cmdline for this image wins; otherwise keep what the user
@@ -658,5 +663,5 @@ function initImport() {
 }
 
 export { MAP_KEY, parseSymbolFile, applySymbols, showImported, restoreImported, forgetImported, CMDLINE_KEY,
-	cmdlineFromUrl, setCmdlineFromUrl, restoreCmdline, defaultCmdline, initrdNote, gunzip, analyzeInitrd,
+	setCmdlineFromUrl, cmdlineForUrl, restoreCmdline, defaultCmdline, initrdNote, gunzip, analyzeInitrd,
 	ramForInitrd, initImport, initrdPicked, initrdClear, cmdlineInput, cmdlineKey, saveCmdline, symfilePicked };

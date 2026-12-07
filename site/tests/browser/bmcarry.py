@@ -70,7 +70,12 @@ def qa_ffcarry(browser, base, problems, r):
         r["hello-os picked"] = first_way(page)
         page.reload()
         page.wait_for_function(RUNNING, arg="hello-os", timeout=300000)
-        r["hello-os reloaded"] = first_way(page)
+        # (A3r: the pick put back the page's ?paused=1 of before the replay, so the
+        # reload stops at the reset vector: its machine's fast-forward setting.)
+        if query(page).get("paused") == ["1"]:
+            r["hello-os reloaded"] = "ff" if page.evaluate("MKB.ffEnabled()") else "no fast-forward"
+        else:
+            r["hello-os reloaded"] = first_way(page)
         picked(page, MINI)
         r["minified picked"] = first_way(page)
         for k in ("hello-os picked", "hello-os reloaded", "minified picked"):

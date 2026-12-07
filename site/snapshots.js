@@ -55,6 +55,7 @@ import { recFamily, imageLabel } from "./buildmap.js";
 import { dbgStatus } from "./dbgtab.js";
 import { BM } from "./bmdata.js";
 import { setSettings, addRam, setStatus } from "./machtab.js";
+import { rsRestoredBox } from "./replayset.js";
 
 let snapDb = null;        // IDBDatabase, or null when this browser has no storage for the page
 let snapDbWhy = "";       // why not
@@ -426,6 +427,9 @@ async function restoreSnapshot(s) {
 		const counts = can && (way ? way.counting === true : CLOCK.virtual && !!stop && !!stop.stepped && !stepper.prompt);
 		// A3l: the box is the run's also where it is not counted on (at its
 		// end, or past what the JIT ran): it stayed the other boot's.
+		// (The box of before comes back with the next boot: replayset.js.)
+		if (way || counts)
+			rsRestoredBox();
 		if (way)
 			setSettings({ count: wayBox(way) });
 		else if (counts)

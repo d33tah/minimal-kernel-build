@@ -32,6 +32,7 @@ import random
 import re
 import time
 import urllib.request
+from urllib.parse import parse_qs, urlsplit
 
 import jscov
 from playwright.sync_api import Error as PlaywrightError
@@ -50,6 +51,9 @@ FIXED = (
     # A replay of a run made on a bzImage from disk with a listed kernel's bytes (no fast-forward), then a reload:
     # the reload fast-forwarded (e9b6bde10, seed 204; the replay's setting was not in its record).
     (2, "disk mark pick replay reload"),
+    # The count box picked, a snapshot of a run counted otherwise restored, then a Kernel menu pick: the pick booted
+    # with the restored run's box (e9b6bde10, seed 300; a reload booted with the picked one).
+    (2, "mark count restore pick"),
 )
 SMALL = ("hello", "hello-os", "minified-linux")
 DEB_I = "debian-6.1-686-initrd"
@@ -442,6 +446,13 @@ def op_export(s, tag):
 def op_reload(s, tag):
     before = s.cur()
     url = s.page.url
+    # The controls a reload boots with: the tab's (as the person set them; a Restore's count box and a replay's
+    # recorded clock changes belong to that run), or right after a replay the replay's (its URL's: replayset.js).
+    before.update(s.tab)
+    if s.page.evaluate("(() => { try { return !!sessionStorage.getItem('mkb-replay-settings'); } catch (e) { return false; } })()"):
+        q = parse_qs(urlsplit(url).query)
+        before.update({**({"clock": q["mips"][0]} if "mips" in q else {}), **({"speed": q["speed"][0]} if "speed" in q else {}),
+                       **({"count": q["count"][0] == "1"} if "count" in q else {})})
     s.page.reload()
     wait_for(lambda: s.page.evaluate("!!(window.MKB && MKB.stepper && MKB.emuReady && MKB.runState !== 'off')"), 300, 0.3)
     now = s.cur()
@@ -565,6 +576,9 @@ def run_seed(ctx, seed, ks, own_sha, fixed=None):
             if s.problems:
                 break
             s.check(tag)
+            # MKB_BMRND_TRACE=1: the controls, the URL and the test's model of the tab after each step.
+            if os.environ.get("MKB_BMRND_TRACE"):
+                s.r[f"op {i + 1} {op}"] = [s.page.evaluate(TAB_JS), s.page.evaluate("location.search"), dict(s.tab)]
             if s.problems:
                 shot(s, f"bmrnd-{seed}-{i + 1}-check")
                 break

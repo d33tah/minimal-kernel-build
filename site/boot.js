@@ -21,7 +21,7 @@ import { snapReady, renderSnapshots } from "./snapshots.js";
 import { snapEntrySeen } from "./snaprecord.js";
 import { INPUT, inputBoot, replayActive, replayEndsBeforeEntry } from "./replay.js";
 import { rsBoot } from "./replayset.js";
-import { urlGet, urlSet, urlDelete } from "./urlparams.js";
+import { urlGet, urlSet, urlDelete, urlValues } from "./urlparams.js";
 import { ram, checkImage, kernelEnd, ramOfLoad } from "./header.js";
 import { setScanCopy, setAutoscan } from "./scan.js";
 import { computePageClasses, drawGrid } from "./memview.js";
@@ -152,7 +152,9 @@ async function boot() {
 	try {
 		// A new machine starts at virtual time 0 (or real time).
 		CLOCK.reset(clockMips() || 10);
-		GUEST.reset(urlGet("rtc"), urlGet("seed"));
+		// (GUEST.reset reads them with get(); clock.js stays as it is: a change of it is a
+		// new cache key of CI's Debian clang build, deps-hash.py.)
+		GUEST.reset(new Map(Object.entries(urlValues(["rtc", "seed"]))));
 		if (!clockMips())
 			CLOCK.set(false, null);
 		setBooted({ image, initrd, cmdline: cmdline(), ff: ffNextBoot() });

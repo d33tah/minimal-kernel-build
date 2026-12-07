@@ -39,8 +39,24 @@ function rsSave() {
 	}
 }
 
+// A3s: a snapshot's Restore sets the count box to its run's (snapshots.js);
+// the next boot puts back the box of before, as it does a replay's settings
+// (a Kernel menu pick after a Restore booted with the restored run's box,
+// and a reload with the one the person had picked).
+let boxBefore = null;
+function rsRestoredBox() {
+	if (boxBefore === null)
+		boxBefore = MSET.count;
+}
+function rsBoxBack() {
+	if (boxBefore !== null)
+		setSettings({ count: boxBefore });
+	boxBefore = null;
+}
+
 // What is there before a replay sets its settings: rsHold's argument.
 function rsBefore() {
+	rsBoxBack();
 	rsDrop();
 	return { url: urlValues(RS_URL), ctl: rsControls() };
 }
@@ -58,7 +74,9 @@ function rsHold(was, ff) {
 // The person picked a control (runto.js): their pick stays after the replay,
 // and the URL's value of before the replay is not put back over it (A3s).
 function rsPicked(name) {
-	if (rs && (name in rs.ctl || RS_CTL_URL[name] in rs.url)) {
+	if (name === "count")
+		boxBefore = null;
+	if (rs &&(name in rs.ctl || RS_CTL_URL[name] in rs.url)) {
 		delete rs.ctl[name];
 		delete rs.url[RS_CTL_URL[name]];
 		rsSave();
@@ -80,6 +98,7 @@ function rsDrop() {
 
 // A machine is powered on (boot.js, before it reads its settings).
 function rsBoot() {
+	rsBoxBack();
 	if (!rs)
 		return;
 	if (rs.boot === "next") {
@@ -109,4 +128,4 @@ function rsLoad() {
 	rsSave();
 }
 
-export { rsBefore, rsHold, rsPicked, rsBoot, rsLoad };
+export { rsBefore, rsHold, rsPicked, rsBoot, rsLoad, rsRestoredBox };

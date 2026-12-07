@@ -261,7 +261,7 @@ def row_of(s, rec):
 def row_read(s, rec):
     return next((x for x in s.page.evaluate("""() => [...document.querySelectorAll('#bm_list .bmrow')].map((l) => ({ id: l.dataset.id,
       restore: l.querySelector('.bmrestore') ? !l.querySelector('.bmrestore').disabled && !/^Restore (cannot work here|is off)/.test(l.querySelector('.bmrestore').title) : null,
-      replay: !!l.querySelector('.bmreplay'),
+      replay: !!l.querySelector('.bmreplay') && !l.querySelector('.bmreplay').disabled,
       sw: !!l.querySelector('.bmswitch'), why: (l.querySelector('.bmwhy') || {}).textContent || '' }))""") if x["id"] == rec["id"]), None)
 
 

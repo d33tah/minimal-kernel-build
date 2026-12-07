@@ -22,11 +22,11 @@ bookmarks.js	468	33ddae1b	bmNote without #bm_status: the element is in index.htm
 bookmarks.js	502	3337b23d	Delete of a bookmark not in the list: each row's ✕ is for a listed bookmark and the list is redrawn on every change
 bookmarks.js	534	96a5c082	a rename finished without a change (Escape or the same name): the tests rename with a new name and Enter
 bookmarks.js	687	6b17f7cd	bmRender without #bm_list: the element is in index.html
-boot.js	165-169	00eea390	the V86 constructor throwing synchronously: with any listed RAM size and the header check's no-fit guard (Boot starts nothing then) it does not throw
-boot.js	173	809d7cec	sometimes: ran in run 44155072867 (kit job: rebuild_debian boots the rebuilt kernel right after Back to the shipped one): the emulator-loaded listener of a machine already replaced by another boot: a boot started while the previous one is still loading v86, a race the tests cannot force
-boot.js	248	78e4297b	sometimes: ran in run 44723254418 (kit job: suite hotpatch replays a run that starts paused at the reset vector and presses Continue); otherwise: a replay that starts paused at the reset vector and goes on (resume): replays in the suites start running; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
-boot.js	262-263	0ff248b9	the fast-forward to the kernel entry failing (its breakpoint never hit within its budget): every shipped kernel reaches its entry
-boot.js	272	7b6dca1e	sometimes: ran in runs 45328458253 and 45332459845, not in 45345939297 (kit job, preentry_old po_old_page: the boot of a refused replay stays at the entry; coverage of that page starts at jscov.release() after Debian's long counted run; the case passed in all three)
+boot.js	181-185	00eea390	the V86 constructor throwing synchronously: with any listed RAM size and the header check's no-fit guard (Boot starts nothing then) it does not throw
+boot.js	189	809d7cec	sometimes: ran in run 44155072867 (kit job: rebuild_debian boots the rebuilt kernel right after Back to the shipped one): the emulator-loaded listener of a machine already replaced by another boot: a boot started while the previous one is still loading v86, a race the tests cannot force
+boot.js	264	78e4297b	sometimes: ran in run 44723254418 (kit job: suite hotpatch replays a run that starts paused at the reset vector and presses Continue); otherwise: a replay that starts paused at the reset vector and goes on (resume): replays in the suites start running; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
+boot.js	278-279	0ff248b9	the fast-forward to the kernel entry failing (its breakpoint never hit within its budget): every shipped kernel reaches its entry
+boot.js	288	7b6dca1e	sometimes: ran in runs 45328458253 and 45332459845, not in 45345939297 (kit job, preentry_old po_old_page: the boot of a refused replay stays at the entry; coverage of that page starts at jscov.release() after Debian's long counted run; the case passed in all three)
 buildmap.js	52	e158c7c3	more than 400 file texts kept in one page: the suites see a few texts per file
 buildmap.js	115	b8d99835	more than 64 line maps in one page: the suites map a few texts
 calltree.js	27-30	e5880000	drawTree without a stepper: as line 326 (graphTick needs one, and a tree toggle exists only in a tree drawn from one)
@@ -244,7 +244,7 @@ jumps.js	151	bcf50add	a stub array symbol without a size: the shipped symbols.js
 jumpview.js	215	86f60b84	removing the arcs' svg when a listing box is drawn again without arcs or stubs: not reached by the jumps walks (each listing that had arcs is next drawn with arcs)
 jumpview.js	324-325	70f8592d	a path whose other end has no physical address: every recorded and static transfer of the shipped kernels lands in RAM
 jumpview.js	342	fcf87860	the "no direct path" note in a list of paths into an instruction: not reached by the suites' lists (those with paths in have direct ones)
-kernel.js	135-139	18c09575	a Switch or a Replay that boots the kernel running again with its own initrd (fetched) and that fetch failing: only Debian's kernels have an own initrd, and bmapply's fo_own does it under jscov.hold() (Debian's boots under coverage are about 20 times slower); no test makes the fetch fail
+kernel.js	138-142	18c09575	a Switch or a Replay that boots the kernel running again with its own initrd (fetched) and that fetch failing: only Debian's kernels have an own initrd, and bmapply's fo_own does it under jscov.hold() (Debian's boots under coverage are about 20 times slower); no test makes the fetch fail
 kgen.js	50	0a435f61	an ELF that is not 32-bit little-endian: the import refuses it before the generators run
 kgen.js	127	78821eac	an allocated section outside every PT_LOAD segment: not in the imported kernels
 kgen.js	138	aa70a5e5	llvm-nm lines without a size: llvm-nm -nS prints sizes for the imported kernels' symbols
@@ -304,18 +304,17 @@ quests.jsx	460	f86b4bd8	localStorage.setItem throwing (storage blocked or full) 
 quests.jsx	480-481	8d0b32b4	sometimes: save() with no storage: only the quests suite's no-storage case solves a quest with localStorage blocked; under coverage on a slow runner its rom quest did not open within 120 s (run 43687111640, quests coverage job: suite 182 s, 54 s in 43682889014), so the case ended before the save; ran in 43682889014 and the runs before it
 rebuild.jsx	307-309	fef891fe	sometimes: the text of a file the kernel shown was not read yet when a build boots; the suites open the edited file in the editor before building, which reads it
 rebuild.jsx	415-416	0f132132	the rebuilt kernel cannot be loaded: parseSymbolFile of the kit's own ELF (made by CI's link step, checked by SHA-256) or v86 throws, no kit makes such an ELF; or another kernel is picked during rbBoot's own short awaits, which no test holds open (A3c)
-rebuild.jsx	528	db4f8280	a kernel chosen while the rebuilt one's data files are made (a race of under a second for hello; the tests wait for the files)
-replay.js	166	8b8d40d8	inputFlush for a stepper that is not the machine's, or before inputBoot: every caller passes the current stepper after the boot set INPUT.send
-replay.js	272-274	1af88ed7	inputTaint during a replay: its callers stop the replay first (replayStop in doStep, revRun, restore) or cannot run while one is active
-replay.js	288	867c6556	a snapshot save or a JIT checkpoint during a replay: JIT checkpoints are off during replays (revJitTick) and no test saves mid-replay; the replayStop path itself is checked for Step and Step back
-replay.js	302	366a13b0	Restore during a replay: reachable (Restore while a replay runs) but not in a test yet; replayStop itself is checked for Step and Step back
-replay.js	349	f0d1623c	a scancode on the real-time clock or for a replaced machine: no test types on real time
-replay.js	392-396	e0f8ed29	runRamHash on a mem8 whose offset in wasm memory is not a multiple of 4: v86 allocates guest RAM page-aligned in its wasm memory, so the word path always runs
-replay.js	607	cc309c5d	replayFinish with no replay or one already done: its callers check replayActive() first
-replay.js	654-661	b51d8d03	sometimes: ran in runs 45328458253 and 45332459845, not in 45345939297 (kit job, preentry_old po_old_page refuses an older page's run file at the entry, on a page whose coverage starts at jscov.release() after Debian's long counted run; the case passed, with this function's status text, in all three)
-replay.js	669	2e745bf3	replayStop with no replay running: its callers check replayActive() first
-replay.js	757	27bb20a4	Download run with no run: the button is disabled whenever runNow() would be null (runNowable)
-replay.js	777	98bdf0a1	the file input's change event with no file: Chromium fires change only when a file was picked
+rebuild.jsx	530	db4f8280	a kernel chosen while the rebuilt one's data files are made (a race of under a second for hello; the tests wait for the files)
+replay.js	167	8b8d40d8	inputFlush for a stepper that is not the machine's, or before inputBoot: every caller passes the current stepper after the boot set INPUT.send
+replay.js	273-275	1af88ed7	inputTaint during a replay: its callers stop the replay first (replayStop in doStep, revRun, restore) or cannot run while one is active
+replay.js	289	867c6556	a snapshot save or a JIT checkpoint during a replay: JIT checkpoints are off during replays (revJitTick) and no test saves mid-replay; the replayStop path itself is checked for Step and Step back
+replay.js	350	f0d1623c	a scancode on the real-time clock or for a replaced machine: no test types on real time
+replay.js	393-397	e0f8ed29	runRamHash on a mem8 whose offset in wasm memory is not a multiple of 4: v86 allocates guest RAM page-aligned in its wasm memory, so the word path always runs
+replay.js	609	cc309c5d	replayFinish with no replay or one already done: its callers check replayActive() first
+replay.js	656-663	b51d8d03	sometimes: ran in runs 45328458253 and 45332459845, not in 45345939297 (kit job, preentry_old po_old_page refuses an older page's run file at the entry, on a page whose coverage starts at jscov.release() after Debian's long counted run; the case passed, with this function's status text, in all three)
+replay.js	671	2e745bf3	replayStop with no replay running: its callers check replayActive() first
+replay.js	759	27bb20a4	Download run with no run: the button is disabled whenever runNow() would be null (runNowable)
+replay.js	779	98bdf0a1	the file input's change event with no file: Chromium fires change only when a file was picked
 reverse.js	170	5ba9ecfb	a checkpoint due at the count of the last one: revTick runs before each slice and a slice runs at least one instruction
 reverse.js	191-194	f6423b37	v86's save_state() throwing while stepping: no device of the shipped machines throws
 reverse.js	215-217	89958298	the previous checkpoint's pack failing: the worker packs every state v86 writes
@@ -352,15 +351,15 @@ run.js	336	7f4f045e	pause() without a ready machine: the Pause control is disabl
 run.js	389	b861b10d	driverTick after the run left stepped mode: the driver timer is cleared when it does; a timer already queued is the only way in (race)
 run.js	455-459	58473613	sometimes: a Run to or a counted run that reaches the initramfs prompt while stepping (not under the JIT): the exactstop suite's stepped stretch reaches it; ran in runs 43600287802, 43602952211 and 43605289270 (exactstop coverage job), not in 43588908776 nor 43611610762
 run.js	492	c3b4c4eb	a hlt with interrupts on (waiting for the timer) while stepping: no shipped kernel idles with hlt in its stepped part (they end with hlt and interrupts off)
-runto.js	41	1d380376	doStep without a stepper or during a reverse step: the Step control is disabled then
-runto.js	44	0b4124ba	doStep when the machine went away while pausing: a race with Boot
-runto.js	76-78	eafb485c	Step's own 5 s check: stepper.run gets the time left as its own limit and returns "time" first; this only fires when a slice ends by count just after 5 s (the 5 s limit itself is tested: misc panic_text)
-runto.js	129	ac861e5a	endText without an end: every caller calls it once stepper.end is set (markHalt, the run's "end", the panic text) or checks it first; kept as a guard
-runto.js	202	1d380376	doRunTo without a stepper or during a reverse step: Run to is disabled then
-runto.js	213	0b4124ba	doRunTo when the machine went away while pausing: a race with Boot
-runto.js	215	56c3d169	a Run to while a replay plays: the replay suite stops replays with Pause and Step only
-runto.js	258	1371130d	the status text of a Run to into another section than the kernel entry's (start_kernel in .init.text) that is at its target right after the JIT to the entry: no suite's target is there; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
-runto.js	262-264	37a65175	a fast Run to aborted (Pause during the JIT to the kernel entry) that did not reach the target: a race between Pause and the fast-forward's last slice
+runto.js	42	1d380376	doStep without a stepper or during a reverse step: the Step control is disabled then
+runto.js	45	0b4124ba	doStep when the machine went away while pausing: a race with Boot
+runto.js	77-79	eafb485c	Step's own 5 s check: stepper.run gets the time left as its own limit and returns "time" first; this only fires when a slice ends by count just after 5 s (the 5 s limit itself is tested: misc panic_text)
+runto.js	130	ac861e5a	endText without an end: every caller calls it once stepper.end is set (markHalt, the run's "end", the panic text) or checks it first; kept as a guard
+runto.js	203	1d380376	doRunTo without a stepper or during a reverse step: Run to is disabled then
+runto.js	214	0b4124ba	doRunTo when the machine went away while pausing: a race with Boot
+runto.js	216	56c3d169	a Run to while a replay plays: the replay suite stops replays with Pause and Step only
+runto.js	259	1371130d	the status text of a Run to into another section than the kernel entry's (start_kernel in .init.text) that is at its target right after the JIT to the entry: no suite's target is there; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
+runto.js	263-265	37a65175	a fast Run to aborted (Pause during the JIT to the kernel entry) that did not reach the target: a race between Pause and the fast-forward's last slice
 scan.js	32	7f4f045e	scan without a running machine: the Scan button and the autoscan timer are disabled or stopped while there is none
 snapdiff.js	44	a46686b9	Diff with a picker empty or no machine: the Diff button is disabled then (SnapDiffBox, snapshotspanel.jsx)
 snapdiff.js	79	7ff245a8	a register missing on one side of a diff: the worker's cpuOf gives every register but EFLAGS and the meta always has EFLAGS (snapMeta); only a record from before both had them
@@ -379,7 +378,7 @@ snapshots.js	240	56e9e0b3	sometimes: a save while compiled JIT blocks are queued
 snapshots.js	242	0fceb698	a new boot replacing the machine during that jitFlush await: needs the queue above plus a boot in the same moment
 snapshots.js	306-308	61f1ddb4	v86's save_state() throwing or the kernel hash promise rejecting during a save: neither happens for the shipped kernels and devices
 snapshots.js	495	1dae382c	a rename while the Page tab is the shown tab: names are edited in the Snapshots tab, so tab is never "page" there
-snapshots.js	669	03bb6856	sometimes: a snapshot saved on another day than today (ran in run 45508258144, whose kit job saved across midnight UTC): the suites save and list snapshots in one run (one across midnight would); never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
+snapshots.js	684	03bb6856	sometimes: a snapshot saved on another day than today (ran in run 45508258144, whose kit job saved across midnight UTC): the suites save and list snapshots in one run (one across midnight would); never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
 snapshotspanel.jsx	40	d4419ba9	a name edit ending twice: Enter and Esc remove the field at once (flushSync) and Chromium fires no blur for a removed element; the guard keeps a blur after Esc from saving the name
 snapworker.js	65	3842085f	gzip records (S1) in a browser without DecompressionStream: Chromium, Firefox and WebKit all have it
 snapworker.js	287	ae1739d3	a delta holding more pages than the full state: only when most of RAM changed to zero between two saves, which no kernel run does

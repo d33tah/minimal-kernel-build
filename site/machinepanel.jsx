@@ -59,9 +59,12 @@ const Problems = memo(function Problems() {
 
 const PwaNotes = memo(function PwaNotes() {
 	const newer = useField(MHEAD, "pwaNewer"), misses = useField(MHEAD, "pwaMisses"), urlMiss = useField(MHEAD, "urlMiss");
+	const urlInitrd = useField(MHEAD, "urlInitrd"), diskSame = useField(MHEAD, "diskSame");
 	return (
 		<div id="pwa_notes" className="problems" role="status">
 			{urlMiss && <div id="url_kernel_note" className="warn">{urlMiss.text}</div>}
+			{urlInitrd && <div id="url_initrd_note" className="warn">{urlInitrd.text}</div>}
+			{diskSame && <div id="disk_same_note" className="warn">{diskSame}</div>}
 			{newer && (
 				<div id="pwa_update" className="warn">
 					{"A new version of this page is deployed (" + newer + "). "}

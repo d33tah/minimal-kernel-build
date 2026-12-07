@@ -40,6 +40,7 @@ import { emulator, stepper, runState, image, booted, emuRam, prefSpeed, startPau
 import { setCmdlineFromUrl } from "./symimport.js";
 import { ffEnabled, ffOnTheWay, setFfNext } from "./fastforward.js";
 import { v86ResetHidden } from "./cpustate.js";
+import { rsBefore, rsHold } from "./replayset.js";
 import { wayRecord, wayRestore, wayReplayLeft, wayCountable, wayClock, wayPlanned, wayStopped, stopCount, isWay, wayBox } from "./way.js";
 import { keyIsBytes, rdListed, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdOfRun } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
@@ -557,9 +558,9 @@ async function replayRun(run) {
 	}
 	const entry = replayEntry(run);
 	const same = replaySame(run);
-	// The settings go into the URL (?rtc=, ?seed=, ?panicbudget= are read at boot) and the controls. A3q: its
-	// fast-forward and command line are its boot's only (they went to every later boot of the tab).
-	const p = new URLSearchParams(location.search);
+	// The settings go into the URL (?rtc=, ?seed=, ?panicbudget= are read at boot) and the controls, for its
+	// boot and a reload of it only (replayset.js; A3q: its fast-forward and command line).
+	const was = rsBefore(), p = new URLSearchParams(location.search);
 	const set = (k, v) => (v === null || v === undefined ? p.delete(k) : p.set(k, String(v)));
 	// A3p: the kernel it boots (?kernel=mini.bin while minified-linux ran).
 	const boots = same ? image.from || image.name : entry.name;
@@ -582,6 +583,7 @@ async function replayRun(run) {
 	setCmdline(run.cmdline);
 	const mem = String(run.ram);
 	addRam(mem);
+	rsHold(was);
 	INPUT.next = run;
 	runStatus("Booting " + replayBoots(run) + " to replay it...", "running");
 	// A3o: with the kernel's own initrd or none, as the run was made.
@@ -787,13 +789,10 @@ async function replayFile(input) {
 	replayRun(run).catch((e) => runStatus("Replay failed: " + e, "error"));
 }
 
-function initReplay() {
-	renderRunInfo();
-}
+const initReplay = () => renderRunInfo();
 
 provide({ runInputs, inputsAhead, inputsWaiting, replayActive, replayKind });
 
 export { INPUT, replayActive, inputRedo, inputRewind, inputFlush, inputRoom, inputMark, inputClock, runStopped,
 	inputTaint, inputReset, inputRestore, inputBoot, inputPatch, inputPatchHere, runScreenHash, runNow, runCheck, replayWhy, replayRun, replayBoots, replayFinish,
-	replayEndsBeforeEntry, replayStop,
-	replayAfterStop, runStatus, initReplay, RUN, downloadRun, replayNow, replayFile };
+	replayEndsBeforeEntry, replayStop, replayAfterStop, runStatus, initReplay, RUN, downloadRun, replayNow, replayFile };

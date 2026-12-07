@@ -687,6 +687,7 @@ def ba_race(browser, base, problems, r):
 
 def suite_bmapply(ctx):
     # (These modules import this one.)
+    from tests.browser.bmafter import AFTER_CASES
     from tests.browser.bmapply_texts import ba_layout, ba_walk
     from tests.browser.bmcarry import CARRY_CASES
     from tests.browser.bmentry import ENTRY_CASES
@@ -695,5 +696,5 @@ def suite_bmapply(ctx):
     # MKB_BMAPPLY_ONLY: these cases (by name, comma separated).
     only = [x for x in os.environ.get("MKB_BMAPPLY_ONLY", "").split(",") if x]
     cases = (ba_walk, ba_ram, ba_gone, ba_switch, ba_links, ba_replay, ba_samename, ba_owninitrd, ba_rebuilt, ba_import, ba_reload, ba_nostore,
-             ba_layout, ba_race, ba_fngone) + FOLLOW_CASES + WHEN_CASES + ENTRY_CASES + CARRY_CASES
+             ba_layout, ba_race, ba_fngone) + FOLLOW_CASES + WHEN_CASES + ENTRY_CASES + CARRY_CASES + AFTER_CASES
     return run_cases(ctx, "bmapply", tuple(c for c in cases if not only or c.__name__ in only))

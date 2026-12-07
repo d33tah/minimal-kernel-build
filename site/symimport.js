@@ -646,11 +646,9 @@ function initImport() {
 		const heads = await Promise.all(files.map((f) => f.slice(0, 0x210).arrayBuffer()));
 		const k = heads.findIndex(looksLikeBzImage);
 		if (k >= 0) {
-			setDisasm(null);
-			srcFresh(null, "no C source for a bzImage from disk");
-			dbgFresh(null, "no debug info for a bzImage from disk: import its unstripped vmlinux for file:line");
-			api.source.syncSrcToggle();
-			api.machine.useImage(api.machine.diskName(files[k].name), await files[k].arrayBuffer(), undefined, undefined, true);
+			const buf = await files[k].arrayBuffer();
+			await api.machine.diskFresh(buf);
+			api.machine.useImage(api.machine.diskName(files[k].name), buf, undefined, undefined, true);
 		}
 		const m = files.findIndex((_, i) => i !== k);
 		if (m >= 0)

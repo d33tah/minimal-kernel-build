@@ -466,7 +466,9 @@ async function rbBoot(from, kit, edits, r, ms) {
 			texts.set(p, [was, edits[p] !== undefined ? edits[p] : t]);
 	}
 	const [disasm, syms] = entry ? await step(Promise.all([loadDisasm(entry), loadSymbols(entry)])) : [null, undefined];
-	setSettings({ kernel: from }); // the menu may show the load this boot overtook
+	// The menu may show the load this boot overtook. A3r: it shows this build, so that picking the shipped
+	// kernel there loads it (the menu showed hello while a rebuilt hello ran, and picking hello did nothing).
+	setSettings({ kernel: from + RB_SUFFIX });
 	setDisasm(disasm);
 	dbgFresh(null, "reading the rebuilt kernel's DWARF…");
 	api.machine.useImage(from + RB_SUFFIX, bytes.slice().buffer, mem, syms);
@@ -547,6 +549,7 @@ function initRebuild() {
 // After the click is handled: covKeep may count a big kernel's lines for a while.
 const rbBack = () => setTimeout(() => {
 	covKeep();
+	setSettings({ kernel: rbFrom() });
 	api.machine.loadKernel(kernels.find((x) => x.name === rbFrom())).catch((e) => setStatus(String(e)));
 }, 0);
 

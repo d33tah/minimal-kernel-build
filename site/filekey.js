@@ -6,7 +6,7 @@
 
 import { image, initrd, booted, kernels, emuRam, noDebugger, api } from "./page.js";
 import { imageLabel, RB_SUFFIX } from "./buildmap.js";
-import { rdFromKey, recDiff, recSay } from "./recdiff.js";
+import { rdFromKey, rdFamily, recDiff, recSay } from "./recdiff.js";
 
 async function sha256Hex(bytes) {
 	if (!(window.crypto && crypto.subtle))
@@ -141,8 +141,17 @@ function rdRec(kernelName, key, build) {
 		r.kernel = k.name;
 	return { ...r, own: rdOwn(k), entry: k ? k.name : null, build: build || "", rebuilt };
 }
+// The kernel a Switch loads for a record made on kernel name (with key), and
+// name as a row says it. A3r: one of a bzImage from disk with a listed
+// kernel's bytes loads that kernel ("Load mini.bin" loaded minified-linux).
+function rdLoads(name, key) {
+	const k = rdListed(rdFamily(rdRec(name, key, "").kernel)), own = String(name).split(" + ")[0];
+	const as = k && k.name !== rdFamily(own) ? k.name : "";
+	return { name: as ? String(name).replace(own, as) : name, said: as ? name + ", with the bytes of " + as : name };
+}
 const rdOfBm = (b) => rdRec(b.kernel, b.kernelKey, b.build);
 const rdOfSnap = (s) => ({ ...rdRec(s.kernel, s.kernelKey, s.build), ram: s.ram });
 const rdOfRun = (run) => ({ ...rdRec(run.kernel + (run.initrd ? " + " + run.initrd : ""), run.kernelKey, run.kernelBuild), noun: "the run" });
 
-export { sha256Hex, kernelFiles, snapKernelKey, snapKeyWait, keyIsBytes, rdListed, rdOwn, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdSwitchCant, rdOfBm, rdOfSnap, rdOfRun };
+export { sha256Hex, kernelFiles, snapKernelKey, snapKeyWait, keyIsBytes, rdListed, rdOwn, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdSwitchCant, rdShipped,
+	rdLoads, rdOfBm, rdOfSnap, rdOfRun };

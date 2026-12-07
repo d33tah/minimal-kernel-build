@@ -579,27 +579,42 @@ function snapSwitchWhy(s) {
 	return rdSwitchCant({ ...rdOfSnap(s), noun: "“" + s.name + "”" }, k);
 }
 
+// A3r: what a row's Switch says is in view. The status line is above the
+// table, and after the Switch of a row further down it was out of view (at
+// 844x390 under the sticky header).
+function snapSayShown(text) {
+	snapSay(text);
+	requestAnimationFrame(() => {
+		const el = document.getElementById("snap_status"), head = document.querySelector(".top").getBoundingClientRect().bottom;
+		const r = el.getBoundingClientRect();
+		if (el.getClientRects().length && (r.top < head || r.bottom > innerHeight)) {
+			el.style.scrollMarginTop = Math.ceil(head) + 8 + "px";
+			el.scrollIntoView({ block: "start" });
+		}
+	});
+}
+
 function snapSwitch(s) {
 	const why = snapSwitchWhy(s);
 	if (why) {
-		snapSay(why + ".");
+		snapSayShown(why + ".");
 		return;
 	}
 	const k = snapEntry(s), rec = rdOfSnap(s);
 	const want = rdWant(rec, k);
 	addRam(s.ram);
 	if (rdSwitchBoot(rec, k, "").reuse) {
-		snapSay("Booting " + image.name + (want === "none" ? " without an initrd" : " with its own “" + rec.initrd + "”") + " at " + kib(s.ram) + " of RAM...");
+		snapSayShown("Booting " + image.name + (want === "none" ? " without an initrd" : " with its own “" + rec.initrd + "”") + " at " + kib(s.ram) + " of RAM...");
 		api.machine.bootWithInitrd(k, want, s.ram);
 		return;
 	}
 	setSettings({ kernel: k.name });
 	const going = "Switching to " + k.name + " with " + kib(s.ram) + "...";
-	snapSay(going);
+	snapSayShown(going);
 	// A3f: the line said "Switching to..." after the switch was done.
 	api.machine.loadKernel(k, String(s.ram), want).then(() => {
 		if (SNAP.status === going && image && image.name === k.name && emuRam === s.ram)
-			snapSay("Switched to " + k.name + " with " + kib(s.ram) + ": “" + s.name + "” can be restored on its row.");
+			snapSayShown("Switched to " + k.name + " with " + kib(s.ram) + ": “" + s.name + "” can be restored on its row.");
 	}).catch((e) => {
 		setStatus(String(e));
 		snapSay("Switching to " + k.name + " failed: " + ((e && e.message) || e) + ".");

@@ -42,7 +42,7 @@ import { G } from "./graphdata.js";
 import { download, graphTick } from "./graph.js";
 import { srcPanel, openSourceLine, openSourceFile, renderSourcePanel } from "./source.js";
 import { snapKernelName, snapshots, snapRefused } from "./snaprecord.js";
-import { snapKeyWait, rdOfBm, rdListed, rdOwn, rdWant, rdSwitchBoot } from "./filekey.js";
+import { snapKeyWait, rdOfBm, rdListed, rdOwn, rdWant, rdSwitchBoot, rdLoads } from "./filekey.js";
 import { saveSnapshot, restoreSnapshot, snapRestoreWhy, snapsListed } from "./snapshots.js";
 import { replayRun, replayWhy, replayBoots, runStatus, runCheck } from "./replay.js";
 import { hideTip } from "./tips.js";
@@ -559,12 +559,12 @@ function bmRowEl(b, group) {
 	go.textContent = b.name;
 	// Another build's: where it is here, and on which build it was made (E8).
 	const pl = group === "build" ? bmPlace(b) : null;
-	const here = pl && !pl.gone ? bmTargetText({ ...b, t: pl.t }) : bmTargetText(b);
-	go.title = group === "other" ? "Switch to " + b.kernel + " and go to " + bmTargetText(b) : "Go to " + here;
+	const here = pl && !pl.gone ? bmTargetText({ ...b, t: pl.t }) : bmTargetText(b), loads = rdLoads(b.kernel, b.kernelKey);
+	go.title = group === "other" ? "Switch to " + loads.name + " and go to " + bmTargetText(b) : "Go to " + here;
 	go.addEventListener("click", () => bmGo(b));
 	const what = document.createElement("span");
 	what.className = "bmwhat";
-	what.textContent = BM_KINDS[b.kind] + " · " + here + (group === "other" ? " · " + b.kernel : "") +
+	what.textContent = BM_KINDS[b.kind] + " · " + here + (group === "other" ? " · " + loads.said : "") +
 		(pl ? " · made on " + (b.build || "another build of " + recFamily(b)) + (pl.gone ? ", not in this build: " + pl.gone : pl.how ? ", placed " + pl.how : "") : "") +
 		(b.from === "link" ? " · from a link" : "");
 	if (pl)
@@ -581,9 +581,9 @@ function bmRowEl(b, group) {
 		sw.textContent = "Switch";
 		// A3o: one that cannot open it says why (pressed, it says it again).
 		const cant = bmSwitchCant(b);
-		sw.title = cant ? "It cannot open this bookmark here: " + cant + "." : "Load " + (group === "build" ? "the shipped " + rdFamily(b.kernel) : b.kernel) +
+		sw.title = cant ? "It cannot open this bookmark here: " + cant + "." : "Load " + (group === "build" ? "the shipped " + rdFamily(b.kernel) : loads.name) +
 			" (the Machine tab's kernel) and go to this bookmark";
-		sw.setAttribute("aria-label", "Switch to " + b.kernel + " for “" + b.name + "”");
+		sw.setAttribute("aria-label", "Switch to " + loads.name + " for “" + b.name + "”");
 		sw.addEventListener("click", () => bmSwitch(b));
 		acts.append(sw);
 	}

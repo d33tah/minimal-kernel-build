@@ -263,7 +263,8 @@ def dwf_fail_checks(browser, base, elf):
     page.evaluate("MKB.startPaused = true")
     page.set_input_files("#file", str(SITE / "kernels" / "hello" / "bzImage"))
     wait_for(lambda: page.evaluate("MKB.DBG.mode === null && MKB.DBG.why.startsWith('no debug info for a bzImage')"), 30)
-    why = "no debug info for a bzImage from disk: import its unstripped vmlinux for file:line"
+    # (hello's own bytes: A3r says which kernel has its debug info.)
+    why = "no debug info for a bzImage from disk; this file has the bytes of hello: pick hello in the Kernel menu (Machine tab) for its debug info"
     expect("from disk: locals", ask(page, "dbgLocals", pa), {"state": "none", "why": why})
     expect("from disk: function facts", ask(page, "dbgFnFacts", "hello_main"), {"state": "none", "why": why})
     expect("from disk: CFI", ask(page, "dbgCfiRow", pa), {"why": why})

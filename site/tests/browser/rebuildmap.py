@@ -541,6 +541,44 @@ def rebuildmap_fromdisk(browser, base, shots):
     return problems, r
 
 
+def rebuildmap_menu(browser, base, shots):
+    """A3r item 5 (verifier j4): while a kernel rebuilt in the page runs, the
+    Machine tab's Kernel menu does not show the shipped kernel as chosen, and
+    picking hello there loads the shipped hello; after "Back to the shipped
+    kernel" the menu shows hello (bd7014002: the menu showed hello while
+    "hello (rebuilt here)" ran, and picking hello did nothing)."""
+    problems, r = [], {}
+    t1 = shipped_text(base).replace(RBM_AFTER, RBM_AFTER + RBM_INSERT)
+    ctx = browser.new_context(viewport={"width": 1280, "height": 1000})
+    page = ctx.new_page()
+    now = "[MKB.image.name, MKB.image.from || null, document.getElementById('kernel').value]"
+    try:
+        page.goto(f"{base}/index.html?kernel=hello&paused=1&mips=10#source")
+        srcedit_ready(page, "hello")
+        for n, back in ((1, "Back to the shipped kernel"), (2, "the Kernel menu's hello")):
+            if not edit_text(page, t1, problems, f"build {n}") or not rebuild(page, n, problems, f"build {n}", r):
+                return problems, r
+            r[f"build {n} menu"] = page.evaluate(now)
+            if r[f"build {n} menu"][2] == "hello":
+                problems.append(f"while {r[f'build {n} menu'][0]!r} runs the Kernel menu shows hello as chosen: {r[f'build {n} menu']}")
+            if n == 1:
+                show_tab(page, "source")
+                page.evaluate("window.WAS = MKB.stepper")
+                rb_press(page, "#rb_back", False)
+            else:
+                show_tab(page, "machine")
+                page.evaluate("window.WAS = MKB.stepper")
+                page.select_option("#kernel", "hello")
+            wait_for(lambda: page.evaluate("MKB.stepper && MKB.stepper !== window.WAS && MKB.emuReady && !MKB.image.from"), 60)
+            r[back] = page.evaluate(now)
+            if r[back] != ["hello", None, "hello"]:
+                problems.append(f"{back} on build {n}: {r[back]} (want the shipped hello, shown in the Kernel menu)")
+            show_tab(page, "source")
+    finally:
+        ctx.close()
+    return problems, r
+
+
 def rebuildmap_hotpatch(browser, base, shots, width, scheme):
     """Shipped hello paused at hello_main; put_line patched with one line
     more: the Source panel shows the patched text and every place counts
@@ -654,6 +692,7 @@ def suite_rebuildmap(ctx):
     for name, fn in (("builds", lambda: rebuildmap_run(ctx.browser, ctx.base, ctx.shots)),
                      ("shipped bookmark", lambda: rebuildmap_shipped(ctx.browser, ctx.base, ctx.shots)),
                      ("from disk", lambda: rebuildmap_fromdisk(ctx.browser, ctx.base, ctx.shots)),
+                     ("rebuilt menu", lambda: rebuildmap_menu(ctx.browser, ctx.base, ctx.shots)),
                      ("hot patch 1280", lambda: rebuildmap_hotpatch(ctx.browser, ctx.base, ctx.shots, 1280, "dark")),
                      ("hot patch 390", lambda: rebuildmap_hotpatch(ctx.browser, ctx.base, ctx.shots, 390, "light"))):
         if only and name not in only:

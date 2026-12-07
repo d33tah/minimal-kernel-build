@@ -20,12 +20,13 @@ import { setPageSnapView, setSnapDiff, renderSnapDiff } from "./snapdiff.js";
 import { snapReady, renderSnapshots } from "./snapshots.js";
 import { snapEntrySeen } from "./snaprecord.js";
 import { INPUT, inputBoot, replayActive, replayEndsBeforeEntry } from "./replay.js";
+import { rsBoot } from "./replayset.js";
 import { ram, checkImage, kernelEnd, ramOfLoad } from "./header.js";
 import { setScanCopy, setAutoscan } from "./scan.js";
 import { computePageClasses, drawGrid } from "./memview.js";
 import { setLive, inspect, insnIndex } from "./listing.js";
 import { updateDebugUi, clockMips, finishEntry } from "./debugui.js";
-import { MSET, setSettings, cmdline, setStatus } from "./machtab.js";
+import { MSET, MHEAD, setSettings, cmdline, setStatus } from "./machtab.js";
 import { vmKeys } from "./tabs.jsx";
 import { wayNew } from "./way.js";
 import { codeSymbols, afterStop } from "./symview.js";
@@ -77,25 +78,40 @@ let destroying = Promise.resolve();
 // one); one from disk is named, and a reload says it is not kept (app.js).
 // A3q: also a new RAM size of the same kernel (a reload booted 2 MB after
 // "boot with that size" or an initrd's 96 MB), and ?cmdline= goes with the
-// kernel it was given for (symimport.js).
+// kernel it was given for (symimport.js). A3r: an initrd picked from disk
+// is named (?initrd=), so a reload, which cannot pick it again, says so
+// (app.js; it booted at that initrd's RAM without it and without a word).
 function urlFollow() {
 	const p = new URLSearchParams(location.search), name = image.from || image.name;
 	const same = (p.get("kernel") || (kernels[0] && kernels[0].name)) === name;
 	const mem = String(emuRam), loadRam = ramOfLoad(image.hdr, kernels.find((k) => k.name === name) || null);
-	if (same && (p.get("mem") || loadRam) === mem)
+	const ird = booted.initrd && !booted.initrd.entry ? booted.initrd.name : null;
+	const memSame = (p.get("mem") || loadRam) === mem;
+	// (The note is about the first boot after the page loaded.)
+	if (MHEAD.urlInitrd && MHEAD.urlInitrd.boots++ > 0) {
+		MHEAD.urlInitrd = null;
+		MHEAD.changed();
+	}
+	if (same && memSame && p.get("initrd") === ird)
 		return;
 	if (!same) {
 		p.set("kernel", name);
 		if (!cmdlineForUrl(name, !!image.disk))
 			p.delete("cmdline");
 	}
-	p.set("mem", mem);
+	if (!same || !memSame)
+		p.set("mem", mem);
+	if (ird)
+		p.set("initrd", ird);
+	else
+		p.delete("initrd");
 	history.replaceState(history.state, "", "?" + p.toString() + location.hash);
 }
 
 async function boot() {
 	if (!image)
 		return;
+	rsBoot(); // a replay's settings: its own boot's only
 	const gen = ++bootGen;
 	stopDriver();
 	// A fast-forward of the old machine stops at its next check (st !== stepper).

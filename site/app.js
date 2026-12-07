@@ -46,6 +46,7 @@ import { initTips } from "./tips.js";
 import { loadKernel } from "./kernel.js";
 import { SPEEDS, CLOCKS, setSettings, addRam } from "./machtab.js";
 import { mountShell } from "./shell.jsx";
+import { rsLoad } from "./replayset.js";
 
 async function init() {
 	// The kernel list and v86.wasm are fetched while the page sets itself up.
@@ -54,6 +55,7 @@ async function init() {
 	// The React components first (shell.jsx): their controls exist from here on.
 	mountShell();
 	const params = new URLSearchParams(location.search);
+	rsLoad(); // a reload of a replay's page boots with its settings once
 	MEV.panel();
 	MMAP.init(); // memmap.js
 	QUESTS.init(); // quests.js
@@ -157,6 +159,12 @@ async function init() {
 	if (asked && asked !== wanted.name) {
 		MHEAD.urlMiss = { kernel: wanted.name, text: "“" + asked + "” in the URL is not one of the listed kernels (a bzImage from disk is not kept after a reload), so " +
 			wanted.name + " was booted. Load that bzImage from disk (Machine tab) to run it again." };
+		MHEAD.changed();
+	}
+	// A3r: and an initrd from disk named (boot.js urlFollow).
+	if (params.get("initrd")) {
+		MHEAD.urlInitrd = { boots: 0, text: "“" + params.get("initrd") + "” in the URL is an initrd that was picked from disk, and a file from disk " +
+			"is not kept after a reload, so this boot has no initrd. Pick that file again (initrd, Machine tab) to boot with it." };
 		MHEAD.changed();
 	}
 	// ?cmdline= is the command line of the kernel the URL names, and of a

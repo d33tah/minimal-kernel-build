@@ -90,6 +90,28 @@ def ra_settings(browser, base, problems, r):
         ctx.close()
 
 
+def ra_nosession(browser, base, problems, r):
+    """A3r item 1 without sessionStorage (blocked site data: reading it
+    throws): the page boots, a replay of hello at 100/µs matches, and a
+    Kernel menu pick after it boots at the page's clock."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    ctx.add_init_script("Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } });")
+    try:
+        page = ctx.new_page()
+        opened(page, f"{base}/index.html?kernel=hello&paused=1&mips=100", "hello")
+        step_n(page, 2000)
+        b = mark(page, "no session storage", False)
+        opened(page, f"{base}/index.html?kernel=hello-os&paused=1", "hello-os")
+        replayed(page, b, problems, "no session storage", r)
+        r["replayed clock"] = sets(page)["clock"]
+        picked(page, "hello-os")
+        r["picked clock"] = sets(page)["clock"]
+        if [r["replayed clock"], r["picked clock"]] != ["100", "10"]:
+            problems.append(f"without sessionStorage: the replay's clock {r['replayed clock']!r}, then a pick's {r['picked clock']!r} (want '100', '10')")
+    finally:
+        ctx.close()
+
+
 def ra_diskname(browser, base, problems, r):
     """A3r item 2 (verifier x2-disksw): a position with its snapshot of a
     bzImage from disk with a listed kernel's bytes (hello's as a file called
@@ -275,6 +297,8 @@ def ra_replayrestore(browser, base, problems, r):
         if not ok:
             problems.append(f"the replay was not seen running past the kernel entry: {r['replaying']} (test setup)")
             return
+        # (Coverage from here on: inputRestore's lines are what this case is for.)
+        jscov.release()
         click_row(page, b, "bmrestore")
         # (The machine was running: it runs on from the snapshot.)
         ok = wait_for(lambda: status(page).startswith("Restored"), 120)
@@ -288,4 +312,4 @@ def ra_replayrestore(browser, base, problems, r):
         jscov.release()
 
 
-AFTER_CASES = (ra_settings, ra_diskname, ra_diskdebug, ra_snapstatus, ra_initrd, ra_jitswitch, ra_replayrestore)
+AFTER_CASES = (ra_settings, ra_nosession, ra_diskname, ra_diskdebug, ra_snapstatus, ra_initrd, ra_jitswitch, ra_replayrestore)

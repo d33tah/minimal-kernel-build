@@ -31,6 +31,7 @@ import { MEV, MEV_CPU, MEV_M_WRITE } from "./memevents.js";
 import { MMAP } from "./memmap.js";
 import { Tip } from "./ui.jsx";
 import { MV } from "./machtab.js";
+import { urlGet } from "./urlparams.js";
 
 const QS_KEY = "mkb-quests";           // { kernel name: { quest id: time solved } }
 const QS_OPEN_KEY = "mkb-quests-open";
@@ -428,12 +429,12 @@ const QUESTS = {
 
 	init() {
 		this.load();
-		const q = new URLSearchParams(location.search);
+		const q = urlGet("quests");
 		let remembered = false;
 		try {
 			remembered = localStorage.getItem(QS_OPEN_KEY) === "1";
 		} catch (e) { /* no storage: off */ }
-		this.setOpen(q.get("quests") === "1" || (remembered && q.get("quests") !== "0"), false);
+		this.setOpen(q === "1" || (remembered && q !== "0"), false);
 		this.timer = setInterval(() => this.tick(), QS_TICK_MS);
 		state.subscribe(() => this.shown(tab === "quests"), ["tab"]);
 	},

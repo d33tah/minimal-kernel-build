@@ -11,6 +11,7 @@ import { srcPanel, srcShowFile } from "./source.js";
 import { bmFromHash } from "./bookmarks.js";
 import { useStore } from "./ui.jsx";
 import { srcOpen } from "./srcview.js";
+import { urlGet } from "./urlparams.js";
 
 // ---- tabs -----------------------------------------------------------------
 
@@ -186,8 +187,7 @@ function readHash() {
 	let [name, addr] = h.split("/");
 	if (!name && !navBuilt) {
 		// ?tab=calls when the URL has no hash; ?quests=1, ?memevents=1 open their tabs
-		const q = new URLSearchParams(location.search);
-		name = q.get("tab") || (q.get("quests") === "1" ? "quests" : q.get("memevents") === "1" ? "events" : null);
+		name = urlGet("tab") || (urlGet("quests") === "1" ? "quests" : urlGet("memevents") === "1" ? "events" : null);
 	}
 	if (addr) {
 		const a = parseInt(addr, 16);

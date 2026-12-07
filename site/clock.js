@@ -111,10 +111,9 @@ const GUEST = {
 		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
 		return (t ^ (t >>> 14)) >>> 0;
 	},
-	// A new machine: start date and seed from the URL (?rtc=ISO, ?seed=N).
-	reset(params) {
+	// A new machine: start date and seed from the URL (?rtc=ISO, ?seed=N, or null).
+	reset(rtc, seed) {
 		this.why = "";
-		const rtc = params.get("rtc"), seed = params.get("seed");
 		const t = rtc ? RealDate.parse(rtc) : NaN;
 		if (rtc && !Number.isFinite(t))
 			this.why = "?rtc=" + rtc + " is not a date (ISO 8601, e.g. " + this.DEFAULT_RTC + "). ";

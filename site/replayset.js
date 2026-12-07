@@ -15,14 +15,17 @@
 
 import { prefSpeed, setPrefSpeed } from "./page.js";
 import { MSET, setSettings } from "./machtab.js";
+import { urlValues, urlSetMany } from "./urlparams.js";
+import { setFfNext } from "./fastforward.js";
 
 const RS_KEY = "mkb-replay-settings";
 const RS_URL = ["mips", "speed", "count", "rtc", "seed", "paused", "panicbudget"];
+// A control and the URL parameter of its first value (urlparams.js, scope load).
+const RS_CTL_URL = { speed: "speed", clock: "mips", count: "count" };
 
 // { url: { key: [before, replay's] }, ctl: { speed, clock, count: before }, boot: "next" | "own" }
 let rs = null;
 
-const rsUrl = () => new URLSearchParams(location.search);
 const rsControls = () => ({ speed: prefSpeed, clock: MSET.clock, count: MSET.count });
 
 function rsSave() {
@@ -39,21 +42,25 @@ function rsSave() {
 // What is there before a replay sets its settings: rsHold's argument.
 function rsBefore() {
 	rsDrop();
-	const p = rsUrl();
-	return { url: Object.fromEntries(RS_URL.map((k) => [k, p.get(k)])), ctl: rsControls() };
+	return { url: urlValues(RS_URL), ctl: rsControls() };
 }
 
-// The replay has set its settings (was: rsBefore()): the next boot is its own.
-function rsHold(was) {
-	const p = rsUrl();
-	rs = { url: Object.fromEntries(RS_URL.map((k) => [k, [was.url[k], p.get(k)]])), ctl: was.ctl, boot: "next" };
+// The replay has set its settings (was: rsBefore()): the next boot is its
+// own. ff: its fast-forward setting (fastforward.js setFfNext; not in the
+// URL), which a reload of its page boots with again (A3s: the reload of a
+// replay of a run made without the fast-forward fast-forwarded).
+function rsHold(was, ff) {
+	const now = urlValues(RS_URL);
+	rs = { url: Object.fromEntries(RS_URL.map((k) => [k, [was.url[k], now[k]]])), ctl: was.ctl, ff, boot: "next" };
 	rsSave();
 }
 
-// The person picked a control (runto.js): their pick stays after the replay.
+// The person picked a control (runto.js): their pick stays after the replay,
+// and the URL's value of before the replay is not put back over it (A3s).
 function rsPicked(name) {
-	if (rs && name in rs.ctl) {
+	if (rs && (name in rs.ctl || RS_CTL_URL[name] in rs.url)) {
 		delete rs.ctl[name];
+		delete rs.url[RS_CTL_URL[name]];
 		rsSave();
 	}
 }
@@ -62,14 +69,7 @@ function rsPicked(name) {
 function rsDrop() {
 	if (!rs)
 		return;
-	const p = rsUrl();
-	for (const [k, [before]] of Object.entries(rs.url)) {
-		if (before === null)
-			p.delete(k);
-		else
-			p.set(k, before);
-	}
-	history.replaceState(history.state, "", "?" + p.toString() + location.hash);
+	urlSetMany(Object.fromEntries(Object.entries(rs.url).map(([k, [before]]) => [k, before])));
 	const c = rs.ctl;
 	if ("speed" in c)
 		setPrefSpeed(c.speed);
@@ -99,10 +99,12 @@ function rsLoad() {
 	} catch (e) {
 		got = null;
 	}
-	const p = rsUrl();
-	if (got && got.url && got.ctl && Object.entries(got.url).every(([k, v]) => Array.isArray(v) && p.get(k) === v[1]))
+	const now = urlValues(RS_URL);
+	if (got && got.url && got.ctl && Object.entries(got.url).every(([k, v]) => Array.isArray(v) && RS_URL.includes(k) && now[k] === v[1])) {
 		rs = { ...got, boot: "next" };
-	else
+		if (typeof rs.ff === "boolean")
+			setFfNext(rs.ff);
+	} else
 		rs = null;
 	rsSave();
 }

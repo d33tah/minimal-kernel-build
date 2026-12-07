@@ -47,6 +47,7 @@ import { loadKernel } from "./kernel.js";
 import { SPEEDS, CLOCKS, setSettings, addRam } from "./machtab.js";
 import { mountShell } from "./shell.jsx";
 import { rsLoad } from "./replayset.js";
+import { urlGet, urlHas } from "./urlparams.js";
 
 async function init() {
 	// The kernel list and v86.wasm are fetched while the page sets itself up.
@@ -54,19 +55,18 @@ async function init() {
 	const kernelsJson = fetch(withV("kernels.json")).then((r) => r.json());
 	// The React components first (shell.jsx): their controls exist from here on.
 	mountShell();
-	const params = new URLSearchParams(location.search);
 	rsLoad(); // a reload of a replay's page boots with its settings once
 	MEV.panel();
 	MMAP.init(); // memmap.js
 	QUESTS.init(); // quests.js
 	// ?mem=BYTES may name any multiple of 4 KiB, for probing the minimum.
 	let memParam = null;
-	const m = Number(params.get("mem"));
+	const m = Number(urlGet("mem"));
 	if (Number.isInteger(m) && m > 0 && m % PAGE === 0) {
 		memParam = String(m);
 		addRam(memParam);
 	}
-	setStartPaused(params.get("paused") === "1");
+	setStartPaused(urlGet("paused") === "1");
 	const options = SPEEDS.map(([v]) => v);
 	let stored = null;
 	try {
@@ -74,7 +74,7 @@ async function init() {
 	} catch (e) {
 		stored = null;
 	}
-	setPrefSpeed([params.get("speed"), stored, "1000"].find((v) => options.includes(v)));
+	setPrefSpeed([urlGet("speed"), stored, "1000"].find((v) => options.includes(v)));
 	const clocks = CLOCKS.map(([v]) => v);
 	let storedMips = null;
 	try {
@@ -82,7 +82,7 @@ async function init() {
 	} catch (e) {
 		storedMips = null;
 	}
-	setSettings({ clock: [params.get("mips"), storedMips, "10"].find((v) => clocks.includes(v)) });
+	setSettings({ clock: [urlGet("mips"), storedMips, "10"].find((v) => clocks.includes(v)) });
 	initTips();
 	initLegend();
 	drawMaps();
@@ -101,7 +101,7 @@ async function init() {
 	} catch (e) {
 		storedCount = null;
 	}
-	if (params.get("count") === "0" || (!params.has("count") && storedCount === "0"))
+	if (urlGet("count") === "0" || (!urlHas("count") && storedCount === "0"))
 		setSettings({ count: false });
 	initSource();
 	initSrcEdit();
@@ -147,7 +147,7 @@ async function init() {
 		setStatus("No kernels.json (" + e + "). Load a bzImage from disk.");
 		return;
 	}
-	const asked = params.get("kernel"), wanted = kernels.find((k) => k.name === asked) || kernels[0];
+	const asked = urlGet("kernel"), wanted = kernels.find((k) => k.name === asked) || kernels[0];
 	setSettings({ kernels: kernels.map((k) => [k.name, k.label || k.name]), kernel: wanted ? wanted.name : "" });
 	if (!wanted) {
 		setStatus("kernels.json lists no kernels. Load a bzImage from disk.");
@@ -162,15 +162,15 @@ async function init() {
 		MHEAD.changed();
 	}
 	// A3r: and an initrd from disk named (boot.js urlFollow).
-	if (params.get("initrd")) {
-		MHEAD.urlInitrd = { boots: 0, text: "“" + params.get("initrd") + "” in the URL is an initrd that was picked from disk, and a file from disk " +
+	if (urlGet("initrd")) {
+		MHEAD.urlInitrd = { boots: 0, text: "“" + urlGet("initrd") + "” in the URL is an initrd that was picked from disk, and a file from disk " +
 			"is not kept after a reload, so this boot has no initrd. Pick that file again (initrd, Machine tab) to boot with it." };
 		MHEAD.changed();
 	}
 	// ?cmdline= is the command line of the kernel the URL names, and of a
 	// bzImage loaded from disk (A3q: not of other listed kernels).
-	if (params.has("cmdline") && (!asked || asked === wanted.name))
-		setCmdlineFromUrl(params.get("cmdline"), wanted.name, true);
+	if (urlHas("cmdline") && (!asked || asked === wanted.name))
+		setCmdlineFromUrl(urlGet("cmdline"), wanted.name, true);
 	await loadKernel(wanted, memParam);
 }
 

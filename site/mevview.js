@@ -6,12 +6,13 @@
 import { api, state, tab } from "./page.js";
 import { dbgFrames } from "./dbginfo.js";
 import { mevHex, pciClassName } from "./mevregions.js";
+import { urlGet } from "./urlparams.js";
 
 const MEV_VIEW = {
 	// Recording for the list from the start with ?memevents=1; the tab follows
 	// the store's `tab`.
 	panel() {
-		if (new URLSearchParams(location.search).get("memevents") === "1")
+		if (urlGet("memevents") === "1")
 			this.record(true);
 		state.subscribe(() => this.shown(tab === "events"), ["tab"]);
 	},

@@ -21,6 +21,7 @@ import { V86_KERNEL_ADDR, PAGE } from "./util.js";
 import { symbols, stepper, emulator, disasm, booted, api } from "./page.js";
 import { STEP_CONST } from "./stepper.js";
 import { MEV } from "./memevents.js";
+import { urlGet } from "./urlparams.js";
 
 const { TEXT_END, TEXT_PANIC, TEXT_PROMPT } = STEP_CONST;
 const FF_SLICE = 20e6;
@@ -38,7 +39,7 @@ let ffBreaks = null;     // while a fast Run to runs: byte address -> [target, o
 // (ffNextBoot), and a machine keeps the setting it booted with (A3q: a
 // replay's ?fastforward=0 stayed in the URL, and every later boot in the tab
 // and its reloads stepped from the reset vector).
-const ffUrl = () => new URLSearchParams(location.search).get("fastforward") !== "0";
+const ffUrl = () => urlGet("fastforward") !== "0";
 let ffNext = null;
 const setFfNext = (on) => { ffNext = on; };
 const ffEnabled = () => (booted && typeof booted.ff === "boolean" ? booted.ff : ffUrl());

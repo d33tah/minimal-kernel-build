@@ -77,14 +77,16 @@ const rdWant = (rec, k) => (!rec ? "keep" : !rec.initrd ? "none" : rec.initrd ==
 
 // The machine a load of the listed kernel k would boot: its initrd, or one
 // picked from disk, which stays (kernel.js), or (rec) the initrd rdWant
-// says. Its kernel's bytes are known only where it is the shipped kernel
-// running now, the initrd's where it stays or is the one loaded.
+// says. Its kernel's bytes are known only where k's shipped kernel runs now
+// (a record of another build seen on another kernel is placed by function and
+// line after the switch, E8), the initrd's where it stays or is the one loaded.
 function rdBootOf(k, where, rec = null) {
 	const want = rdWant(rec, k), keep = want === "keep" && !!initrd && !initrd.entry;
 	const ird = want === "none" ? null : keep ? initrd.name : rdOwn(k);
-	const same = !!image && !image.build && !image.disk && image.name === k.name;
+	// (A3s: by the listed entry running, not by the image's name.)
+	const m = rdMachine(), same = m.entry === k.name && !m.rebuilt;
 	const irdKnown = keep || (!!ird && !!initrd && initrd.entry === k.name);
-	return { kernel: k.name, initrd: ird, own: rdOwn(k), entry: k.name, kKey: same ? fileKey(image).key : null, iKey: irdKnown ? fileKey(initrd).key : null,
+	return { kernel: k.name, initrd: ird, own: rdOwn(k), entry: k.name, kKey: same ? m.kKey : null, iKey: irdKnown ? fileKey(initrd).key : null,
 		whole: null, build: k.name + " (shipped)", rebuilt: false, dbg: noDebugger(), where };
 }
 
@@ -118,7 +120,9 @@ function rdSwitchCant(rec, k) {
 	}
 	const { boot } = rdSwitchBoot(rec, k, "the switch's boot"), d = files(boot);
 	// An initrd from disk is picked on the kernel running and kept by the switch.
-	return !d.length ? "" : recSay(d, rec, boot, true) + (image && image.name !== k.name && d.includes("initrd") ? ", then use its Switch again" : "");
+	// (Not k's shipped kernel running: the initrd picked, its Switch still loads k.)
+	const m = rdMachine();
+	return !d.length ? "" : recSay(d, rec, boot, true) + ((m.entry !== k.name || m.rebuilt) && d.includes("initrd") ? ", then use its Switch again" : "");
 }
 
 // The listed kernel whose shipped bzImage has the bytes of kKey (kernels.json

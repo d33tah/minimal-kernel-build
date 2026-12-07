@@ -57,6 +57,7 @@ import { v86ResetHidden, v86Restore } from "./cpustate.js";
 import { INPUT, inputReset, replayActive, inputRewind, inputRedo, inputRoom, replayStop, inputPatchHere } from "./replay.js";
 import { controller } from "./ui.jsx";
 import { dbgStatus, runToText } from "./dbgtab.js";
+import { urlGet } from "./urlparams.js";
 
 const REV_MAX = 32;        // checkpoints kept
 const REV_GROUP = 8;       // a full one, then deltas; the oldest group goes first
@@ -105,10 +106,10 @@ const REV = {
 };
 
 {
-	const k = Number(new URLSearchParams(location.search).get("revk"));
+	const k = Number(urlGet("revk"));
 	if (k >= 1)
 		REV.kFixed = Math.floor(k);
-	const kj = Number(new URLSearchParams(location.search).get("revjitk"));
+	const kj = Number(urlGet("revjitk"));
 	if (kj >= 1)
 		REV.kJit = Math.floor(kj);
 }

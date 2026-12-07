@@ -4066,6 +4066,31 @@ file is of. `--fuzz-from` and
 `--fuzz-seeds` run other seeds, `MKB_RND_OPS` other steps. On real time there
 is no untouched run, so only the texts are checked.
 
+Suite `bmrnd` (plan A3s) runs seeded random sequences of what a person does
+with kernels and bookmarks: Kernel menu picks, RAM, initrds and bzImages from
+disk, a rebuild (where the site has its build kits), the speed, clock and
+count controls, bookmarks with and without a snapshot, Restore, Replay,
+Switch, a row's advice followed, a link and an Export opened in a fresh
+browser, a reload and a step back. After each step it checks, from page state
+(the bytes running hashed in the page, RAM, initrd, command line), that every
+reason a row or a button gives is true of the machine it names and that a
+Restore reason names all that differs; that what a button or an advice says
+works when done; that a reload gives the same machine and a Kernel menu pick
+boots that kernel with its own settings; that the Kernel menu shows the kernel
+that runs; and that each status line is in view at the seed's size (390x844,
+844x390 or 1280x900). CI runs a few seeds and the fixed cases of what it found
+(`FIXED`); run about a hundred with `--fuzz-from N --fuzz-seeds 100` before a
+push. `MKB_BMRND_OPS="SEED:op op ..."` runs one seed with those steps.
+
+Two static checks run before the browser tests. `check-urlparams.mjs` (job
+`lint`) fails when a page script reads or writes the page's URL query anywhere
+but `urlparams.js`, whose table gives each parameter one scope (the machine
+that runs, every boot of the tab, the page load, a bookmark jump) and the
+modules that may write it. `check-kernels.py` (job `site`) lists the entries
+of `kernels.json` that share a bzImage, an initrd or a command line, and fails
+on two entries that are the same machine and on a shared bzImage or initrd
+without its browser test cases named in `SHARED`.
+
 Beside the Source panel the Quests tab has one column up to 1835 px, and the
 About tab's legend follows its own width. The Machine tab's lines keep the
 menu toggle's column free at every width. Suites `ways` and `ways_debian`

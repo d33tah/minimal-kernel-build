@@ -51,6 +51,7 @@ import { buildFamily, recFamily, imageLabel } from "./buildmap.js";
 import { srcOpen } from "./srcview.js";
 import { setSettings, setStatus, addRam } from "./machtab.js";
 import { rdFamily } from "./recdiff.js";
+import { urlGet, urlHas, urlSet, urlDelete, urlSaved, urlRestore } from "./urlparams.js";
 import { BM_KINDS, BM, bmSave, bmValid, bmKey, bmGroup, bmDiff, bmBrowser, bmPlace, bmTargetText } from "./bmdata.js";
 import { bmSwitchCant, bmSwitchWhy, bmBuildSwitch, bmNotHere, bmSnapWhy, bmRowFilesWhy } from "./bmwhy.js";
 
@@ -269,7 +270,7 @@ function bmSwitch(b) {
 	// A3o: with the initrd it was made with where that is the kernel's own
 	// or none; the image running is booted again where it is b's.
 	const want = rdWant(rec, k), reuse = rdSwitchBoot(rec, k, "").reuse;
-	BM.pending = { b, until: realNow() + 120000, from: emulator, url: location.search, load: !reuse };
+	BM.pending = { b, until: realNow() + 120000, from: emulator, url: urlSaved(), load: !reuse };
 	bmPendingUrl(b, reuse ? null : k.name, s ? s.ram : null);
 	if (reuse) {
 		bmNote("Booting " + image.name + (want === "none" ? " without an initrd" : " with its own “" + rdOwn(k) + "”") + " for “" + b.name + "”...");
@@ -290,19 +291,14 @@ function bmSwitch(b) {
 // link's, whose URL has them) and the jump (?bm=, a link's data), or (b
 // null) the URL without the jump.
 function bmPendingUrl(b, kernel, ram) {
-	const p = new URLSearchParams(location.search);
 	if (b) {
 		if (kernel) {
-			p.set("kernel", kernel);
-			if (ram)
-				p.set("mem", String(ram));
-			else
-				p.delete("mem");
+			urlSet("kernel", kernel);
+			urlSet("mem", ram ? String(ram) : null);
 		}
-		p.set("bm", bmB64(JSON.stringify(bmLinkData(b))));
+		urlSet("bm", bmB64(JSON.stringify(bmLinkData(b))));
 	} else
-		p.delete("bm");
-	history.replaceState(history.state, "", "?" + p.toString() + location.hash);
+		urlDelete("bm");
 }
 
 // The pending jump ended (landed, or said why not): the URL drops it; one
@@ -311,8 +307,8 @@ function bmPendingDone(failed = false) {
 	const p = BM.pending;
 	BM.pending = null;
 	if (failed && p && p.url !== undefined)
-		history.replaceState(history.state, "", (p.url || "?") + location.hash);
-	else if (new URLSearchParams(location.search).has("bm"))
+		urlRestore(p.url);
+	else if (urlHas("bm"))
 		bmPendingUrl(null);
 }
 
@@ -382,7 +378,7 @@ function bmLink(b) {
 // runs. The hash becomes the Machine tab's. True when the hash was one.
 // A3n: also a switch's ?bm= after a reload (bmSwitch), once per page.
 function bmFromHash() {
-	const q = !BM.urlRead && new URLSearchParams(location.search).get("bm");
+	const q = !BM.urlRead && urlGet("bm");
 	BM.urlRead = true;
 	if (!location.hash.startsWith("#bm=") && !q)
 		return false;

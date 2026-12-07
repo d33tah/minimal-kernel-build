@@ -25,6 +25,7 @@ import { snapEntrySeen } from "./snaprecord.js";
 import { dbgStatus, runToText, setRunToText } from "./dbgtab.js";
 import { setSettings } from "./machtab.js";
 import { rsPicked } from "./replayset.js";
+import { urlDelete } from "./urlparams.js";
 
 // Pause, and wait for a fast-forward or a fast Run to that is still running
 // (they are paused too) to return: a second one started next to it ran two
@@ -288,6 +289,8 @@ function chooseSpeed(v) {
 	setSettings({ speed: !stepper && runState !== "off" ? "full" : v });
 	setPrefSpeed(v);
 	rsPicked("speed");
+	// (A3s: the URL's first value would come back with a reload.)
+	urlDelete("speed");
 	try {
 		localStorage.setItem(SPEED_KEY, prefSpeed);
 	} catch (e) {
@@ -304,6 +307,7 @@ function chooseSpeed(v) {
 function chooseClock(v) {
 	setSettings({ clock: v });
 	rsPicked("clock");
+	urlDelete("mips");
 	try {
 		localStorage.setItem(MIPS_KEY, v);
 	} catch (e) {
@@ -323,6 +327,7 @@ function chooseClock(v) {
 function chooseCount(on) {
 	setSettings({ count: on });
 	rsPicked("count");
+	urlDelete("count");
 	try {
 		localStorage.setItem(COUNT_KEY, on ? "1" : "0");
 	} catch (e) {

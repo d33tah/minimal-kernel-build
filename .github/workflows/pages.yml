@@ -785,6 +785,12 @@ jobs:
       run: |
         site/check-length.py --self-test
         site/check-length.py
+    # A3s: every read and write of the page's URL parameters goes through
+    # site/urlparams.js, whose table gives each one scope and its writers.
+    - name: URL parameters (check-urlparams.mjs)
+      run: |
+        node site/check-urlparams.mjs --self-test
+        node site/check-urlparams.mjs
     - name: ESLint (no-undef, no-implicit-globals, import/no-cycle)
       working-directory: site
       run: |
@@ -896,6 +902,9 @@ jobs:
         site/gen-kernels.sh
         # Every kernel has the data files of every debug feature.
         site/test_kernel_data.py
+        # A3s: entries that share a bzImage or an initrd have their test cases.
+        site/check-kernels.py --self-test
+        site/check-kernels.py
         site/fetch-v86.sh
         # The v86 job's build, checked again here.
         site/gen-v86.sh --check
@@ -1160,6 +1169,7 @@ jobs:
         - rndway
         - rndway_debian
         - narrow
+        - bmrnd
     name: browser-test (${{ matrix.suites }})${{ matrix.coverage && ' coverage' || '' }}
     steps:
     - uses: actions/checkout@v4

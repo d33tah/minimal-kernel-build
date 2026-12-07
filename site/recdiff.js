@@ -59,22 +59,39 @@ function rdFromKey(kernelName, key) {
 const rdSame = (a, b) => !!a && !!b && rdKind(a) === rdKind(b);
 const rdOther = (a, b) => rdSame(a, b) && a !== b;
 
+// The three identities of a kernel (plan A3s), each decided here only:
+// - the listed entry (kernels.json): its bytes with its own command line,
+//   initrd and RAM (debian-6.1-686 and debian-6.1-686-initrd share a bzImage);
+//   null where one side is not a listed kernel (a bzImage from disk);
+// - the bytes: by the files' keys (A3o: the same bytes are the same kernel,
+//   whatever the file is called); null where they cannot be compared;
+// - the file name: only what a file is called (a bzImage from disk, a record
+//   of an older page), used where neither of the others decides.
+const rdEntrySame = (a, b) => (a.entry && b.entry ? a.entry === b.entry : null);
+const rdBytesSame = (a, b) => (rdSame(a.kKey, b.kKey) ? a.kKey === b.kKey : null);
+const rdNameSame = (a, b) => rdFamily(a.kernel) === rdFamily(b.kernel);
+
+// Which kernel part differs: "kernel", "build" (the same kernel or file of
+// other bytes) or "".
+function rdKernelPart(rec, m) {
+	const entry = rdEntrySame(rec, m), bytes = rdBytesSame(rec, m);
+	if (entry === false)
+		return "kernel";
+	if (bytes === true)
+		return "";
+	if (entry === true)
+		return bytes === false || rec.rebuilt !== m.rebuilt || rdOddOther(rec, m) ? "build" : "";
+	// (A file of the same name: other bytes are another build of it.)
+	return !rdNameSame(rec, m) ? "kernel" : bytes === false || (bytes === null && (rec.kernel !== m.kernel || rdOddOther(rec, m))) ? "build" : "";
+}
+// A record's key of another form (an old page's) that differs from the machine's whole key.
+const rdOddOther = (rec, m) => !!rec.odd && !!m.whole && rec.whole !== m.whole && (rec.initrd || null) === (m.initrd || null);
+
 // What differs: the parts, in RD_PARTS order.
 function recDiff(rec, m) {
-	const out = [];
-	// A3o: the same bytes are the same kernel, whatever the file is called
-	// (a bzImage loaded from disk under another name: "load that bzImage
-	// from disk" was not done until the file had the same name). A3p: not
-	// two listed kernels (entry): one is its bytes with its own command
-	// line, initrd and RAM (debian-6.1-686 and debian-6.1-686-initrd share a
-	// bzImage, and a switch to one booted the other).
-	const bytes = rdKind(rec.kKey) === "sha256:" && rec.kKey === m.kKey && !(rec.entry && m.entry && rec.entry !== m.entry);
-	if (!bytes && rdFamily(rec.kernel) !== rdFamily(m.kernel))
-		out.push("kernel");
-	// (A key of another form that differs where the names do not: the kernel's.)
-	else if (!bytes && (rdSame(rec.kKey, m.kKey) ? rec.kKey !== m.kKey : rec.kernel !== m.kernel ||
-		(!!rec.odd && !!m.whole && rec.whole !== m.whole && (rec.initrd || null) === (m.initrd || null))))
-		out.push("build");
+	const out = [], k = rdKernelPart(rec, m);
+	if (k)
+		out.push(k);
 	if ((rec.initrd || null) !== (m.initrd || null) || (rec.initrd && rdOther(rec.iKey, m.iKey)))
 		out.push("initrd");
 	if (rec.ram !== undefined && m.ram !== undefined && rec.ram !== m.ram)

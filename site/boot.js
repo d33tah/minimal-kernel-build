@@ -21,6 +21,7 @@ import { snapReady, renderSnapshots } from "./snapshots.js";
 import { snapEntrySeen } from "./snaprecord.js";
 import { INPUT, inputBoot, replayActive, replayEndsBeforeEntry } from "./replay.js";
 import { rsBoot } from "./replayset.js";
+import { urlGet, urlSet, urlDelete } from "./urlparams.js";
 import { ram, checkImage, kernelEnd, ramOfLoad } from "./header.js";
 import { setScanCopy, setAutoscan } from "./scan.js";
 import { computePageClasses, drawGrid } from "./memview.js";
@@ -82,30 +83,26 @@ let destroying = Promise.resolve();
 // is named (?initrd=), so a reload, which cannot pick it again, says so
 // (app.js; it booted at that initrd's RAM without it and without a word).
 function urlFollow() {
-	const p = new URLSearchParams(location.search), name = image.from || image.name;
-	const same = (p.get("kernel") || (kernels[0] && kernels[0].name)) === name;
+	const name = image.from || image.name;
+	const same = (urlGet("kernel") || (kernels[0] && kernels[0].name)) === name;
 	const mem = String(emuRam), loadRam = ramOfLoad(image.hdr, kernels.find((k) => k.name === name) || null);
 	const ird = booted.initrd && !booted.initrd.entry ? booted.initrd.name : null;
-	const memSame = (p.get("mem") || loadRam) === mem;
+	const memSame = (urlGet("mem") || loadRam) === mem;
 	// (The note is about the first boot after the page loaded.)
 	if (MHEAD.urlInitrd && MHEAD.urlInitrd.boots++ > 0) {
 		MHEAD.urlInitrd = null;
 		MHEAD.changed();
 	}
-	if (same && memSame && p.get("initrd") === ird)
+	if (same && memSame && urlGet("initrd") === ird)
 		return;
 	if (!same) {
-		p.set("kernel", name);
+		urlSet("kernel", name);
 		if (!cmdlineForUrl(name, !!image.disk))
-			p.delete("cmdline");
+			urlDelete("cmdline");
 	}
 	if (!same || !memSame)
-		p.set("mem", mem);
-	if (ird)
-		p.set("initrd", ird);
-	else
-		p.delete("initrd");
-	history.replaceState(history.state, "", "?" + p.toString() + location.hash);
+		urlSet("mem", mem);
+	urlSet("initrd", ird);
 }
 
 async function boot() {
@@ -155,7 +152,7 @@ async function boot() {
 	try {
 		// A new machine starts at virtual time 0 (or real time).
 		CLOCK.reset(clockMips() || 10);
-		GUEST.reset(new URLSearchParams(location.search));
+		GUEST.reset(urlGet("rtc"), urlGet("seed"));
 		if (!clockMips())
 			CLOCK.set(false, null);
 		setBooted({ image, initrd, cmdline: cmdline(), ff: ffNextBoot() });
@@ -176,7 +173,7 @@ async function boot() {
 			// port 0x61 to gate PIT channel 2 for TSC calibration (speaker data
 			// bit cleared), but v86's speaker emulation still clicks while that
 			// channel runs. ?sound=1 turns the emulated PC speaker back on.
-			disable_speaker: new URLSearchParams(location.search).get("sound") !== "1",
+			disable_speaker: urlGet("sound") !== "1",
 		}));
 	} catch (e) {
 		setBooted(null);
@@ -208,9 +205,9 @@ async function boot() {
 				stepper.entryAt = entry.phys;
 			stepper.onTaskLeave = varsTaskNow;
 			// ?unwind=0: the old reconstruction from symbol transitions only.
-			stepper.espUnwind = new URLSearchParams(location.search).get("unwind") !== "0";
+			stepper.espUnwind = urlGet("unwind") !== "0";
 			// ?panicbudget=N: instructions after panic() entry before giving up.
-			stepper.panicBudget = Number(new URLSearchParams(location.search).get("panicbudget")) || 50e6;
+			stepper.panicBudget = Number(urlGet("panicbudget")) || 50e6;
 			// Before vmlinux is in place (the bzImage's relocation stub also runs
 			// at 1 MiB) the address of EIP belongs to a vmlinux symbol only by
 			// coincidence: name a symbol only when the bytes at EIP are the

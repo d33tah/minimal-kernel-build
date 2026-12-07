@@ -41,6 +41,7 @@ import { setCmdlineFromUrl } from "./symimport.js";
 import { ffEnabled, ffOnTheWay, setFfNext } from "./fastforward.js";
 import { v86ResetHidden } from "./cpustate.js";
 import { rsBefore, rsHold } from "./replayset.js";
+import { urlGet, urlSet } from "./urlparams.js";
 import { wayRecord, wayRestore, wayReplayLeft, wayCountable, wayClock, wayPlanned, wayStopped, stopCount, isWay, wayBox } from "./way.js";
 import { keyIsBytes, rdListed, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdOfRun } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
@@ -330,12 +331,11 @@ function inputRestore(meta) {
 
 // The settings the machine boots with (boot(), before its first instruction).
 function runSettings() {
-	const p = new URLSearchParams(location.search);
 	return {
 		kernel: booted.image.name, initrd: booted.initrd ? booted.initrd.name : null, ram: emuRam, cmdline: booted.cmdline,
 		clock: api.machine.clockMips() ? String(api.machine.clockMips()) : "real", speed: prefSpeed, count: MSET.count, paused: startPaused,
 		fastforward: ffEnabled(), rtc: new Date(GUEST.rtcStart).toISOString(), seed: GUEST.seed,
-		panicbudget: p.get("panicbudget") || null,
+		panicbudget: urlGet("panicbudget") || null,
 	};
 }
 
@@ -499,7 +499,9 @@ const replayKernelDiffers = (rec, m) => replayFiles(rec, m).some((p) => p === "k
 // The machine's kernel is run's: the replay boots it again (with the
 // machine's initrd, which replayWhy checks, or the kernel's own or none
 // as the run was made). A3o: also one of the same bytes under another name
-// (that build's bzImage loaded from disk, as its reason says to).
+// (that build's bzImage loaded from disk, as its reason says to), and the
+// image of the run's name (A3s: the name says which image the replay boots
+// again, not that its bytes are the run's; recdiff.js says that).
 const replaySame = (run) => !!image && (image.name === run.kernel || !replayKernelDiffers(rdOfRun(run), rdMachine()));
 // The listed kernel of run: of its name, or (A3q) of its bytes for a bzImage from disk (filekey.js rdRec).
 const replayEntry = (run) => (rdOfRun(run).rebuilt ? null : rdListed(rdOfRun(run).entry));
@@ -560,22 +562,21 @@ async function replayRun(run) {
 	const same = replaySame(run);
 	// The settings go into the URL (?rtc=, ?seed=, ?panicbudget= are read at boot) and the controls, for its
 	// boot and a reload of it only (replayset.js; A3q: its fast-forward and command line).
-	const was = rsBefore(), p = new URLSearchParams(location.search);
-	const set = (k, v) => (v === null || v === undefined ? p.delete(k) : p.set(k, String(v)));
+	const was = rsBefore();
 	// A3p: the kernel it boots (?kernel=mini.bin while minified-linux ran).
 	const boots = same ? image.from || image.name : entry.name;
-	set("kernel", boots);
-	set("mem", run.ram);
-	set("mips", run.clock);
-	set("speed", run.speed);
-	set("count", run.count ? "1" : "0");
-	set("rtc", run.rtc);
-	set("seed", run.seed);
-	set("paused", run.paused ? "1" : null);
-	set("panicbudget", run.panicbudget);
-	set("cmdline", run.cmdline);
-	history.replaceState(history.state, "", "?" + p.toString() + location.hash);
-	setFfNext(!(run.fastforward === false || replayNoFf(run)));
+	urlSet("kernel", boots);
+	urlSet("mem", run.ram);
+	urlSet("mips", run.clock);
+	urlSet("speed", run.speed);
+	urlSet("count", run.count ? "1" : "0");
+	urlSet("rtc", run.rtc);
+	urlSet("seed", run.seed);
+	urlSet("paused", run.paused ? "1" : null);
+	urlSet("panicbudget", run.panicbudget);
+	urlSet("cmdline", run.cmdline);
+	const ff = !(run.fastforward === false || replayNoFf(run));
+	setFfNext(ff);
 	setSettings({ clock: run.clock, count: !!run.count });
 	setPrefSpeed(SPEEDS.some(([v]) => v === run.speed) ? run.speed : prefSpeed);
 	setStartPaused(!!run.paused);
@@ -583,7 +584,7 @@ async function replayRun(run) {
 	setCmdline(run.cmdline);
 	const mem = String(run.ram);
 	addRam(mem);
-	rsHold(was);
+	rsHold(was, ff);
 	INPUT.next = run;
 	runStatus("Booting " + replayBoots(run) + " to replay it...", "running");
 	// A3o: with the kernel's own initrd or none, as the run was made.

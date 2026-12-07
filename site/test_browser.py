@@ -110,6 +110,7 @@ from tests.browser.pickway import suite_pickway
 from tests.browser.ways import suite_ways, suite_ways_debian
 from tests.browser.narrow import suite_narrow
 from tests.browser.rndway import suite_rndway, suite_rndway_debian
+from tests.browser.bmrnd import suite_bmrnd
 from tests.browser.wholerun import suite_wholerun, suite_wholerun_debian
 from tests.browser.willrun import suite_willrun, suite_willrun_debian
 from tests.browser.stops import suite_stops, suite_stops_debian
@@ -227,6 +228,7 @@ SUITES = {
     "rndway": (suite_rndway, False),
     "rndway_debian": (suite_rndway_debian, False),
     "narrow": (suite_narrow, False),
+    "bmrnd": (suite_bmrnd, False),
     "oldway": (suite_oldway, False),
     "rebuildmap": (suite_rebuildmap, False),
     "srcfind": (suite_srcfind, True),

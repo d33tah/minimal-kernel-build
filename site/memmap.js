@@ -39,6 +39,7 @@ import { realNow } from "./clock.js";
 import { $ } from "./util.js";
 import { provide, state, tab } from "./page.js";
 import { MEV } from "./memevents.js";
+import { urlGet } from "./urlparams.js";
 import { MM_CELLS, MM_LAYERS, MM_TEXT_HI, MM_TEXT_LO, mmHilbert, MM_N, MM_KEY, mmNum,
 	MM_LAYOUT } from "./memmaplayout.js";
 import { MM_DRAW } from "./memmapdraw.js";
@@ -84,12 +85,12 @@ const MMAP = {
 			this.xyCell[y * MM_N + x] = d;
 		}
 		const box = $("mm");
-		const q = new URLSearchParams(location.search);
+		const q = urlGet("memmap");
 		let remembered = false;
 		try {
 			remembered = localStorage.getItem(MM_KEY) === "1";
 		} catch (e) { /* no storage: closed */ }
-		if (q.get("memmap") === "1" || (remembered && q.get("memmap") !== "0"))
+		if (q === "1" || (remembered && q !== "0"))
 			box.open = true;
 		box.addEventListener("toggle", () => this.setOpen(box.open, true));
 		$("mm_play").addEventListener("click", () => this.play(!this.playing));

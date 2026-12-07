@@ -50,6 +50,7 @@ import { api, provide } from "./page.js";
 import { dbgFrames } from "./dbginfo.js";
 import { pciBdf, mevHex, MEV_REGIONS } from "./mevregions.js";
 import { MEV_VIEW } from "./mevview.js";
+import { urlGet } from "./urlparams.js";
 
 const MEV_KIND_WRITE = 1, MEV_KIND_BULK = 1 << 8, MEV_KIND_E820 = 1 << 9; // src/rust/mev.rs
 const MEV_CPU = 0, MEV_DEVICE = 1, MEV_EMULATOR = 2; // libv86 cpu.js MEV_DEVICE, MEV_EMULATOR
@@ -109,8 +110,7 @@ const MEV = {
 		for (const [reason, a, s] of cpu.mem_pending)
 			this.onJs(MEV_EMULATOR, 1, a, s, 0, cpu.mem8.subarray(a, a + s), reason);
 		cpu.mem_pending.length = 0;
-		const q = new URLSearchParams(location.search);
-		const every = Number(q.get("memcheck"));
+		const every = Number(urlGet("memcheck"));
 		if (every > 0)
 			this.checkStart(every);
 		this.setOn(this.needs.size > 0 || every > 0);

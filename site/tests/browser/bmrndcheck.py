@@ -102,7 +102,10 @@ def boot_of(ks, own_sha, rec, cur):
     base = dict(cur) if reuse else {"name": k["name"], "from": None, "disk": False, "rebuilt": False, "k": k.get("sha256"),
                                      "ram": rec.get("ram"), "cmdline": k.get("cmdline", DEFAULT_CMDLINE)}
     disk_ird = cur["i"] if cur["i"] and not cur["ientry"] else None
-    if rec["i"] is None:
+    if not k:
+        # (No listed kernel of rec: its image is booted again with the initrd it has, replay.js replayRun "keep".)
+        ird = (cur["i"], cur["iname"])
+    elif rec["i"] is None:
         ird = (None, None)
     elif own and rec["i"] == own:
         ird = (own, k["initrd"].split("/")[-1])

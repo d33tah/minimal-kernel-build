@@ -523,10 +523,20 @@ def do_rebuild(s, edit, tag):
     from tests.browser.rebuildmap import RBM_AFTER, edit_text, rebuild, shipped_text
     text = shipped_text(s.base).replace(RBM_AFTER, RBM_AFTER + f"int bmrnd_extra(void);\n\nint bmrnd_extra(void)\n{{\n\treturn {edit};\n}}\n\n")
     show_tab(s.page, "source")
-    n = (s.page.evaluate("MKB.image && MKB.image.build ? MKB.image.build.n : 0") or 0) + 1
-    if edit_text(s.page, text, s.problems, tag) and rebuild(s.page, n, s.problems, tag, s.r):
+    # The page numbers its builds of hello (buildmap.js BLD.n); the image running may be the shipped one.
+    n = (s.page.evaluate("(() => { const b = MKB.BLD && MKB.BLD.n && MKB.BLD.n.get('hello'); return typeof b === 'number' ? b : "
+                         "Array.isArray(b) ? b.length : 0; })()") or 0) + 1
+    if not edit_text(s.page, text, s.problems, tag):
+        return False
+    said = []
+    if rebuild(s.page, n, said, tag, s.r):
         s.last_edit = edit
         return True
+    # (Its build number is not the one counted here: the image running tells whether the rebuild booted.)
+    if wait_for(lambda: s.page.evaluate("!!(MKB.image && MKB.image.build) && MKB.GEN.state === 'done' && MKB.GEN.image === MKB.image"), 120):
+        s.last_edit = edit
+        return True
+    s.problems.extend(said)
     return False
 
 

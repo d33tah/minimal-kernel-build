@@ -9,10 +9,10 @@ asmnames.js	174	18ec3779	asmLocal for a chain without DWARF local frames: not re
 asmnames.js	212	091bc534	sometimes: a memory operand naming a 16-bit (or other non-32-bit) base or index register: the suites list 32-bit kernel code almost always; ran in run 43952378680 (its report: a listed line that ran), not in 43872002921, 43925425362 nor 43943538560
 bminit.js	81-83	be37d080	the contextmenu event a touch long press ends with (Android): Playwright's touch emulation sends none after a long press
 bmdata.js	253	ac861e5a	bmTargetText of an unknown kind: bmValid refuses other kinds on load, import and links
-bmdata.js	281	46ffb4ff	This position with no machine or before it runs: only between a kernel load's start and its boot
-bmdata.js	298	9e9b1280	a call stack frame without a function start: frames carry data-fnpa only when a symbol was found
-bmdata.js	306	5905952c	bmDraftAt of a non-element target (a text node): contextmenu and pointer events target elements
-bmdata.js	358	13eac78c	the Page tab's ☆ with no page selected: the page follows EIP from the first pause or step, so selectedPage is -1 only while the first JIT run of a page loaded at full speed has not stopped
+bmdata.js	283	46ffb4ff	This position with no machine or before it runs: only between a kernel load's start and its boot
+bmdata.js	300	9e9b1280	a call stack frame without a function start: frames carry data-fnpa only when a symbol was found
+bmdata.js	308	5905952c	bmDraftAt of a non-element target (a text node): contextmenu and pointer events target elements
+bmdata.js	360	13eac78c	the Page tab's ☆ with no page selected: the page follows EIP from the first pause or step, so selectedPage is -1 only while the first JIT run of a page loaded at full speed has not stopped
 bookmarks.js	139	3bff6978	bmRenderPages without #pages_box: the element is in index.html
 bookmarks.js	147	c9b0b481	a page bookmark beyond the grid (made with more RAM than now): the bookmarks tests keep one RAM size per kernel
 bookmarks.js	185	ab9d9b16	Save in the dialog with no draft: the dialog is open only with a draft

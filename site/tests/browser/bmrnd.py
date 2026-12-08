@@ -54,6 +54,9 @@ FIXED = (
     # The count box picked, a snapshot of a run counted otherwise restored, then a Kernel menu pick: the pick booted
     # with the restored run's box (e9b6bde10, seed 300; a reload booted with the picked one).
     (2, "mark count restore pick"),
+    # A random seed (no ops given): hello-os run to its halted end at 2 MiB with a snapshot there, then at 4 MiB and
+    # a bookmark of that end: it was tied to the 2 MiB snapshot, and its row said the RAM differs (e7af540f4).
+    (536, ""),
 )
 SMALL = ("hello", "hello-os", "minified-linux")
 DEB_I = "debian-6.1-686-initrd"

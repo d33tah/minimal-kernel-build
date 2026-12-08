@@ -6,7 +6,7 @@
 // bookmarks.js's header.
 
 import { hex, PAGE, num } from "./util.js";
-import { image, symbols, pageClass, stepper, emulator, runState, tab, selectedPage, api } from "./page.js";
+import { image, symbols, pageClass, stepper, emulator, emuRam, runState, tab, selectedPage, api } from "./page.js";
 import { jumpHit } from "./jumps.js";
 import { graphNodeAt, selectedNode } from "./graphnav.js";
 import { asmTargetName } from "./asmnames.js";
@@ -274,8 +274,10 @@ function bmDraftLine(path, line) {
 
 // The machine's position: EIP and the stepper's count, the one the Machine
 // tab shows (X2; bookmarks from before X2 have only v86's counter, icount,
-// and show that). A snapshot of this kernel taken at the same v86 counter is
-// tied to it.
+// and show that). A snapshot of this kernel taken at the same v86 counter
+// with this machine's RAM is tied to it (A3s: one of another RAM size, such
+// as a halted end reached at 2 MiB and again at 4 MiB, was tied, and the new
+// bookmark's Restore said its RAM differs on the machine it was made on).
 function bmDraftPos() {
 	if (!stepper || !emulator || runState === "off")
 		return null;
@@ -284,7 +286,7 @@ function bmDraftPos() {
 	const i = pa >= 0 ? stepper.symbolOf(pa) : -1;
 	const sym = i >= 0 ? stepper.symName[i] + (pa > stepper.symStart[i] ? "+" + hex(pa - stepper.symStart[i]) : "") : "";
 	const key = bmKey();
-	const snap = snapshots.find((s) => s.meta && s.meta.icount === icount && key && s.kernelKey === key);
+	const snap = snapshots.find((s) => s.meta && s.meta.icount === icount && key && s.kernelKey === key && s.ram === emuRam);
 	// The run up to here (J4): Replay boots again and replays it to here.
 	const run = runNow();
 	const steps = stepper.steps;

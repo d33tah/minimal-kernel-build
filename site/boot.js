@@ -85,8 +85,11 @@ let destroying = Promise.resolve();
 function urlFollow() {
 	const name = image.from || image.name;
 	const same = (urlGet("kernel") || (kernels[0] && kernels[0].name)) === name;
-	const mem = String(emuRam), loadRam = ramOfLoad(image.hdr, kernels.find((k) => k.name === name) || null);
-	const ird = booted.initrd && !booted.initrd.entry ? booted.initrd.name : null;
+	const entry = kernels.find((k) => k.name === name) || null;
+	const mem = String(emuRam), loadRam = ramOfLoad(image.hdr, entry);
+	// A3s: and "?initrd=" (empty) for a kernel with its own initrd booted without one
+	// (initrd cleared): a reload booted it with its own initrd again.
+	const ird = booted.initrd ? (booted.initrd.entry ? null : booted.initrd.name) : entry && entry.initrd && !image.disk ? "" : null;
 	const memSame = (urlGet("mem") || loadRam) === mem;
 	// (The note is about the first boot after the page loaded.)
 	if (MHEAD.urlInitrd && MHEAD.urlInitrd.boots++ > 0) {

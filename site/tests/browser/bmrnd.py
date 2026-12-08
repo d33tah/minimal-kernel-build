@@ -57,6 +57,12 @@ FIXED = (
     # A random seed (no ops given): hello-os run to its halted end at 2 MiB with a snapshot there, then at 4 MiB and
     # a bookmark of that end: it was tied to the 2 MiB snapshot, and its row said the RAM differs (e7af540f4).
     (536, ""),
+    # A random seed: same.img picked, then debian-6.1-686-initrd (the picked initrd stays), then a reload: it booted with
+    # the kernel's own initrd.img and its note said "this boot has no initrd" (e7ecba312; seed 723 too).
+    (749, ""),
+    # A random seed: debian-6.1-686-initrd, its initrd cleared ("no initrd"), then a reload: it booted with initrd.img
+    # again (e7ecba312: the URL did not say "none").
+    (770, ""),
 )
 SMALL = ("hello", "hello-os", "minified-linux")
 DEB_I = "debian-6.1-686-initrd"
@@ -413,6 +419,10 @@ def op_link(s, tag):
         if "not opened" in said or "could not" in said:
             check_text(said, rec, cur, boot_of(s.ks, s.own_sha, rec, cur), s.problems, tag + " the link's note")
             in_view(p, "bm_status", s.problems, tag + " the link's note")
+        elif "was made with another build of" in said:
+            # (E8: a bookmark of another build of this kernel is placed by function and line.)
+            if not kernel_differs(rec, cur):
+                s.problems.append(f"{tag}: the link of {rec['label']!r} says another build ({said!r}) on {short(cur)} (made on {short(rec)})")
         elif said.startswith("At “"):
             if kernel_differs(rec, cur) or rec["i"] != cur["i"]:
                 s.problems.append(f"{tag}: the link of {rec['label']!r} says {said!r} on {short(cur)} (made on {short(rec)})")
@@ -466,8 +476,11 @@ def op_reload(s, tag):
         return "reload: from disk not kept"
     keep = ["clock", "speed", "count", "ff", "ram", "cmdline"] + ([] if before["rebuilt"] else ["k"])
     if before["i"] and not before["ientry"]:
-        if before["iname"] not in notes or now["i"]:
-            s.problems.append(f"{tag}: a reload after the initrd {before['iname']!r} from disk: {short(now)}, notes {notes[:200]!r}")
+        # (It boots the kernel's own initrd where it has one, else none; the note says which.)
+        own = s.own_sha.get(now["name"])
+        said = "“" + now["iname"] + "”" if now["iname"] else "no initrd"
+        if before["iname"] not in notes or now["i"] != own or "this boot has " + said not in notes:
+            s.problems.append(f"{tag}: a reload after the initrd {before['iname']!r} from disk: {short(now)}, notes {notes[:300]!r}")
     else:
         keep.append("i")
     bad = {k: [before[k], now[k]] for k in keep if before[k] != now[k]}

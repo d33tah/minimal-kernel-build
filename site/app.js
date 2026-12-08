@@ -162,16 +162,19 @@ async function init() {
 		MHEAD.changed();
 	}
 	// A3r: and an initrd from disk named (boot.js urlFollow).
+	// A3s: a kernel with its own initrd boots with that one (it said "no initrd").
 	if (urlGet("initrd")) {
+		const own = wanted.initrd ? "“" + wanted.initrd.split("/").pop() + "”, the initrd " + wanted.name + " comes with" : "no initrd";
 		MHEAD.urlInitrd = { boots: 0, text: "“" + urlGet("initrd") + "” in the URL is an initrd that was picked from disk, and a file from disk " +
-			"is not kept after a reload, so this boot has no initrd. Pick that file again (initrd, Machine tab) to boot with it." };
+			"is not kept after a reload, so this boot has " + own + ". Pick that file again (initrd, Machine tab) to boot with it." };
 		MHEAD.changed();
 	}
 	// ?cmdline= is the command line of the kernel the URL names, and of a
 	// bzImage loaded from disk (A3q: not of other listed kernels).
 	if (urlHas("cmdline") && (!asked || asked === wanted.name))
 		setCmdlineFromUrl(urlGet("cmdline"), wanted.name, true);
-	await loadKernel(wanted, memParam);
+	// "?initrd=" (empty): the kernel named booted without its own initrd (boot.js urlFollow).
+	await loadKernel(wanted, memParam, urlGet("initrd") === "" && (!asked || asked === wanted.name) ? "none" : undefined);
 }
 
 // window.MKB, the page's one global (debug.js).

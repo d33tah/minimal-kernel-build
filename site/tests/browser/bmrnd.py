@@ -38,7 +38,8 @@ import jscov
 from playwright.sync_api import Error as PlaywrightError
 from tests.browser.bmapply import RUNNING, click_row, status, step_n
 from tests.browser.bmfollow import advice, booted, file_of, follow, landed, pause, steps_of
-from tests.browser.bmrndcheck import check_disk_note, check_rows, check_text, boot_of, in_view, kernel_differs, listed, machine, short, shipped_entry
+from tests.browser.bmrndcheck import check_disk_note, check_rows, check_text, boot_of, in_view, kernel_differs, listed, machine, restore_parts, \
+    short, shipped_entry
 from tests.browser.common import PHONE, bm_close_menu, bm_open_list, bm_state, report, show_tab, snap_click, wait_for
 from tests.browser.rndops import initrd_file
 
@@ -413,16 +414,23 @@ def op_snaprestore(s, tag):
     if not s.page.locator(sel + " button.restore:not([disabled])").count():
         return None
     cell = s.page.evaluate("(s) => document.querySelector(s + ' td[data-label=\"kernel, RAM\"]').textContent", sel)
+    cur = s.cur()
+    show_tab(s.page, "snapshots")
     snap_click(s.page, sel + " button.restore", s.phone)
     wait_for(lambda: re.search(r"^Restored|failed|cannot", s.page.inner_text("#snap_status") or ""), 60, 0.2)
     s.page.wait_for_timeout(800)
     said = s.page.inner_text("#snap_status")
     in_view(s.page, "snap_status", s.problems, tag + " the Snapshots tab's Restore")
     name = cell.rsplit(", ", 1)[0]
+    # (Its button is on for a snapshot of this kernel; one of other RAM or initrd says why it does not restore.)
+    want = restore_parts(rec, cur)
     if said.startswith("Restored") and f"({name})" not in said:
         s.problems.append(f"{tag}: the Snapshots tab's Restore of {rec['label']!r} says {said!r} (want the kernel as its row names it: {name!r})")
-    elif not said.startswith("Restored"):
-        s.problems.append(f"{tag}: the Snapshots tab's Restore of {rec['label']!r}, offered on this machine, says {said!r}")
+    if said.startswith("Restored") != (not want):
+        s.problems.append(f"{tag}: the Snapshots tab's Restore of {rec['label']!r} says {said!r}, and {sorted(want) or 'nothing'} keeps it "
+                          f"from restoring here (record {short(rec)}, machine {short(cur)})")
+    elif want:
+        check_text(said, rec, cur, boot_of(s.ks, s.own_sha, rec, cur), s.problems, tag + " the Snapshots tab's Restore")
     return rec["label"] + ": " + said[:80]
 
 

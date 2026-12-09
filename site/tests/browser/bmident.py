@@ -29,7 +29,7 @@ PHONE_WIDE = dict(viewport={"width": 844, "height": 390}, device_scale_factor=2,
 
 
 def in_view(got):
-    return bool(got) and got["top"] >= got["head"] - 1 and got["bottom"] <= got["height"] + 1
+    return bool(got) and got["top"] >= max(got["head"], 0) - 1 and got["bottom"] <= got["height"] + 1
 
 
 def deb_from_disk(page, base, ird):
@@ -96,25 +96,33 @@ def ta_debinitrd(browser, base, problems, r):
 def ta_snaprestore(browser, base, problems, r):
     """A3t item 2 (verifier h8 snapcol, D2): at 844x390, light and dark, a
     snapshot of the minified Linux's bytes from disk as mini.bin seen on
-    hello: the Snapshots tab's row Switch, then the row's Restore and Replay.
+    hello (three, the lowest row used): the Snapshots tab's row Switch, then
+    the row's Restore and Replay.
     Each status line is in view below the sticky header, and the Restore's
     names the kernel as the row does (109c2558a: "Restored ... (mini.bin)."
-    at top -148, header 107)."""
-    for scheme in ("light", "dark"):
-        ctx = browser.new_context(**PHONE_WIDE, color_scheme=scheme, service_workers="block")
+    at top -148, header 107). Also at 390x844, where the header scrolls away
+    (7213c6cad: bmrnd seed 4083, the Restore's line at -331 with the
+    header's bottom at -564 was taken for in view)."""
+    phone = dict(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+    for scheme, kw in (("light", PHONE_WIDE), ("dark", PHONE_WIDE), ("390x844 light", phone)):
+        ctx = browser.new_context(**kw, color_scheme=scheme.split()[-1], service_workers="block")
         try:
             page = ctx.new_page()
             opened(page, f"{base}/index.html?kernel=hello&paused=1&mips=10", "hello")
             booted(page, lambda: page.set_input_files("#file", file_of(base, f"kernels/{MINI}/bzImage", "mini.bin")))
             pause(page)
-            step_n(page, 1500)
-            b = mark(page, "mini.bin snap", True)
-            sid = b["t"]["snap"]
-            wait_for(lambda: page.evaluate("(id) => (MKB.snapshots.find((x) => x.id === id) || {}).where === 'stored'", sid), 60)
+            # (Three snapshots: the row used is the lowest, far below the status line on a phone.)
+            sids = []
+            for i in range(3):
+                step_n(page, 1500 if i == 0 else 500)
+                sids.append(mark(page, f"mini.bin snap {i + 1}", True)["t"]["snap"])
+            wait_for(lambda: page.evaluate("(ids) => ids.every((id) => (MKB.snapshots.find((x) => x.id === id) || {}).where === 'stored')", sids), 60)
             opened(page, f"{base}/index.html?kernel=hello&paused=1&mips=10", "hello")
             show_tab(page, "snapshots")
+            wait_for(lambda: page.locator("#snapshots button.snapswitch").count() >= 3, 30)
+            sid = page.evaluate("""(ids) => ids.map((id) => [id, document.querySelector(`#snapshots tr[data-id='${id}']`).getBoundingClientRect().top])
+              .sort((x, y) => y[1] - x[1])[0][0]""", sids)
             sel = f"#snapshots tr[data-id='{sid}']"
-            wait_for(lambda: page.locator(sel + " button.snapswitch").count() > 0, 30)
             got = {}
             booted(page, lambda: snap_click(page, sel + " button.snapswitch", True))
             wait_for(lambda: (page.text_content("#snap_status") or "").startswith("Switched to"), 60)

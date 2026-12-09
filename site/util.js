@@ -45,7 +45,9 @@ function statusInView(id) {
 		const el = $(id), bar = document.querySelector(".top");
 		if (!el || !bar || !el.getClientRects().length)
 			return;
-		const head = bar.getBoundingClientRect().bottom, r = el.getBoundingClientRect();
+		// (The header is sticky only on a wide window: on a phone it scrolls
+		// away and its bottom is above the window, 0 is the edge.)
+		const head = Math.max(0, bar.getBoundingClientRect().bottom), r = el.getBoundingClientRect();
 		if (r.top < head || r.bottom > innerHeight) {
 			el.style.scrollMarginTop = Math.ceil(head) + 8 + "px";
 			el.scrollIntoView({ block: "start" });

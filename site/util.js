@@ -35,5 +35,23 @@ function httpWhy(resp) {
 	return resp.headers.get("X-MKB-Offline") ? "not available offline yet (open it once while online)" : "HTTP " + resp.status;
 }
 
+// A status line an action wrote (id), scrolled into view below the sticky
+// header where its tab is shown, on the next frame (once it is drawn). A3r,
+// A3t: the Snapshots tab's lines are above its table, and after a row's
+// Switch, Restore or Replay further down they were out of view (at 844x390
+// under the header).
+function statusInView(id) {
+	requestAnimationFrame(() => {
+		const el = $(id), bar = document.querySelector(".top");
+		if (!el || !bar || !el.getClientRects().length)
+			return;
+		const head = bar.getBoundingClientRect().bottom, r = el.getBoundingClientRect();
+		if (r.top < head || r.bottom > innerHeight) {
+			el.style.scrollMarginTop = Math.ceil(head) + 8 + "px";
+			el.scrollIntoView({ block: "start" });
+		}
+	});
+}
+
 export { V86_KERNEL_ADDR, PAGE, V86_INITRD_ADDR, VERSION, withV, $, hex, kib, num, h8, h4, asciiOf, esc,
-	escHtml, httpWhy };
+	escHtml, httpWhy, statusInView };

@@ -133,7 +133,7 @@ const noDebugger = () => (emulator && emuReady && !stepper ? "The debugger is of
 // stand-in is provided the same way. An entry is undefined until provided.
 const API_ENTRIES = {
 	// The emulated machine: boot, load a kernel, CPU and clock, snapshots.
-	machine: ["boot", "loadKernel", "loadCancel", "bootWithInitrd", "useImage", "diskName", "diskFresh", "currentPhys", "clockMips", "flushScreen", "FLAG_BITS",
+	machine: ["boot", "loadKernel", "loadCancel", "bootWithInitrd", "useImage", "diskName", "diskFresh", "diskNote", "currentPhys", "clockMips", "flushScreen", "FLAG_BITS",
 		"v86Restore", "snapKernelKey", "snapKeyDone", "snapWorker"],
 	// Guest memory and the Memory tab's map and grid.
 	memory: ["drawMaps", "drawGrid", "pageAt", "pageLabel", "symbolsInPage", "memCellStyle", "MMAP"],

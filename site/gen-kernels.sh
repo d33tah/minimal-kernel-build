@@ -29,7 +29,9 @@ cd "$(dirname "$0")"
 		[ -f "$src/disasm.json" ] && extra="$extra, \"disasm\": \"$src/disasm.json\""
 		[ -f "$src/src/index.json" ] && extra="$extra, \"src\": \"$src/src/\""
 		[ -f "$src/dwarf/index.json" ] && extra="$extra, \"dwarf\": \"$src/dwarf/\""
-		[ -f "$d/initrd.img" ] && extra="$extra, \"initrd\": \"$d/initrd.img\""
+		# "initrd_sha256": its bytes, so an initrd from disk with them is known
+		# as this entry's own (filekey.js rdEntryOf: two entries of one bzImage).
+		[ -f "$d/initrd.img" ] && extra="$extra, \"initrd\": \"$d/initrd.img\", \"initrd_sha256\": \"$(sha256sum "$d/initrd.img" | cut -d' ' -f1)\""
 		# Per-kernel defaults (label, cmdline, ram): kernels/<name>/meta.json,
 		# a flat JSON object whose members are copied into the entry.
 		meta=$d/meta.json

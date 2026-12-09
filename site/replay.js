@@ -33,7 +33,7 @@
 // another is in the log (A3k: { at, t, clock }), and a replay makes it.
 
 import { CLOCK, GUEST } from "./clock.js";
-import { VERSION } from "./util.js";
+import { VERSION, statusInView } from "./util.js";
 import { controller } from "./ui.jsx";
 import { emulator, stepper, runState, image, booted, emuRam, prefSpeed, startPaused, kernels, setPrefSpeed,
 	setStartPaused, setCounting, noDebugger, api, provide } from "./page.js";
@@ -711,6 +711,7 @@ function runStatus(text, state) {
 	RUN.replay = state || "";
 	RUN.said++;
 	renderRunInfo(true);
+	statusInView("run_status");
 }
 
 // The run box (Snapshots tab) and the Machine tab's guest input line;

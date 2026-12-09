@@ -36,7 +36,7 @@
 // snaprecord.js's, the diff snapdiff.js's.
 
 import { CLOCK, GUEST, realNow } from "./clock.js";
-import { kib, hex } from "./util.js";
+import { kib, hex, statusInView } from "./util.js";
 import { controller } from "./ui.jsx";
 import { image, stepper, emulator, emuReady, emuRam, counting, runState, selectedPage, setCounting,
 	setCountNote, tab, kernels, api, provide } from "./page.js";
@@ -44,7 +44,7 @@ import { jitPending, jitFlush, ffStop, ffUnsaved } from "./fastforward.js";
 import { v86ResetHidden, v86Restore } from "./cpustate.js";
 import { inputReset, INPUT, inputRestore } from "./replay.js";
 import { REV, RESTORED_WHY, revReset } from "./reverse.js";
-import { snapKernelKey, snapKeyWait, kernelFiles, rdMachine, rdWant, rdSwitchBoot, rdSwitchCant, rdOfSnap, rdListed } from "./filekey.js";
+import { snapKernelKey, snapKeyWait, kernelFiles, rdMachine, rdWant, rdSwitchBoot, rdSwitchCant, rdOfSnap, rdListed, rdLoads } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { snapWorker, SNAP_STORE, SNAP_DB, snapRecord, snapshots, snapKernelName, snapCountText, snapRun, snapById,
 	snapDepth, SNAP_DELTA_MAX, snapMeta, SNAP_LZ4_LEVEL, MAX_SNAPSHOTS, snapPagesText, snapFmtSize, snapBlob,
@@ -75,10 +75,11 @@ const snapsListed = () => snapListed;
 // its text is the one before (as the element's textContent was).
 const SNAP = controller({ status: "", said: 0, restored: "", ready: false, saving: false, editing: null, delArmed: false });
 
-// The status line says text (drawn with the next changed()).
+// The status line says text (drawn with the next changed()), in view.
 function snapNote(text) {
 	SNAP.status = text;
 	SNAP.said++;
+	statusInView("snap_status");
 }
 
 function snapSay(text) {
@@ -96,6 +97,7 @@ function snapReady(v) {
 // A file's hash is there: what waited for it is drawn (also the run's
 // stop, kept or compared under it).
 function snapKeyDone() {
+	api.machine.diskNote();
 	renderSnapshots();
 	api.show.updateDebugUi();
 }
@@ -444,7 +446,8 @@ async function restoreSnapshot(s) {
 		if (runState === "paused" || runState === "stepped")
 			api.step.afterStop();
 		SNAP.restored = s.id;
-		snapSay("Restored “" + s.name + "” (" + s.kernel + ").");
+		// A3t: its kernel as its row says it (a bzImage from disk with a listed kernel's bytes names that kernel).
+		snapSay("Restored “" + s.name + "” (" + rdLoads(s.kernel, s.kernelKey).said + ").");
 		if (selectedPage >= 0)
 			api.show.inspect();
 	} catch (e) {
@@ -583,42 +586,27 @@ function snapSwitchWhy(s) {
 	return rdSwitchCant({ ...rdOfSnap(s), noun: "“" + s.name + "”" }, k);
 }
 
-// A3r: what a row's Switch says is in view. The status line is above the
-// table, and after the Switch of a row further down it was out of view (at
-// 844x390 under the sticky header).
-function snapSayShown(text) {
-	snapSay(text);
-	requestAnimationFrame(() => {
-		const el = document.getElementById("snap_status"), head = document.querySelector(".top").getBoundingClientRect().bottom;
-		const r = el.getBoundingClientRect();
-		if (el.getClientRects().length && (r.top < head || r.bottom > innerHeight)) {
-			el.style.scrollMarginTop = Math.ceil(head) + 8 + "px";
-			el.scrollIntoView({ block: "start" });
-		}
-	});
-}
-
 function snapSwitch(s) {
 	const why = snapSwitchWhy(s);
 	if (why) {
-		snapSayShown(why + ".");
+		snapSay(why + ".");
 		return;
 	}
 	const k = snapEntry(s), rec = rdOfSnap(s);
 	const want = rdWant(rec, k);
 	addRam(s.ram);
 	if (rdSwitchBoot(rec, k, "").reuse) {
-		snapSayShown("Booting " + image.name + (want === "none" ? " without an initrd" : " with its own “" + rec.initrd + "”") + " at " + kib(s.ram) + " of RAM...");
+		snapSay("Booting " + image.name + (want === "none" ? " without an initrd" : " with its own “" + rec.initrd + "”") + " at " + kib(s.ram) + " of RAM...");
 		api.machine.bootWithInitrd(k, want, s.ram);
 		return;
 	}
 	setSettings({ kernel: k.name });
 	const going = "Switching to " + k.name + " with " + kib(s.ram) + "...";
-	snapSayShown(going);
+	snapSay(going);
 	// A3f: the line said "Switching to..." after the switch was done.
 	api.machine.loadKernel(k, String(s.ram), want).then(() => {
 		if (SNAP.status === going && image && image.name === k.name && emuRam === s.ram)
-			snapSayShown("Switched to " + k.name + " with " + kib(s.ram) + ": “" + s.name + "” can be restored on its row.");
+			snapSay("Switched to " + k.name + " with " + kib(s.ram) + ": “" + s.name + "” can be restored on its row.");
 	}).catch((e) => {
 		setStatus(String(e));
 		snapSay("Switching to " + k.name + " failed: " + ((e && e.message) || e) + ".");
@@ -689,7 +677,7 @@ function snapRow(s) {
 			s.meta ? "instruction " + snapCountText(s.meta) + ", " + (s.meta.sym || "EIP " + hex(s.meta.eip)) : "",
 			match === "build" ? s.kernel + ", " + kib(s.ram) + ", " + snapOfBuild(s) :
 				(match === "other" ? snapOtherOf(s) : "") +
-				(s.build && match === "match" ? s.build : s.kernel) + ", " + kib(s.ram),
+				(s.build && match === "match" ? s.build : rdLoads(s.kernel, s.kernelKey).said) + ", " + kib(s.ram),
 			snapFmtSize(s.size) + (s.where === "stored" ? ", stored" : ", in memory only") + (s.delta ? "; delta of #" +
 				((snapById(s.delta.base) || {}).seq || "?") + ": " + snapPagesText(s.delta.pages) : ""),
 			s.raw.toLocaleString("en") + (s.delta && s.full ? " (full state " + s.full.toLocaleString("en") + ")" : ""),

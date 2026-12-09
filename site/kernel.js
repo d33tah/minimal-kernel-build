@@ -4,8 +4,8 @@
 
 import { kib, withV, httpWhy } from "./util.js";
 import { image, setImage, setSymbols, setDisasm, initrd, setInitrd, kernels, emulator, emuRam, api, provide } from "./page.js";
-import { dbgUseShards, dbgFresh } from "./dbginfo.js";
-import { srcUseShipped, srcFresh } from "./srctext.js";
+import { DBG, dbgUseShards, dbgFresh } from "./dbginfo.js";
+import { SRC, srcUseShipped, srcFresh, srcChanged } from "./srctext.js";
 import { MHEAD, setSettings, ramHas, setStatus } from "./machtab.js";
 import { ramForInitrd, initrdNote, showImported, restoreImported, restoreCmdline, analyzeInitrd } from "./symimport.js";
 import { renderSnapshots } from "./snapshots.js";
@@ -13,7 +13,7 @@ import { ram, parseHeader, showHeader, ramOfLoad } from "./header.js";
 import { drawMaps } from "./memview.js";
 import { syncSrcToggle } from "./debugui.js";
 import { boot } from "./boot.js";
-import { sha256Hex, rdShipped } from "./filekey.js";
+import { rdDiskEntry } from "./filekey.js";
 
 function reportError(err) {
 	setStatus("Emulator error: " + err + (image ? " (" + image.name + ", " + kib(ram()) + " RAM)" : ""));
@@ -37,11 +37,8 @@ function useImage(name, buffer, memFromUrl, syms, disk = false) {
 	const bytes = new Uint8Array(buffer);
 	if (MHEAD.urlMiss && MHEAD.urlMiss.kernel !== name)
 		MHEAD.urlMiss = null;
-	const k = disk ? diskEntry : null;
-	MHEAD.diskSame = k ? "“" + name + "” has the bytes of the listed kernel " + k.name + ". A bzImage from disk runs without symbols, DWARF, " +
-		"C source and the fast-forward to the kernel entry: pick " + k.name + " in the Kernel menu to run it with them." : "";
-	MHEAD.changed();
 	setImage({ name, bytes, hdr: parseHeader(bytes), ...(disk ? { disk: true } : {}) });
+	diskNote();
 	setSymbols(syms || null);
 	setSettings({ ram: memFromUrl || ramOfLoad(image.hdr, null) });
 	ramForInitrd(); // keeps a loaded initrd: v86 needs RAM above 64 MiB + its size
@@ -213,27 +210,48 @@ function bootFromDisk(f) {
 	return bootFromDiskSteps(f, loadStep()).catch(loadEnded);
 }
 
-// A bzImage from disk has no disassembly, C source or DWARF. A3r: one with
-// the bytes of a listed kernel's shipped bzImage (kernels.json "sha256")
-// runs without them too, and the texts say to pick that kernel for them
-// (they said to import its unstripped vmlinux, which comes with no listed
-// kernel); so does the Machine tab (useImage).
-let diskEntry = null;
-async function diskFresh(buffer) {
-	const sha = await sha256Hex(buffer);
-	diskEntry = sha ? rdShipped("sha256:" + sha, null) : null;
-	const pick = diskEntry ? "; this file has the bytes of " + diskEntry.name + ": pick " + diskEntry.name + " in the Kernel menu (Machine tab) for its " : "";
+// A bzImage from disk has no disassembly, C source or DWARF (diskNote says
+// what to do).
+function diskFresh() {
 	setDisasm(null);
-	srcFresh(null, "no C source for a bzImage from disk" + (pick ? pick + "C source" : ""));
-	dbgFresh(null, "no debug info for a bzImage from disk" + (pick ? pick + "debug info" : ": import its unstripped vmlinux for file:line"));
+	srcFresh(null, DISK_NO_SRC);
+	dbgFresh(null, DISK_NO_DBG + ": import its unstripped vmlinux for file:line");
 	syncSrcToggle();
+}
+
+// A3r: a bzImage from disk with the bytes of a listed kernel's shipped one
+// (kernels.json "sha256") runs without those too, and the Machine tab and
+// the Debugger's and Source tab's reasons say to pick that kernel for them
+// (they said to import its unstripped vmlinux, which comes with no listed
+// kernel). A3t: which listed kernel is decided with the initrd and command
+// line loaded (filekey.js rdDiskEntry), each time one of them or a file's
+// hash changes (useImage, boot.js, snapshots.js snapKeyDone).
+const DISK_NO_SRC = "no C source for a bzImage from disk", DISK_NO_DBG = "no debug info for a bzImage from disk";
+function diskNote() {
+	const k = rdDiskEntry(), name = image ? image.name : "";
+	const said = k ? "“" + name + "” has the bytes of the listed kernel " + k.name + ". A bzImage from disk runs without symbols, DWARF, " +
+		"C source and the fast-forward to the kernel entry: pick " + k.name + " in the Kernel menu to run it with them." : "";
+	if (said !== MHEAD.diskSame) {
+		MHEAD.diskSame = said;
+		MHEAD.changed();
+	}
+	// (Not over the reasons of debug info or source imported for it.)
+	const pick = k ? "; this file has the bytes of " + k.name + ": pick " + k.name + " in the Kernel menu (Machine tab) for its " : "";
+	const src = DISK_NO_SRC + (pick ? pick + "C source" : ""), dbg = DISK_NO_DBG + (pick ? pick + "debug info" : ": import its unstripped vmlinux for file:line");
+	if (!image || !image.disk || (SRC.why === src && DBG.why === dbg))
+		return;
+	if (SRC.mode === null && SRC.why.startsWith(DISK_NO_SRC))
+		SRC.why = src;
+	if (DBG.mode === null && DBG.why.startsWith(DISK_NO_DBG))
+		DBG.why = dbg;
+	srcChanged(); // (the debug info's listeners too)
 }
 
 async function bootFromDiskSteps(f, step) {
 	const name = diskName(f.name);
 	api.source.srcKernelSwitch(name);
 	const buffer = await step(f.arrayBuffer());
-	await step(diskFresh(buffer));
+	diskFresh();
 	useImage(name, buffer, undefined, undefined, true);
 	// A3q: the Kernel menu shows it (it showed the listed kernel picked last,
 	// and picking that one did nothing), and Rebuild is said for it (its
@@ -248,7 +266,7 @@ async function bootFromDiskSteps(f, step) {
 }
 
 // The page API's entries of this module (page.js).
-provide({ loadKernel, loadCancel, bootWithInitrd, useImage, diskName, diskFresh });
+provide({ loadKernel, loadCancel, bootWithInitrd, useImage, diskName, diskFresh, diskNote });
 
-export { LOAD_GONE, DISK_SUFFIX, diskName, diskFresh, loadStep, loadKernel, loadCancel, bootWithInitrd, useImage, loadSymbols, loadDisasm, shippedDebugFor,
+export { LOAD_GONE, DISK_SUFFIX, diskName, diskFresh, diskNote, loadStep, loadKernel, loadCancel, bootWithInitrd, useImage, loadSymbols, loadDisasm, shippedDebugFor,
 	chooseKernel, chooseRam, bootFromDisk };

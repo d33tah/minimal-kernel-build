@@ -7,6 +7,7 @@
 import { image, initrd, booted, kernels, emuRam, noDebugger, api } from "./page.js";
 import { imageLabel, RB_SUFFIX } from "./buildmap.js";
 import { rdFromKey, rdFamily, recDiff, recSay } from "./recdiff.js";
+import { DEFAULT_CMDLINE, cmdline } from "./machtab.js";
 
 async function sha256Hex(bytes) {
 	if (!(window.crypto && crypto.subtle))
@@ -125,13 +126,35 @@ function rdSwitchCant(rec, k) {
 	return !d.length ? "" : recSay(d, rec, boot, true) + ((m.entry !== k.name || m.rebuilt) && d.includes("initrd") ? ", then use its Switch again" : "");
 }
 
-// The listed kernel whose shipped bzImage has the bytes of kKey (kernels.json
-// "sha256"), or null; of two entries of one bzImage, the one whose own
-// initrd is ird (or without one).
-function rdShipped(kKey, ird) {
+// The listed entry a kernel's files are, or null: the one whose shipped
+// bzImage has the bytes of kKey (kernels.json "sha256"). Of two entries of
+// one bzImage (debian-6.1-686 and debian-6.1-686-initrd), the one whose own
+// initrd is ird ({ name, key }: by its bytes, kernels.json "initrd_sha256",
+// else by its name), else one without an initrd of its own; then the one of
+// the command line given. A3t: the Machine tab's note on a bzImage from disk
+// decided before an initrd was picked and ignored it ("pick debian-6.1-686"
+// with -initrd's initrd.img loaded, while a bookmark made there said
+// -initrd); the note, a record's row, its Switch and what that loads all
+// come from this function now.
+function rdEntryOf(kKey, ird, cmdline = null) {
 	const sha = typeof kKey === "string" && kKey.startsWith("sha256:") ? kKey.slice(7) : "";
 	const ks = sha ? kernels.filter((k) => k.sha256 === sha) : [];
-	return ks.find((k) => rdOwn(k) === (ird || null)) || ks.find((k) => !k.initrd) || ks[0] || null;
+	const isOwn = (k) => !!ird && !!k.initrd && (k.initrd_sha256 && /^sha256:/.test(ird.key || "") ? ird.key === "sha256:" + k.initrd_sha256 : ird.name === rdOwn(k));
+	const mine = ks.filter(isOwn), bare = ks.filter((k) => !k.initrd);
+	const pool = mine.length ? mine : bare.length ? bare : ks;
+	return pool.find((k) => cmdline !== null && (k.cmdline || DEFAULT_CMDLINE) === cmdline) || pool[0] || null;
+}
+
+// The listed entry the files loaded now are (the next boot's: the Machine
+// tab's kernel, initrd and command line), where the kernel is a bzImage from
+// disk; null for a listed or rebuilt kernel, or while a file's hash is computed.
+function rdDiskEntry() {
+	if (!image || !image.disk)
+		return null;
+	const kKey = fileKey(image).key, iKey = initrd ? fileKey(initrd).key : null;
+	if (!kKey || (initrd && !iKey))
+		return null;
+	return rdEntryOf(kKey, initrd ? { name: initrd.name, key: iKey } : null, cmdline());
 }
 
 // A bookmark, a snapshot and a recorded run as records (own: the initrd
@@ -141,7 +164,7 @@ function rdShipped(kKey, ird) {
 function rdRec(kernelName, key, build) {
 	const r = rdFromKey(kernelName, key), rebuilt = r.kernel.includes(RB_SUFFIX);
 	let k = rdListed(r.kernel.replace(RB_SUFFIX, ""));
-	if (!k && !rebuilt && (k = rdShipped(r.kKey, r.initrd)))
+	if (!k && !rebuilt && (k = rdEntryOf(r.kKey, r.initrd ? { name: r.initrd, key: r.iKey } : null)))
 		r.kernel = k.name;
 	return { ...r, own: rdOwn(k), entry: k ? k.name : null, build: build || "", rebuilt };
 }
@@ -157,5 +180,5 @@ const rdOfBm = (b) => rdRec(b.kernel, b.kernelKey, b.build);
 const rdOfSnap = (s) => ({ ...rdRec(s.kernel, s.kernelKey, s.build), ram: s.ram });
 const rdOfRun = (run) => ({ ...rdRec(run.kernel + (run.initrd ? " + " + run.initrd : ""), run.kernelKey, run.kernelBuild), noun: "the run" });
 
-export { sha256Hex, kernelFiles, snapKernelKey, snapKeyWait, keyIsBytes, rdListed, rdOwn, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdSwitchCant, rdShipped,
+export { sha256Hex, kernelFiles, snapKernelKey, snapKeyWait, keyIsBytes, rdListed, rdOwn, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdSwitchCant, rdDiskEntry,
 	rdLoads, rdOfBm, rdOfSnap, rdOfRun };

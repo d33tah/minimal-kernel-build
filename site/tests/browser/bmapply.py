@@ -692,9 +692,10 @@ def suite_bmapply(ctx):
     from tests.browser.bmcarry import CARRY_CASES
     from tests.browser.bmentry import ENTRY_CASES
     from tests.browser.bmfollow import FOLLOW_CASES
+    from tests.browser.bmident import IDENT_CASES
     from tests.browser.bmwhen import WHEN_CASES
     # MKB_BMAPPLY_ONLY: these cases (by name, comma separated).
     only = [x for x in os.environ.get("MKB_BMAPPLY_ONLY", "").split(",") if x]
     cases = (ba_walk, ba_ram, ba_gone, ba_switch, ba_links, ba_replay, ba_samename, ba_owninitrd, ba_rebuilt, ba_import, ba_reload, ba_nostore,
-             ba_layout, ba_race, ba_fngone) + FOLLOW_CASES + WHEN_CASES + ENTRY_CASES + CARRY_CASES + AFTER_CASES
+             ba_layout, ba_race, ba_fngone) + FOLLOW_CASES + WHEN_CASES + ENTRY_CASES + CARRY_CASES + AFTER_CASES + IDENT_CASES
     return run_cases(ctx, "bmapply", tuple(c for c in cases if not only or c.__name__ in only))

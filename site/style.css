@@ -994,6 +994,15 @@ button.bmadd { font: inherit; white-space: nowrap; }
 .covbm { display: flex; align-items: center; gap: 0.1rem; justify-content: flex-end; }
 #panel_debugger h3 button.bmadd { font-size: 0.85rem; padding: 0 0.4rem; }
 .rbmenu { overflow-y: auto; overscroll-behavior: contain; }
+/* A3t: where the menu is short, the bookmarks list scrolls inside it and the
+   rest stays in view (at 844x390 Export and Import were cut at its edge). */
+.rbmenu > *, .bmbox > * { flex-shrink: 0; }
+.rbmenu > .bmbox { flex-shrink: 1; min-height: 0; }
+.bmbox > .bmlist { flex-shrink: 1; min-height: 4.5rem; overflow-y: auto; overscroll-behavior: contain; }
+/* A short, wide window (a phone on its side): the menu beside the toggle, the window's whole height. */
+@media (max-height: 500px) and (min-width: 600px) {
+	.rbmenu { bottom: 0; right: calc(100% + 8px); }
+}
 .bmopen { text-align: left; min-height: 36px; }
 .bmbox { display: flex; flex-direction: column; gap: 0.35rem; width: min(21rem, calc(100vw - 34px)); }
 .bmbox[hidden] { display: none; }

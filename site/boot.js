@@ -8,7 +8,7 @@ import { withV, $, V86_KERNEL_ADDR, V86_INITRD_ADDR, kib } from "./util.js";
 import { wasmPatchError, setWasmPatchError, image, setStepper, setEmuReady, setRunState, emulator, setUsedPages,
 	setChangedPages, setEmuRam, initrd, booted, setBooted, setEmulator, emuRam, stepper, prefSpeed, setEntryPhase,
 	setCounting, setCountStart, startPaused, disasm, setStartPaused, kernels,
-	provide } from "./page.js";
+	api, provide } from "./page.js";
 import { patchV86Wasm } from "./v86patch.js";
 import { Stepper } from "./stepper.js";
 import { graphReset } from "./graph.js";
@@ -161,6 +161,8 @@ async function boot() {
 		if (!clockMips())
 			CLOCK.set(false, null);
 		setBooted({ image, initrd, cmdline: cmdline(), ff: ffNextBoot() });
+		// (A bzImage from disk: which listed kernel its files are, with this initrd.)
+		api.machine.diskNote();
 		urlFollow();
 		setEmulator(new V86({
 			memory_size: emuRam,

@@ -746,13 +746,13 @@ function bmChanged() {
 		graphTick();
 }
 
-// The menu grows upward from the toggle: it may take the room above it.
+// The menu grows upward from its bottom edge (above the toggle, or beside
+// it in a short window: style.css): it may take the room above that.
 function bmMenuFit() {
 	const m = $("runbadge_menu");
 	if (m.hidden)
 		return;
-	const top = $("runbadge_toggle").getBoundingClientRect().top;
-	m.style.maxHeight = Math.max(160, top - 14) + "px";
+	m.style.maxHeight = Math.max(160, m.getBoundingClientRect().bottom - 8) + "px";
 }
 
 function bmListOpen(open) {

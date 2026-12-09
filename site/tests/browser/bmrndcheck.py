@@ -205,6 +205,7 @@ def check_rows(page, recs, cur, ks, own_sha, problems, tag, phone=False):
             problems.append(f"{t}: listed under {row['group']!r}, and its files {'differ' if files else 'are this machine'}s "
                             f"(record {short(rec)}, machine {short(cur)})")
         boot = boot_of(ks, own_sha, rec, cur)
+        check_names(row, rec, cur, ks, own_sha, problems, t)
         reasons = REASON_SPLIT.split(row["why"]) if row["why"] else []
         for x in reasons + [b["title"] for b in (row["sw"], row["restore"], row["replay"]) if b]:
             check_text(x, rec, cur, boot, problems, t)
@@ -229,6 +230,34 @@ def check_rows(page, recs, cur, ks, own_sha, problems, tag, phone=False):
             if named != want:
                 problems.append(f"{t}: “Not for this machine” names {sorted(named)}, and {sorted(want)} differ: {not_here!r}")
     return rows
+
+
+NOTE_JS = "(document.getElementById('disk_same_note') || {}).textContent || ''"
+
+
+def check_disk_note(page, cur, ks, own_sha, problems, tag):
+    """A3t: a bzImage from disk with a listed kernel's bytes: the Machine tab's note names that kernel (of two of
+    one bzImage, the one whose own initrd the machine has); one with no listed kernel's bytes, none."""
+    if not cur["disk"]:
+        return
+    k, note = shipped_entry(ks, cur, own_sha), page.evaluate(NOTE_JS)
+    if k and f"pick {k['name']} in the Kernel menu" not in note:
+        problems.append(f"{tag}: {cur['name']!r} from disk ({short(cur)}) has the bytes of {k['name']}, and the Machine tab's note says {note!r}")
+    if not k and "pick " in note:
+        problems.append(f"{tag}: {cur['name']!r} from disk has no listed kernel's bytes, and the Machine tab's note says {note!r}")
+
+
+def check_names(row, rec, cur, ks, own_sha, problems, t):
+    """A3t: the row of a bookmark made on a bzImage from disk names the listed kernel of its bytes, and its Switch
+    loads that kernel (a plant that named the file went through)."""
+    k = shipped_entry(ks, rec, own_sha) if rec["disk"] else None
+    if not k or row["group"] == "this":
+        return
+    if k["name"] != rec["name"] and f"with the bytes of {k['name']}" not in row["what"]:
+        problems.append(f"{t}: made on {rec['name']!r} from disk with the bytes of {k['name']}, and its row says {row['what']!r}")
+    title = row["sw"]["title"] if row["sw"] else ""
+    if title.startswith("Load ") and kernel_differs(rec, cur) and not re.match(rf"Load {re.escape(k['name'])}( \+ [^ ]+)? \(", title):
+        problems.append(f"{t}: made on {rec['name']!r} from disk with the bytes of {k['name']}, and its Switch says {title!r}")
 
 
 def in_view(page, el, problems, tag):

@@ -38,7 +38,7 @@ import jscov
 from playwright.sync_api import Error as PlaywrightError
 from tests.browser.bmapply import RUNNING, click_row, status, step_n
 from tests.browser.bmfollow import advice, booted, file_of, follow, landed, pause, steps_of
-from tests.browser.bmrndcheck import check_rows, check_text, boot_of, in_view, kernel_differs, listed, machine, short
+from tests.browser.bmrndcheck import check_disk_note, check_rows, check_text, boot_of, in_view, kernel_differs, listed, machine, short, shipped_entry
 from tests.browser.common import PHONE, bm_close_menu, bm_open_list, bm_state, report, show_tab, snap_click, wait_for
 from tests.browser.rndops import initrd_file
 
@@ -71,12 +71,14 @@ VIEWS = (("390x844", PHONE), ("844x390", dict(viewport={"width": 844, "height": 
 RAMS = (2097152, 4194304, 18874368, 33554432)
 # (op, weight)
 OPS = (("pick", 6), ("ram", 2), ("initrd", 3), ("disk", 3), ("step", 3), ("mark", 7), ("restore", 4), ("replay", 4), ("switch", 4),
-       ("snapsw", 2), ("follow", 5), ("link", 2), ("export", 1), ("reload", 4), ("back", 1), ("speed", 1), ("clock", 1), ("count", 1),
+       ("snapsw", 2), ("snaprestore", 2), ("follow", 5), ("link", 2), ("export", 1), ("reload", 4), ("back", 1), ("speed", 1), ("clock", 1), ("count", 1),
        ("rebuild", 1))
 # The tab's controls' first values (the seed's URL).
 TAB_JS = "() => ({ clock: document.getElementById('clock_mips').value, speed: MKB.prefSpeed, count: document.getElementById('count').checked })"
 DISK_FILES = (("hello", "kernels/hello/bzImage", "hello", 0), ("mini", "kernels/minified-linux/bzImage", "mini.bin", 0),
-              ("other", "kernels/hello-os/bzImage", "mine.bin", 16))
+              ("other", "kernels/hello-os/bzImage", "mine.bin", 16),
+              # A3t: one bzImage of two listed kernels (debian-6.1-686 and -initrd): which one it is depends on its initrd.
+              ("deb", "kernels/debian-6.1-686/bzImage", "deb.bin", 0))
 
 
 class Seed:
@@ -105,6 +107,14 @@ class Seed:
             self.files[key] = {**f, "buffer": f["buffer"] + bytes(extra)}
         return self.files[key]
 
+    def ifile(self, what):
+        """An initrd from disk: same.img of A or B, or (own) debian-6.1-686-initrd's own initrd.img."""
+        if what != "own":
+            return initrd_file(what)
+        if "own-initrd" not in self.files:
+            self.files["own-initrd"] = file_of(self.base, self.ks[DEB_I]["initrd"], "initrd.img")
+        return self.files["own-initrd"]
+
     def cur(self):
         pause(self.page)
         return machine(self.page)
@@ -116,6 +126,7 @@ class Seed:
             self.problems.append(f"{tag}: the Kernel menu shows {cur['menu']!r}, and {cur['name']!r} runs")
         check_rows(self.page, self.recs, cur, self.ks, self.own_sha, self.problems, tag, self.phone)
         bm_close_menu(self.page)
+        check_disk_note(self.page, cur, self.ks, self.own_sha, self.problems, tag)
         return cur
 
 
@@ -187,15 +198,15 @@ def op_ram(s, tag):
 
 def op_initrd(s, tag):
     cur = s.cur()
-    what = s.rng.choice(["A", "B", "A", "B"] + (["clear"] if cur["i"] else []))
+    what = s.rng.choice(["A", "B", "A", "B"] + (["clear"] if cur["i"] else []) + (["own"] if DEB_I in s.ks else []))
     show_tab(s.page, "machine")
     if what == "clear":
         booted(s.page, lambda: s.page.click("#initrd_clear"))
     else:
-        booted(s.page, lambda: s.page.set_input_files("#initrd_file", initrd_file(what)))
+        booted(s.page, lambda: s.page.set_input_files("#initrd_file", s.ifile(what)))
         s.last_ifile = what
     now = s.cur()
-    want = None if what == "clear" else hashlib.sha256(initrd_file(what)["buffer"]).hexdigest()
+    want = None if what == "clear" else hashlib.sha256(s.ifile(what)["buffer"]).hexdigest()
     if now["i"] != want:
         s.problems.append(f"{tag}: initrd {what}: the machine has {now['iname']!r} {str(now['i'])[:12]}")
     return what
@@ -370,6 +381,11 @@ def op_snapsw(s, tag):
         return None
     cur = s.cur()
     show_tab(s.page, "snapshots")
+    # A3t: its text and title name the kernel it loads: of a bzImage from disk, the listed kernel of its bytes.
+    k = shipped_entry(s.ks, rec, s.own_sha)
+    sw = s.page.evaluate("(s) => { const b = document.querySelector(s); return [b.textContent, b.title]; }", sel)
+    if k and not sw[1].startswith("It cannot") and not (sw[0].startswith(f"Switch to {k['name']}") and sw[1].startswith(f"Load {k['name']} ")):
+        s.problems.append(f"{tag}: the Snapshots tab's Switch of {rec['label']!r} ({short(rec)}) says {sw!r} (want it to load {k['name']})")
     s.page.evaluate("window.WAS = MKB.stepper")
     snap_click(s.page, sel, s.phone)
     wait_for(lambda: re.search(r"Switched to|can be restored|Booting .* at|\.$", s.page.inner_text("#snap_status") or ""), 120, 0.2)
@@ -378,6 +394,35 @@ def op_snapsw(s, tag):
     said = s.page.inner_text("#snap_status")
     in_view(s.page, "snap_status", s.problems, tag + " the Snapshots tab's Switch")
     check_text(said, rec, cur, boot_of(s.ks, s.own_sha, rec, cur), s.problems, tag + " the Snapshots tab's Switch")
+    if said.startswith("Switched to"):
+        # A3t: the machine it booted is the snapshot's: its kernel's bytes, its initrd, its RAM.
+        now = s.cur()
+        if [now["k"], now["i"], now["ram"]] != [rec["k"], rec["i"], rec["ram"]]:
+            s.problems.append(f"{tag}: the Snapshots tab's Switch of {rec['label']!r} said {said[:80]!r} and booted {short(now)} "
+                              f"(the snapshot's machine is {short(rec)})")
+    return rec["label"] + ": " + said[:80]
+
+
+def op_snaprestore(s, tag):
+    """A3t: the Snapshots tab's Restore of a row: its status in view, naming the kernel as the row's cell does."""
+    rec = pick_rec(s, lambda x: x["snap"])
+    if not rec:
+        return None
+    show_tab(s.page, "snapshots")
+    sel = f"#snapshots tr[data-id='{rec['snap']}']"
+    if not s.page.locator(sel + " button.restore:not([disabled])").count():
+        return None
+    cell = s.page.evaluate("(s) => document.querySelector(s + ' td[data-label=\"kernel, RAM\"]').textContent", sel)
+    snap_click(s.page, sel + " button.restore", s.phone)
+    wait_for(lambda: re.search(r"^Restored|failed|cannot", s.page.inner_text("#snap_status") or ""), 60, 0.2)
+    s.page.wait_for_timeout(800)
+    said = s.page.inner_text("#snap_status")
+    in_view(s.page, "snap_status", s.problems, tag + " the Snapshots tab's Restore")
+    name = cell.rsplit(", ", 1)[0]
+    if said.startswith("Restored") and f"({name})" not in said:
+        s.problems.append(f"{tag}: the Snapshots tab's Restore of {rec['label']!r} says {said!r} (want the kernel as its row names it: {name!r})")
+    elif not said.startswith("Restored"):
+        s.problems.append(f"{tag}: the Snapshots tab's Restore of {rec['label']!r}, offered on this machine, says {said!r}")
     return rec["label"] + ": " + said[:80]
 
 
@@ -387,7 +432,7 @@ def op_follow(s, tag):
     if not row or not steps_of(advice(row["why"])):
         return None
     text = advice(row["why"])
-    files = {"same.img": initrd_file(rec["ifile"])} if rec["ifile"] else {}
+    files = {s.ifile(rec["ifile"])["name"]: s.ifile(rec["ifile"])} if rec["ifile"] else {}
     disk = s.file(rec["kfile"]) if rec["kfile"] else None
     rebuild = (lambda: do_rebuild(s, rec["edit"], tag)) if rec["edit"] is not None and s.kits else None
     if any(k == "rebuild" for k, _ in steps_of(text)) and not rebuild:
@@ -551,7 +596,8 @@ def op_rebuild(s, tag):
 
 
 OP_FNS = {"pick": op_pick, "ram": op_ram, "initrd": op_initrd, "disk": op_disk, "step": op_step, "mark": op_mark, "restore": op_restore,
-          "replay": op_replay, "switch": op_switch, "snapsw": op_snapsw, "follow": op_follow, "link": op_link, "export": op_export,
+          "replay": op_replay, "switch": op_switch, "snapsw": op_snapsw, "snaprestore": op_snaprestore,
+          "follow": op_follow, "link": op_link, "export": op_export,
           "reload": op_reload, "back": op_back, "rebuild": op_rebuild,
           "speed": lambda s, t: op_control(s, t, "speed"), "clock": lambda s, t: op_control(s, t, "clock"),
           "count": lambda s, t: op_control(s, t, "count")}

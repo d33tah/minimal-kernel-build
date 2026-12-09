@@ -1,0 +1,10 @@
+{
+  "about": "The bzImage bytes the browser suites hold counts of (site/check-kernel-pins.py). A kernel built in CI with other bytes fails the CI job that builds it and the site job, so it is neither cached nor deployed. A deliberate change of such a kernel changes its sha256 here and the counts in the suites named, in one commit.",
+  "kernels": {
+    "debian-6.1-686-clang": {
+      "sha256": "83c203402b497653ab234219fb8c04075c2d641cf1608330aa8d9931f9f897af",
+      "suites": ["wholerun_debian (wholerun.py PROMPT_STEPPED, PROMPT_JIT)", "willrun_debian (willrun.py prompt_back)", "oldway (in the kit job)",
+                 "jscov (the lines those runs reach)"]
+    }
+  }
+}

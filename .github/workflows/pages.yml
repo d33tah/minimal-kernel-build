@@ -639,6 +639,15 @@ jobs:
         cp "$d/.config" out/config
         ls -l out
 
+    # A3t: the browser suites hold counts of this kernel's bytes. The build
+    # is not reproducible across runners: built again (a cache miss) it had
+    # other bytes, and the deploy served them. A build with bytes other than
+    # the pinned ones fails here, so it is neither cached nor deployed.
+    - name: The bytes the suites hold counts of (check-kernel-pins.py)
+      run: |
+        python3 site/check-kernel-pins.py --self-test
+        python3 site/check-kernel-pins.py --file debian-6.1-686-clang out-kernel/debian-6.1-686-clang/bzImage
+
     - uses: actions/upload-artifact@v4
       with:
         name: debian-clang
@@ -905,6 +914,9 @@ jobs:
         # A3s: entries that share a bzImage or an initrd have their test cases.
         site/check-kernels.py --self-test
         site/check-kernels.py
+        # A3t: the kernels the suites hold counts of have the pinned bytes (else no deploy).
+        site/check-kernel-pins.py --self-test
+        site/check-kernel-pins.py --kernels site/kernels.json
         site/fetch-v86.sh
         # The v86 job's build, checked again here.
         site/gen-v86.sh --check

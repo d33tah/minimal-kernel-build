@@ -4,7 +4,11 @@
 // (location.search, URLSearchParams, a "?" written with history), when a
 // parameter name is not in URL_PARAMS, when a module writes a parameter the
 // table does not let it write, when a bulk write comes from a module not in
-// URL_BULK_WRITERS, or when a table entry is read nowhere.
+// URL_BULK_WRITERS or writes a parameter of a scope that table does not give
+// it, when urlparams.js is imported under other names or one of its functions
+// is used other than by a call by its name, or when a table entry is read
+// nowhere. It reads the text with regular expressions (not a parser): the
+// self-test holds every way past it found so far.
 //
 // Usage: node site/check-urlparams.mjs [--root DIR]   (default: this script's directory)
 //        node site/check-urlparams.mjs --self-test    (each kind of breach fails, the site passes)
@@ -24,10 +28,26 @@ const OTHER_URL = {
 	"sw.js": "the requests the service worker answers",
 	"snapworker.js": "the worker's own URL, passed on to its wasm",
 };
-const RAW = [/\blocation\.search\b/, /\bURLSearchParams\b/, /\.searchParams\b/, /\b(?:replaceState|pushState)\([^)]*"\?"/, /\blocation\.(?:href|search)\s*=[^=]/];
+// The page's own URL read or written another way. A3t: the verifier's plants
+// that went through: location.href.split("?"), new URL(location.href).search,
+// a replaceState of a template literal with "?".
+const RAW = [/\blocation\.search\b/, /\bURLSearchParams\b/, /\.searchParams\b/, /\b(?:replaceState|pushState)\([^;]*?[`"'][^`"'\n]*\?/,
+	/\blocation\.(?:href|search)\s*=[^=]/, /\blocation\.href\b/, /\bdocument\.(?:URL|documentURI)\b/, /\blocation\s*\[/,
+	/\blocation\.(?:toString|assign|replace)\(/, /\blocation\s*\+|\+\s*(?:window\.|self\.)?location\b(?!\.)/];
+// Uses of the whole URL that read no parameter: a base for new URL(path, base)
+// (any script), and (by file) the exact text and why.
+const RAW_BASE = /,\s*location\.href\s*\)/g;
+const RAW_OK = {
+	"nav.js": [["url = location.href", "the URL as it is, put back unchanged as a history entry (a jump's own entry)"]],
+};
+const API = ["urlGet", "urlHas", "urlSet", "urlDelete", "urlValues", "urlSetMany", "urlSaved", "urlRestore"];
 const CALL = /\b(urlGet|urlHas|urlSet|urlDelete)\(\s*([^,)\s]+)/g;
 const VALUES = /\burlValues\(/g;
 const BULK = /\b(urlSetMany|urlRestore)\(/g;
+// An import of urlparams.js (its names may be renamed there: " as ").
+const IMPORT = /\bimport\s*(\{[^}]*\}|\*\s*as\s+\w+)\s*from\s*["']\.\/urlparams\.js["']/g;
+// An API name used other than by a call by its own name (A3t: `const put = urlSet; put("kernel", ...)` went through).
+const ALIAS = new RegExp(`\\b(${API.join("|")})\\b(?!\\s*\\()`, "g");
 
 // The text of a script without its comments (strings and regular expressions kept as they are).
 function code(text) {
@@ -43,12 +63,24 @@ function checkFile(name, text, reads) {
 	if (name === OWN)
 		return out;
 	if (!OTHER_URL[name]) {
+		// (The allowed texts blanked to spaces: the line numbers stay.)
+		let raw = src.replace(RAW_BASE, (t) => " ".repeat(t.length - 1) + ")");
+		for (const [t] of RAW_OK[name] || [])
+			raw = raw.split(t).join(" ".repeat(t.length));
 		for (const rx of RAW) {
-			const m = rx.exec(src);
+			const m = rx.exec(raw);
 			if (m)
 				out.push(`${name}:${lineOf(m.index)}: reads or writes the page's URL itself (${m[0].trim()}): use urlparams.js`);
 		}
 	}
+	// The API by its own names only: no renamed or namespace import, no alias.
+	const imports = [...src.matchAll(IMPORT)];
+	for (const m of imports)
+		if (/\bas\b/.test(m[1]))
+			out.push(`${name}:${lineOf(m.index)}: imports urlparams.js under other names (${m[1].replace(/\s+/g, " ")}): import its functions by their own names`);
+	const rest = imports.reduce((t, m) => t.slice(0, m.index) + " ".repeat(m[0].length) + t.slice(m.index + m[0].length), src);
+	for (const m of rest.matchAll(ALIAS))
+		out.push(`${name}:${lineOf(m.index)}: ${m[1]} used other than by a call by its name (an alias, a value passed on): call it where the parameter is named`);
 	for (const m of src.matchAll(CALL)) {
 		const [, fn, arg] = m, at = `${name}:${lineOf(m.index)}`;
 		const lit = /^"([a-z0-9_]+)"$/.exec(arg);
@@ -81,9 +113,46 @@ function checkFile(name, text, reads) {
 				reads.add(s[1]);
 		}
 	}
-	for (const m of src.matchAll(BULK))
-		if (!URL_BULK_WRITERS[name])
-			out.push(`${name}:${lineOf(m.index)}: ${m[1]}() from a module not in urlparams.js URL_BULK_WRITERS`);
+	for (const m of src.matchAll(BULK)) {
+		const at = `${name}:${lineOf(m.index)}`, scopes = URL_BULK_WRITERS[name];
+		if (!scopes) {
+			out.push(`${at}: ${m[1]}() from a module not in urlparams.js URL_BULK_WRITERS`);
+			continue;
+		}
+		if (m[1] !== "urlSetMany")
+			continue;
+		// A3t: the names it writes, each of a scope the module may write in bulk (a plant writing ?kernel=
+		// from replayset.js went through): a literal object's keys, else the names of the module's
+		// urlValues() lists (what it read is all it can put back).
+		const arg = src.slice(m.index + m[0].length);
+		const lit = /^\s*\{([^{}]*)\}\s*\)/.exec(arg);
+		// (And any parameter's name written as a string in the call.)
+		const call = arg.split(";")[0], named = [...call.matchAll(/["'`]([a-z0-9_]+)["'`]/g)].map((x) => x[1]).filter((k) => URL_PARAMS[k]);
+		const names = lit ? [...lit[1].matchAll(/(?:^|,)\s*["']?([a-z0-9_]+)["']?\s*:/g)].map((x) => x[1]) : valuesNames(src).concat(named);
+		if (lit && /\.\.\.|\[/.test(lit[1]))
+			out.push(`${at}: urlSetMany({...}) with a spread or a computed name: name each parameter`);
+		if (!lit && !names.length)
+			out.push(`${at}: urlSetMany(${arg.split(")")[0].trim()}): give a literal object, or read the names with urlValues(LIST) in this file`);
+		for (const k of names) {
+			const p = URL_PARAMS[k];
+			if (p && !scopes.includes(p.scope))
+				out.push(`${at}: urlSetMany writes ?${k}= (scope ${p.scope}); URL_BULK_WRITERS lets ${name} write only ${scopes.join(", ")} in bulk`);
+			else if (!p)
+				out.push(`${at}: ?${k}= is not in urlparams.js URL_PARAMS`);
+		}
+	}
+	return out;
+}
+
+// The names of a file's urlValues(LIST) lists (literal arrays, or const arrays of literals in the file).
+function valuesNames(src) {
+	const out = [];
+	for (const m of src.matchAll(VALUES)) {
+		const arg = src.slice(m.index + m[0].length).split(")")[0].trim();
+		const list = /^\[([^\]]*)\]$/.exec(arg) || (/^\w+$/.test(arg) ? new RegExp("const " + arg + " = \\[([^\\]]*)\\]").exec(src) : null);
+		if (list)
+			out.push(...[...list[1].matchAll(/"([^"]*)"/g)].map((s) => s[1]));
+	}
 	return out;
 }
 
@@ -123,6 +192,22 @@ function selfTest() {
 		["a.js", "urlSet(\"kernel\", \"hello\");", "lets only"],
 		["a.js", "urlSetMany({ speed: null });", "URL_BULK_WRITERS"],
 		["a.js", "const L = [\"nosuch\"];\nurlValues(L);", "is not in urlparams.js URL_PARAMS"],
+		// A3t: the verifier's plants that went through, and their kin.
+		["replayset.js", "urlSetMany({ kernel: k });", "URL_BULK_WRITERS lets replayset.js write only"],
+		["replayset.js", "const RS_URL = [\"mips\", \"kernel\"];\nconst v = urlValues(RS_URL);\nurlSetMany(Object.fromEntries(Object.entries(v)));",
+			"urlSetMany writes ?kernel="],
+		["replayset.js", "urlSetMany(Object.fromEntries([[\"kernel\", k]]));", "urlSetMany writes ?kernel="],
+		["replayset.js", "urlSetMany({ ...was, speed: null });", "spread or a computed name"],
+		["replayset.js", "urlSetMany(x);", "give a literal object"],
+		["a.js", "const q = location.href.split(\"?\")[1];", "reads or writes the page's URL itself"],
+		["a.js", "const put = urlSet;\nput(\"kernel\", \"hello\");", "used other than by a call by its name"],
+		["a.js", "import { urlSet as put } from \"./urlparams.js\";\nput(\"kernel\", \"hello\");", "imports urlparams.js under other names"],
+		["a.js", "import * as U from \"./urlparams.js\";\nU.urlSet(\"kernel\", \"hello\");", "imports urlparams.js under other names"],
+		["a.js", "history.replaceState(null, \"\", `?kernel=${k}`);", "reads or writes the page's URL itself"],
+		["a.js", "const s = new URL(location.href).search;", "reads or writes the page's URL itself"],
+		["a.js", "const u = document.URL;", "reads or writes the page's URL itself"],
+		["a.js", "const u = \"\" + location;", "reads or writes the page's URL itself"],
+		["a.js", "location.assign(\"?kernel=hello\");", "reads or writes the page's URL itself"],
 	];
 	let bad = 0;
 	for (const [name, text, want] of cases) {
@@ -132,10 +217,19 @@ function selfTest() {
 			bad++;
 		}
 	}
-	const fine = checkFile("boot.js", "// location.search in a comment\nurlSet(\"kernel\", name);\nurlGet(\"mem\");", new Set());
-	if (fine.length) {
-		console.error("self-test: allowed code failed: " + JSON.stringify(fine));
-		bad++;
+	const fines = [
+		["boot.js", "// location.search in a comment\nimport { urlGet, urlSet } from \"./urlparams.js\";\nurlSet(\"kernel\", name);\nurlGet(\"mem\");"],
+		["replayset.js", "const RS_URL = [\"mips\", \"rtc\"];\nconst v = urlValues(RS_URL);\nurlSetMany(Object.fromEntries(Object.entries(v)));\nurlSetMany({ speed: null, seed: \"1\" });"],
+		["kit.js", "const at = (p) => new URL(p, new URL(base, location.href)).href;"],
+		["nav.js", "const before = navCapture(), url = location.href;\nhistory.pushState({ nav: 0 }, \"\", url);"],
+		["bookmarks.js", "return location.origin + location.pathname + \"?kernel=\" + k;"],
+	];
+	for (const [name, text] of fines) {
+		const fine = checkFile(name, text, new Set());
+		if (fine.length) {
+			console.error("self-test: allowed code failed: " + JSON.stringify(fine));
+			bad++;
+		}
 	}
 	return bad;
 }

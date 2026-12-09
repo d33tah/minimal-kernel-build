@@ -19,6 +19,7 @@ bookmarks.js	185	ab9d9b16	Save in the dialog with no draft: the dialog is open o
 bookmarks.js	338	bcdef68a	sometimes: a pending jump while the machine is not ready: it ticks every 300 ms and the switch's boot in the tests is usually ready sooner; on a slow runner a tick comes first (ran in run 43619245589, not in 43588908776, 43600287802, 43602952211, 43605289270, 43611610762)
 bookmarks.js	341	7bd28296	sometimes: a pending jump while the kernel's hash is still computed: the SHA-256 of a shipped kernel is done within milliseconds of its load, so a 300 ms tick rarely falls in between
 bookmarks.js	464	33ddae1b	bmNote without #bm_status: the element is in index.html
+bookmarks.js	472	a5cc8005	a note below the open menu: since A3t the list shrinks and scrolls inside the menu, so the note is inside it at the sizes the tests use (390x844, 844x390, 1280x900); kept for a window too short for the menu's smallest height
 bookmarks.js	498	3337b23d	Delete of a bookmark not in the list: each row's ✕ is for a listed bookmark and the list is redrawn on every change
 bookmarks.js	530	96a5c082	a rename finished without a change (Escape or the same name): the tests rename with a new name and Enter
 bookmarks.js	683	6b17f7cd	bmRender without #bm_list: the element is in index.html

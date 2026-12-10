@@ -179,4 +179,44 @@ def ta_menu(browser, base, problems, r):
             ctx.close()
 
 
-IDENT_CASES = (ta_debinitrd, ta_snaprestore, ta_menu)
+def ta_ramfit(browser, base, problems, r):
+    """A3t follow-up (bmrnd seeds 4049, 4076): debian-6.1-686's bzImage from
+    disk as deb.bin, then 18 MB or 32 MB picked and Boot pressed. Its
+    decompressor writes up to pref_address + init_size (about 32 MiB), past
+    the end of RAM: at 18 MB v86 then killed the browser tab (a45701db0 and
+    109c2558a, at instruction 1,807,386), at 32 MB the guest stopped with a
+    blank screen. The page refuses to boot it, says why in plain words, and
+    the header check says the same; at 64 MB it boots."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        page = ctx.new_page()
+        crashed = []
+        page.on("crash", lambda *_: crashed.append(1))
+        deb = file_of(base, f"kernels/{DEB}/bzImage", "deb.bin")
+        for ram, boots in ((18874368, False), (33554432, False), (67108864, True)):
+            tag = f"deb.bin at {ram >> 20} MiB"
+            opened(page, f"{base}/index.html?kernel=hello&paused=1&mips=10", "hello")
+            booted(page, lambda: page.set_input_files("#file", deb))
+            page.select_option("#memory", str(ram))
+            page.evaluate("window.WAS = MKB.stepper")
+            page.click("#boot")
+            page.wait_for_timeout(6000)
+            if crashed:
+                problems.append(f"{tag}: Boot pressed: the browser tab crashed")
+                return
+            got = page.evaluate("""() => ({ status: document.getElementById('status').textContent,
+              header: [...document.querySelectorAll('#problems > div')].map((d) => [d.className, d.textContent]),
+              booted: !!(MKB.stepper && MKB.stepper !== window.WAS), ram: MKB.emuRam })""")
+            r[tag] = got
+            said = " ".join(t for c, t in got["header"] if "error" in c)
+            if boots and (not got["booted"] or not got["status"].startswith("Running deb.bin")):
+                problems.append(f"{tag}: Boot pressed: {got} (want it to boot)")
+            if not boots and (got["booted"] or not got["status"].startswith("Not booted") or "decompressor" not in got["status"]
+                              or "decompressor" not in said):
+                problems.append(f"{tag}: Boot pressed: {got} (want no boot, and the status and the header check saying the decompressor "
+                                "needs more RAM)")
+    finally:
+        ctx.close()
+
+
+IDENT_CASES = (ta_debinitrd, ta_snaprestore, ta_menu, ta_ramfit)

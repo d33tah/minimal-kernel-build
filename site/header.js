@@ -32,6 +32,8 @@ function parseHeader(bytes) {
 		code32_start: u32(0x214),
 		pref_address: u32(0x258),
 		init_size: u32(0x260),
+		// (Boot protocol 2.08+: the compressed kernel inside, which a decompressor unpacks.)
+		payload_length: u32(0x24c),
 	};
 	h.setup_size = (h.setup_sects + 1) * 512;
 	h.payload = Math.max(0, h.size - h.setup_size);
@@ -55,6 +57,15 @@ function kernelEnd(h) {
 	return end;
 }
 
+// A compressed kernel past the end of RAM: its decompressor first copies
+// itself to the top of pref_address + init_size and unpacks the kernel
+// below that, so it writes there whatever the kernel does later. A3t:
+// debian-6.1-686 (up to 32 MiB) at 18 MB made v86 kill the browser tab, at
+// 32 MB it stopped with a blank screen. Returns where it writes up to, or 0.
+function decompressorPastRam(h, ram) {
+	return h.version >= 0x208 && h.payload_length && kernelEnd(h) > ram ? kernelEnd(h) : 0;
+}
+
 function checkImage(h, ram) {
 	const problems = [];
 	if (h.magic !== 0x53726448)
@@ -74,6 +85,10 @@ function checkImage(h, ram) {
 	if (V86_KERNEL_ADDR + h.payload > ram)
 		problems.push(["error", "v86 copies the " + kib(h.payload) + " 32-bit part to 1 MiB, but RAM " +
 			"ends at " + hex(ram) + ". The loader cannot place the kernel: pick more RAM."]);
+	else if (decompressorPastRam(h, ram))
+		problems.push(["error", "The kernel is compressed: its decompressor writes up to " + hex(kernelEnd(h)) +
+			" (pref_address + init_size), but RAM ends at " + hex(ram) + " (" + kib(ram) + "). It cannot run in this " +
+			"RAM, and in v86 the writes past the end of RAM can stop the browser tab. Pick " + kib(kernelEnd(h)) + " or more."]);
 	else if (kernelEnd(h) > ram)
 		problems.push(["warn", "The kernel says it needs memory up to " + hex(kernelEnd(h)) +
 			" (pref_address + init_size), but RAM ends at " + hex(ram) + " (" + kib(ram) +
@@ -135,5 +150,5 @@ function ramOfLoad(h, entry) {
 	return String(need > DEFAULT_RAM ? opts.find((v) => v >= need) || opts[opts.length - 1] : DEFAULT_RAM);
 }
 
-export { ram, V86_SETUP_ADDR, V86_CMDLINE_ADDR, kernelEnd, checkImage, parseHeader, DEFAULT_RAM,
-	showHeader, ramOfLoad };
+export { ram, V86_SETUP_ADDR, V86_CMDLINE_ADDR, kernelEnd, decompressorPastRam, checkImage, parseHeader,
+	DEFAULT_RAM, showHeader, ramOfLoad };

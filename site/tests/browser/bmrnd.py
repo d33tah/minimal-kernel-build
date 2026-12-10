@@ -64,6 +64,9 @@ FIXED = (
     # A random seed: debian-6.1-686-initrd, its initrd cleared ("no initrd"), then a reload: it booted with initrd.img
     # again (e7ecba312: the URL did not say "none").
     (770, ""),
+    # A random seed: deb.bin (debian-6.1-686's bzImage) from disk, then 18 MB picked and Boot pressed: v86 killed the
+    # browser tab (a45701db0 and 109c2558a; seed 4076 too). The page now refuses to boot it and says why.
+    (4049, ""),
 )
 SMALL = ("hello", "hello-os", "minified-linux")
 DEB_I = "debian-6.1-686-initrd"
@@ -191,6 +194,27 @@ def op_ram(s, tag):
     v = s.rng.choice([x for x in RAMS if x != cur["ram"]])
     show_tab(s.page, "machine")
     s.page.select_option("#memory", str(v))
+    # (A3t, seeds 4049 and 4076: a compressed kernel whose decompressor writes past the end of RAM is not booted;
+    # at 18 MB debian-6.1-686 made v86 kill the tab.)
+    h = s.page.evaluate("(({ version, payload, payload_length, pref_address, init_size }) => ({ version, payload, payload_length, "
+                        "pref_address, init_size }))(MKB.image.hdr)")
+    need = 0x100000 + h["payload"]
+    if h["version"] >= 0x20a and h["pref_address"] >= 0x100000:
+        need = max(need, h["pref_address"] + h["init_size"])
+    if 0x100000 + h["payload"] > v or (h["version"] >= 0x208 and h["payload_length"] and need > v):
+        s.page.evaluate("window.WAS = MKB.stepper")
+        s.page.click("#boot")
+        wait_for(lambda: (s.page.text_content("#status") or "").startswith("Not booted: "), 30)
+        said = s.page.text_content("#status") or ""
+        if s.page.evaluate("!!MKB.stepper") or "Pick more RAM" not in said or f"{v // 1024:,} KiB" not in said:
+            s.problems.append(f"{tag}: {v:,} picked for {cur['name']} (needs {need:,}) and Boot pressed: {said!r} (want no boot, saying why)")
+        # (As a user would: more RAM, the smallest size that fits.)
+        v = min(x for x in (*RAMS, 67108864, 134217728) if x >= need)
+        s.page.select_option("#memory", str(v))
+        booted(s.page, lambda: s.page.click("#boot"))
+        if s.cur()["ram"] != v:
+            s.problems.append(f"{tag}: {v:,} picked after the refusal and Boot pressed: the machine has {s.cur()['ram']:,}")
+        return f"refused, then {v}"
     booted(s.page, lambda: s.page.click("#boot"))
     if s.cur()["ram"] != v:
         s.problems.append(f"{tag}: {v:,} picked and Boot pressed: the machine has {s.cur()['ram']:,}")

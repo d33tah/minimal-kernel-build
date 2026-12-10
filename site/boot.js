@@ -22,7 +22,7 @@ import { snapEntrySeen } from "./snaprecord.js";
 import { INPUT, inputBoot, replayActive, replayEndsBeforeEntry } from "./replay.js";
 import { rsBoot } from "./replayset.js";
 import { urlGet, urlSet, urlDelete, urlValues } from "./urlparams.js";
-import { ram, checkImage, kernelEnd, ramOfLoad } from "./header.js";
+import { ram, checkImage, kernelEnd, decompressorPastRam, ramOfLoad } from "./header.js";
 import { setScanCopy, setAutoscan } from "./scan.js";
 import { computePageClasses, drawGrid } from "./memview.js";
 import { setLive, inspect, insnIndex } from "./listing.js";
@@ -149,6 +149,14 @@ async function boot() {
 	if (V86_KERNEL_ADDR + image.hdr.payload > ram() || (initrd && V86_INITRD_ADDR + initrd.bytes.length > ram())) {
 		setStatus("Not booted: " + image.name + " or its initrd does not fit in " + kib(ram()) +
 			" of RAM (the header check says why). Pick more RAM.");
+		return;
+	}
+	// A3t: a compressed kernel whose decompressor writes past the end of RAM
+	// cannot run in it, and at 18 MB debian-6.1-686 made v86 kill the tab.
+	const past = decompressorPastRam(image.hdr, ram());
+	if (past) {
+		setStatus("Not booted: " + image.name + " is compressed, and its decompressor writes up to " + kib(past) +
+			" of memory, past the " + kib(ram()) + " of RAM (the header check says why). Pick more RAM.");
 		return;
 	}
 	setStatus("Booting " + image.name + " with " + kib(ram()) + "...");

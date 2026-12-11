@@ -23,6 +23,7 @@ bookmarks.js	481	a5cc8005	a note below the open menu: since A3t the list shrinks
 bookmarks.js	507	3337b23d	Delete of a bookmark not in the list: each row's ✕ is for a listed bookmark and the list is redrawn on every change
 bookmarks.js	539	96a5c082	a rename finished without a change (Escape or the same name): the tests rename with a new name and Enter
 bookmarks.js	692	6b17f7cd	bmRender without #bm_list: the element is in index.html
+boot.js	177-180	40081c49	a replay whose boot this page refuses (its run made at a RAM size the kernel does not boot with): bmapply's ra_oldrec does it (a record of debian-6.1-686 at 32 MB made as an older page made it, and kernels.json's min_ram taken away so that only the boot itself refuses), and bmapply runs without coverage (Debian's boots under coverage are about 20 times slower)
 boot.js	214-218	00eea390	the V86 constructor throwing synchronously: with any listed RAM size and the header check's no-fit guard (Boot starts nothing then) it does not throw
 boot.js	222	809d7cec	sometimes: ran in run 44155072867 (kit job: rebuild_debian boots the rebuilt kernel right after Back to the shipped one): the emulator-loaded listener of a machine already replaced by another boot: a boot started while the previous one is still loading v86, a race the tests cannot force
 boot.js	297	78e4297b	sometimes: ran in run 44723254418 (kit job: suite hotpatch replays a run that starts paused at the reset vector and presses Continue); otherwise: a replay that starts paused at the reset vector and goes on (resume): replays in the suites start running; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
@@ -316,6 +317,7 @@ replay.js	657-664	b51d8d03	sometimes: ran in runs 45328458253 and 45332459845, n
 replay.js	672	2e745bf3	replayStop with no replay running: its callers check replayActive() first
 replay.js	761	27bb20a4	Download run with no run: the button is disabled whenever runNow() would be null (runNowable)
 replay.js	781	98bdf0a1	the file input's change event with no file: Chromium fires change only when a file was picked
+replayset.js	77-82	fe5a5079	the settings of a replay whose boot this page refuses, put back: bmapply's ra_oldrec does it (a record of debian-6.1-686 at 32 MB made as an older page made it, and kernels.json's min_ram taken away so that only the boot itself refuses), and bmapply runs without coverage (Debian's boots under coverage are about 20 times slower)
 reverse.js	171	5ba9ecfb	a checkpoint due at the count of the last one: revTick runs before each slice and a slice runs at least one instruction
 reverse.js	192-195	f6423b37	v86's save_state() throwing while stepping: no device of the shipped machines throws
 reverse.js	216-218	89958298	the previous checkpoint's pack failing: the worker packs every state v86 writes
@@ -379,6 +381,7 @@ snapshots.js	243	56e9e0b3	sometimes: a save while compiled JIT blocks are queued
 snapshots.js	245	0fceb698	a new boot replacing the machine during that jitFlush await: needs the queue above plus a boot in the same moment
 snapshots.js	309-311	61f1ddb4	v86's save_state() throwing or the kernel hash promise rejecting during a save: neither happens for the shipped kernels and devices
 snapshots.js	505	1dae382c	a rename while the Page tab is the shown tab: names are edited in the Snapshots tab, so tab is never "page" there
+snapshots.js	622	6759a647	the Snapshots tab's Switch whose boot is refused: with kernels.json's min_ram (gen-kernels.sh writes it for every listed kernel) snapSwitchWhy says why before it boots, so only a kernels.json without min_ram gets here, and no suite serves one
 snapshots.js	691	03bb6856	sometimes: a snapshot saved on another day than today (ran in run 45508258144, whose kit job saved across midnight UTC): the suites save and list snapshots in one run (one across midnight would); never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
 snapshotspanel.jsx	40	d4419ba9	a name edit ending twice: Enter and Esc remove the field at once (flushSync) and Chromium fires no blur for a removed element; the guard keeps a blur after Esc from saving the name
 snapworker.js	65	3842085f	gzip records (S1) in a browser without DecompressionStream: Chromium, Firefox and WebKit all have it

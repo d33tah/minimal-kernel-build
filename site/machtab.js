@@ -140,5 +140,5 @@ function setGuestKeys(text) {
 		MV.changed();
 }
 
-export { MSET, SPEEDS, CLOCKS, DEFAULT_CMDLINE, setSettings, ramHas, addRam, ramSizes, speedText, cmdline, setCmdline,
+export { MSET, RAM_SIZES, SPEEDS, CLOCKS, DEFAULT_CMDLINE, setSettings, ramHas, addRam, ramSizes, speedText, cmdline, setCmdline,
 	symOffset, MHEAD, setStatus, MIMP, setImp, MV, mvPut, setGuestKeys };

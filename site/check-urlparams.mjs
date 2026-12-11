@@ -31,9 +31,23 @@ const OTHER_URL = {
 // The page's own URL read or written another way. A3t: the verifier's plants
 // that went through: location.href.split("?"), new URL(location.href).search,
 // a replaceState of a template literal with "?".
+// A3u: and the verifier's next plants: location destructured or given another
+// name (`const { search } = location`, `const loc = location`), String(location),
+// `${location}`, a URL in a variable written with history (HISTORY below).
+const LOC = String.raw`(?:(?:window|self|globalThis|document)\.)?location`;
 const RAW = [/\blocation\.search\b/, /\bURLSearchParams\b/, /\.searchParams\b/, /\b(?:replaceState|pushState)\([^;]*?[`"'][^`"'\n]*\?/,
 	/\blocation\.(?:href|search)\s*=[^=]/, /\blocation\.href\b/, /\bdocument\.(?:URL|documentURI)\b/, /\blocation\s*\[/,
-	/\blocation\.(?:toString|assign|replace)\(/, /\blocation\s*\+|\+\s*(?:window\.|self\.)?location\b(?!\.)/];
+	/\blocation\.(?:toString|assign|replace)\(/, /\blocation\s*\+|\+\s*(?:window\.|self\.)?location\b(?!\.)/,
+	// location as a value: given a name, destructured, passed, returned, in a template literal.
+	new RegExp(String.raw`(?:[=(,:?]|\breturn|\$\{)\s*${LOC}\s*(?:[;,)}\]]|$)`, "m"), new RegExp(String.raw`\}\s*=\s*${LOC}\b`)];
+// history.replaceState / pushState: the URL is its third argument. One that is
+// not a literal hash ("#...") is the page's URL written another way, except
+// these (file: the argument's exact text, and why).
+const HISTORY = /\b(?:replaceState|pushState)\(/g;
+const HISTORY_OK = {
+	"nav.js": { url: "the URL as it was, put back unchanged (a jump's own entry)", "navHashNow()": "a hash (#...) of the view" },
+	"tabs.jsx": { h: "navHashNow(): a hash (#...) of the view" },
+};
 // Uses of the whole URL that read no parameter: a base for new URL(path, base)
 // (any script), and (by file) the exact text and why.
 const RAW_BASE = /,\s*location\.href\s*\)/g;
@@ -71,6 +85,11 @@ function checkFile(name, text, reads) {
 			const m = rx.exec(raw);
 			if (m)
 				out.push(`${name}:${lineOf(m.index)}: reads or writes the page's URL itself (${m[0].trim()}): use urlparams.js`);
+		}
+		for (const m of raw.matchAll(HISTORY)) {
+			const url = lastArg(raw, m.index + m[0].length);
+			if (url !== null && !/^(["'`])#[^"'`$]*\1$/.test(url) && !(HISTORY_OK[name] && url in HISTORY_OK[name]))
+				out.push(`${name}:${lineOf(m.index)}: writes the page's URL itself (${m[0]}..., ${url}): a hash ("#...") only, the query through urlparams.js`);
 		}
 	}
 	// The API by its own names only: no renamed or namespace import, no alias.
@@ -144,6 +163,35 @@ function checkFile(name, text, reads) {
 	return out;
 }
 
+// The text of the last argument of the call whose arguments start at text[i]
+// (after its "("), trimmed; null when it has fewer than three. Brackets and
+// strings are skipped over (not a parser: enough for a history call).
+function lastArg(text, i) {
+	const args = [];
+	let depth = 0, start = i, quote = null;
+	for (; i < text.length; i++) {
+		const c = text[i];
+		if (quote) {
+			if (c === "\\")
+				i++;
+			else if (c === quote)
+				quote = null;
+		} else if (c === "\"" || c === "'" || c === "`")
+			quote = c;
+		else if ("([{".includes(c))
+			depth++;
+		else if (depth > 0 && ")]}".includes(c))
+			depth--;
+		else if (depth === 0 && (c === "," || c === ")")) {
+			args.push(text.slice(start, i).trim());
+			start = i + 1;
+			if (c === ")")
+				break;
+		}
+	}
+	return args.length >= 3 ? args[args.length - 1] : null;
+}
+
 // The names of a file's urlValues(LIST) lists (literal arrays, or const arrays of literals in the file).
 function valuesNames(src) {
 	const out = [];
@@ -208,6 +256,18 @@ function selfTest() {
 		["a.js", "const u = document.URL;", "reads or writes the page's URL itself"],
 		["a.js", "const u = \"\" + location;", "reads or writes the page's URL itself"],
 		["a.js", "location.assign(\"?kernel=hello\");", "reads or writes the page's URL itself"],
+		// A3u: the verifier's plants that went through the A3t check.
+		["a.js", "const { search } = location;", "reads or writes the page's URL itself"],
+		["a.js", "const { href: h } = window.location;", "reads or writes the page's URL itself"],
+		["a.js", "const loc = location;\nconst q = loc.search;", "reads or writes the page's URL itself"],
+		["a.js", "const loc = window.location\nconst q = loc.search", "reads or writes the page's URL itself"],
+		["a.js", "readQuery(location);", "reads or writes the page's URL itself"],
+		["a.js", "const s = String(location);", "reads or writes the page's URL itself"],
+		["a.js", "const s = `${location}`;", "reads or writes the page's URL itself"],
+		["a.js", "const s = `${window.location}`.split(\"?\")[1];", "reads or writes the page's URL itself"],
+		["a.js", "history.replaceState(null, \"\", u);", "writes the page's URL itself"],
+		["a.js", "history.pushState({ a: 1, b: [2, 3] }, \"\", base + q);", "writes the page's URL itself"],
+		["tabs.jsx", "history.replaceState(null, \"\", u);", "writes the page's URL itself"],
 	];
 	let bad = 0;
 	for (const [name, text, want] of cases) {
@@ -223,6 +283,10 @@ function selfTest() {
 		["kit.js", "const at = (p) => new URL(p, new URL(base, location.href)).href;"],
 		["nav.js", "const before = navCapture(), url = location.href;\nhistory.pushState({ nav: 0 }, \"\", url);"],
 		["bookmarks.js", "return location.origin + location.pathname + \"?kernel=\" + k;"],
+		["bookmarks.js", "history.replaceState(history.state, \"\", \"#machine\");"],
+		["tabs.jsx", "const h = navHashNow();\nhistory.replaceState(history.state, \"\", h);"],
+		["nav.js", "history.replaceState({ nav: -1, id: NAV_ID }, \"\", url);\nhistory.pushState({ nav: navAt, id: NAV_ID }, \"\", navHashNow());"],
+		["kitcpio.js", "e = { type: \"file\", name: w[1], location: w[2] };\nconst b = files.get(e.location);"],
 	];
 	for (const [name, text] of fines) {
 		const fine = checkFile(name, text, new Set());

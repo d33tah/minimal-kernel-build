@@ -36,7 +36,7 @@
 
 import { realNow } from "./clock.js";
 import { $, escHtml, kib } from "./util.js";
-import { state, image, stepper, emulator, runState, tab, selectedPage, grid, emuReady, emuRam, noDebugger, api, provide } from "./page.js";
+import { state, image, stepper, emulator, runState, tab, selectedPage, grid, emuReady, emuRam, noDebugger, bootRefused, api, provide } from "./page.js";
 import { setJumpHit, setJumpHitScroll } from "./jumps.js";
 import { G } from "./graphdata.js";
 import { download, graphTick } from "./graph.js";
@@ -263,14 +263,15 @@ function bmSwitch(b) {
 		return;
 	}
 	const rec = rdOfBm(b), k = rdListed(rdFamily(rec.kernel));
-	// Its snapshot is restored at the RAM size it was taken with.
+	// Its snapshot is restored at the RAM size it was taken with (A3u: one this page
+	// refuses for that kernel has no Switch, bmwhy.js bmRamNo).
 	const s = b.kind === "pos" && b.t.snap ? snapshots.find((x) => x.id === b.t.snap) : null;
 	if (s)
 		addRam(s.ram);
 	// A3o: with the initrd it was made with where that is the kernel's own
 	// or none; the image running is booted again where it is b's.
 	const want = rdWant(rec, k), reuse = rdSwitchBoot(rec, k, "").reuse;
-	BM.pending = { b, until: realNow() + 120000, from: emulator, url: urlSaved(), load: !reuse };
+	BM.pending = { b, until: realNow() + 120000, from: emulator, url: urlSaved(), load: !reuse, refused: bootRefused ? bootRefused.n : 0 };
 	bmPendingUrl(b, reuse ? null : k.name, s ? s.ram : null);
 	if (reuse) {
 		bmNote("Booting " + image.name + (want === "none" ? " without an initrd" : " with its own “" + rdOwn(k) + "”") + " for “" + b.name + "”...");
@@ -327,6 +328,13 @@ function bmPendingTick() {
 			api.machine.loadCancel();
 		bmPendingDone(true);
 		bmShow("“" + p.b.name + "” was not opened: its kernel did not start running in time.");
+		return;
+	}
+	// A3u: its boot was refused (boot.js: the kernel does not fit in that
+	// RAM): said at once (a1a3dc60c waited 120 s, a link for ever).
+	if (bootRefused && bootRefused.n !== p.refused) {
+		bmPendingDone(true);
+		bmShow("“" + p.b.name + "” was not opened: " + bootRefused.why + ".");
 		return;
 	}
 	if (noDebugger() && emulator !== p.from) {
@@ -409,7 +417,8 @@ function bmFromHash() {
 		bmSave();
 	}
 	// (No machine to wait out: the one running, or the URL's first boot, is the link's.)
-	BM.pending = { b, until: realNow() + (q ? 120000 : 300000), from: null };
+	// (A refused boot with no machine since, as at a reload: that one is the link's.)
+	BM.pending = { b, until: realNow() + (q ? 120000 : 300000), from: null, refused: bootRefused ? bootRefused.n - (emulator ? 0 : 1) : 0 };
 	bmNote(q ? "After the reload, “" + b.name + "” opens when its kernel runs." :
 		"Opened “" + b.name + "” from a link" + (same ? "" : "; it is in your bookmarks now") + ".");
 	return true;

@@ -7,7 +7,8 @@ feature fetches, so no kernel quietly loses a feature.
 Reads SITE_DIR/kernels.json (site/gen-kernels.sh) and, for every entry,
 the files the page loads for:
   bytes           the bzImage's SHA-256 is kernels.json's "sha256", an initrd's
-                  its "initrd_sha256" (filekey.js)
+                  its "initrd_sha256" (filekey.js), and its "min_ram" is
+                  kernel-ram.py's
   symbols        symbols.json (gen-symbols.py)
   line info and   dwarf/index.json and every <hex>.bin shard it lists
   inline chains   (gen-dwarf.js; dbginfo.js)
@@ -43,6 +44,15 @@ SITE = pathlib.Path(__file__).resolve().parent
 # Kernels without tasks: the hello kernel (-O0 and -Os builds) is one
 # function, no scheduler.
 NO_TASKS = {"hello", "hello-os"}
+
+
+def kernel_ram():
+    """site/kernel-ram.py (min_ram), loaded from this file's folder."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("kernel_ram", pathlib.Path(__file__).resolve().parent / "kernel-ram.py")
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
 
 
 def nonempty(p):
@@ -167,6 +177,9 @@ def main():
         if "initrd" in e and (not nonempty(site / e["initrd"]) or
                               e.get("initrd_sha256") != hashlib.sha256((site / e["initrd"]).read_bytes()).hexdigest()):
             problems.append(f"{name}: kernels.json initrd_sha256 {e.get('initrd_sha256')!r} is not {e['initrd']}'s")
+        # A3u: the least RAM the page boots it with (kernel-ram.py, header.js bootRamNeed).
+        if nonempty(site / e["path"]) and e.get("min_ram") != kernel_ram().min_ram((site / e["path"]).read_bytes()):
+            problems.append(f"{name}: kernels.json min_ram {e.get('min_ram')!r} is not kernel-ram.py's for {e['path']}")
         if "symbols" in e and not nonempty(site / e["symbols"]):
             problems.append(f"{name}: {e['symbols']} missing")
         idx = files = types = None

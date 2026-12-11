@@ -4,7 +4,7 @@ tab's note, a bookmark's row, its Switch and what that loads), the Snapshots
 tab's status lines after a row's Restore and Replay at 844x390, and the
 bookmarks menu at 844x390."""
 
-from tests.browser.bmapply import click_row, mark, opened, row, step_n
+from tests.browser.bmapply import RUNNING, click_row, mark, opened, row, step_n
 from tests.browser.bmfollow import booted, file_of, pause
 from tests.browser.common import bm_open_list, show_tab, snap_click, wait_for
 from tests.browser.hprun import MINI
@@ -219,4 +219,99 @@ def ta_ramfit(browser, base, problems, r):
         ctx.close()
 
 
-IDENT_CASES = (ta_debinitrd, ta_snaprestore, ta_menu, ta_ramfit)
+CLANG = "debian-6.1-686-clang"
+
+
+def ta_clangnote(browser, base, problems, r):
+    """A3u item 4 (verifier h2/cn-live-note-followed): debian-6.1-686-clang's
+    bzImage from disk as c.bin, alone and with debian-6.1-686-initrd's
+    initrd.img (the bytes of clang's own initrd). The Machine tab's note
+    names the listed kernel and every step to get this machine with its
+    debug info: alone, clang boots with its own initrd, so the note also says
+    to clear it (a1a3dc60c: "pick debian-6.1-686-clang" only, and after the
+    pick a bookmark made on c.bin was under "For debian-6.1-686-clang with
+    another initrd"). Each step followed, a bookmark made there is under
+    this machine."""
+    ird = file_of(base, f"kernels/{DEB_I}/initrd.img", "initrd.img")
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        page = ctx.new_page()
+        for tag, f, clear in (("alone", None, True), ("with the initrd of its bytes", ird, False)):
+            opened(page, f"{base}/index.html?kernel=hello&paused=1&mips=10", "hello")
+            booted(page, lambda: page.set_input_files("#file", file_of(base, f"kernels/{CLANG}/bzImage", "c.bin")))
+            if f:
+                booted(page, lambda: page.set_input_files("#initrd_file", f))
+            pause(page)
+            wait_for(lambda: "pick" in page.evaluate(NOTE_JS), 30)
+            note = page.evaluate(NOTE_JS)
+            step_n(page, 1000)
+            b = mark(page, "c.bin " + tag, False)
+            got = r[tag] = {"note": note}
+            if f"pick {CLANG} in the Kernel menu" not in note or ("clear the initrd" in note) != clear:
+                problems.append(f"c.bin {tag}: the note says {note!r} (want it to say to pick {CLANG}" + (", then clear the initrd)" if clear else ", no clearing)"))
+            # The note followed, step by step, on that machine.
+            show_tab(page, "machine")
+            booted(page, lambda: page.select_option("#kernel", CLANG))
+            if "clear the initrd" in note:
+                booted(page, lambda: page.click("#initrd_clear"))
+            got["followed"] = [page.evaluate("MKB.image.name"), page.evaluate("MKB.initrd && MKB.initrd.name"), row(page, b)]
+            if got["followed"][0] != CLANG or not got["followed"][2] or got["followed"][2]["group"] != "this":
+                problems.append(f"c.bin {tag}: the note followed gave {got['followed']} (want {CLANG}, the bookmark under this machine)")
+    finally:
+        ctx.close()
+
+
+def ta_renamed(browser, base, problems, r):
+    """A3u item 5 (verifier h2/ren-live): deb.bin with debian-6.1-686-initrd's
+    own initrd.img renamed ramdisk.cpio.gz. The note picks -initrd by the
+    bytes, and so does a bookmark's Switch from hello: it loads -initrd with
+    its own initrd (the same bytes) and lands, the bookmark under this
+    machine (a1a3dc60c: "It cannot open this bookmark here: ... the switch's
+    boot has initrd.img", by the file name)."""
+    ird = file_of(base, f"kernels/{DEB_I}/initrd.img", "ramdisk.cpio.gz")
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        page = ctx.new_page()
+        deb_from_disk(page, base, ird)
+        r["note"] = page.evaluate(NOTE_JS)
+        step_n(page, 1000)
+        b = mark(page, "deb.bin + ramdisk.cpio.gz", False)
+        opened(page, f"{base}/index.html?kernel=hello&paused=1&mips=10", "hello")
+        bm_open_list(page, False)
+        got = r["row on hello"] = page.evaluate(ROW_JS, b["id"])
+        if not got or not (got["sw"] or "").startswith(f"Load {DEB_I}"):
+            problems.append(f"its row on hello: {got} (want its Switch to load {DEB_I})")
+            return
+        booted(page, lambda: click_row(page, b, "bmswitch"))
+        wait_for(lambda: not page.evaluate("MKB.BM.pending"), 120)
+        got = r["switched"] = [page.evaluate("MKB.image.name"), page.evaluate("MKB.initrd && MKB.initrd.name"), row(page, b)]
+        if got[0] != DEB_I or not got[2] or got[2]["group"] != "this":
+            problems.append(f"its Switch from hello gave {got} (want {DEB_I}, the bookmark under this machine)")
+    finally:
+        ctx.close()
+
+
+def ta_diskreload(browser, base, problems, r):
+    """A3u item 5 (verifier h1/ram-1280-light-reload-after-refusal): deb.bin
+    from disk boots at 64 MB (?kernel=deb.bin&mem=67108864), then 32 MB is
+    refused, then a reload: deb.bin is not kept, and hello boots with its own
+    2 MB (a1a3dc60c: with the 64 MB of deb.bin's ?mem=)."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        page = ctx.new_page()
+        opened(page, f"{base}/index.html?kernel=hello&paused=1&mips=10", "hello")
+        booted(page, lambda: page.set_input_files("#file", file_of(base, f"kernels/{DEB}/bzImage", "deb.bin")))
+        r["deb.bin"] = [page.evaluate("location.search"), page.evaluate("MKB.emuRam")]
+        page.select_option("#memory", "33554432")
+        page.click("#boot")
+        wait_for(lambda: (page.text_content("#status") or "").startswith("Not booted"), 30)
+        page.reload()
+        page.wait_for_function(RUNNING, arg="hello", timeout=300000)
+        got = r["after the reload"] = [page.evaluate("location.search"), page.evaluate("MKB.emuRam"), page.text_content("#url_kernel_note")]
+        if got[1] != 2097152:
+            problems.append(f"a reload after deb.bin: {got} (want hello with its own 2 MB)")
+    finally:
+        ctx.close()
+
+
+IDENT_CASES = (ta_debinitrd, ta_snaprestore, ta_menu, ta_ramfit, ta_clangnote, ta_renamed, ta_diskreload)

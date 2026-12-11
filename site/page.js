@@ -26,6 +26,10 @@ let booted = null;
 let emulator = null;
 let emuRam = 0;          // RAM size the running emulator was started with
 let emuReady = false;    // v86 finished loading (emulator-loaded)
+// The last boot the page refused (boot.js: the kernel does not fit in the RAM
+// picked): { n: refusals so far, why }, or null. A3u: what waited for that
+// boot (a bookmark's switch, a link, a replay) ends with why at once.
+let bootRefused = null;
 let symbols = null;      // symbols.json of the current kernel, or null
 let disasm = null;       // disasm.json of the current kernel, or null
 let pageClass = [];      // per page: CSS colour token (region or section)
@@ -72,7 +76,7 @@ let tabShows = 0;
 let showSrc = true;
 let liveDecodeOn = false;
 
-const state = new Store({ kernels, image, initrd, booted, emulator, emuRam, emuReady, symbols, disasm, pageClass, grid,
+const state = new Store({ kernels, image, initrd, booted, emulator, emuRam, emuReady, bootRefused, symbols, disasm, pageClass, grid,
 	selectedPage, tab, vmHasKeys, stepper, runState, counting, countNote, startPaused, prefSpeed, machine,
 	usedPages, changedPages, wasmPatchError, countStart, runTo, runToLabel, runToFrom,
 	runToMoved, entryPhase, refSaved, jitLoopId, prevRegs, flashes, navBuilt, openFnWant, compactTabs, tabShows, showSrc,
@@ -85,6 +89,7 @@ const setBooted = (v) => { booted = v; state.set("booted", v); };
 const setEmulator = (v) => { emulator = v; state.set("emulator", v); };
 const setEmuRam = (v) => { emuRam = v; state.set("emuRam", v); };
 const setEmuReady = (v) => { emuReady = v; state.set("emuReady", v); };
+const setBootRefused = (v) => { bootRefused = v; state.set("bootRefused", v); };
 const setSymbols = (v) => { symbols = v; state.set("symbols", v); };
 const setDisasm = (v) => { disasm = v; state.set("disasm", v); };
 const setPageClass = (v) => { pageClass = v; state.set("pageClass", v); };
@@ -174,7 +179,7 @@ function provide(o) {
 	}
 }
 
-export { state, kernels, image, initrd, booted, setBooted, emulator, emuRam, emuReady, symbols, disasm, pageClass, grid, selectedPage,
+export { state, kernels, image, initrd, booted, setBooted, emulator, emuRam, emuReady, bootRefused, setBootRefused, symbols, disasm, pageClass, grid, selectedPage,
 	tab, vmHasKeys, stepper, runState, counting, countNote, startPaused, prefSpeed, machine, setKernels, setImage,
 	setInitrd, setEmulator, setEmuRam, setEmuReady, setSymbols, setDisasm, setPageClass, setGrid, setSelectedPage,
 	setTab, setVmHasKeys, setStepper, setRunState, setCounting, setCountNote, setStartPaused, setPrefSpeed,

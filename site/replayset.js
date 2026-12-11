@@ -13,7 +13,7 @@
 // a reload of the replay's page is the replay's too, and the next one after
 // that puts the settings back.
 
-import { prefSpeed, setPrefSpeed } from "./page.js";
+import { prefSpeed, setPrefSpeed, startPaused, setStartPaused } from "./page.js";
 import { MSET, setSettings } from "./machtab.js";
 import { urlValues, urlSetMany } from "./urlparams.js";
 import { setFfNext } from "./fastforward.js";
@@ -58,7 +58,7 @@ function rsBoxBack() {
 function rsBefore() {
 	rsBoxBack();
 	rsDrop();
-	return { url: urlValues(RS_URL), ctl: rsControls() };
+	return { url: urlValues(RS_URL), ctl: rsControls(), paused: startPaused };
 }
 
 // The replay has set its settings (was: rsBefore()): the next boot is its
@@ -67,8 +67,18 @@ function rsBefore() {
 // replay of a run made without the fast-forward fast-forwarded).
 function rsHold(was, ff) {
 	const now = urlValues(RS_URL);
-	rs = { url: Object.fromEntries(RS_URL.map((k) => [k, [was.url[k], now[k]]])), ctl: was.ctl, ff, boot: "next" };
+	rs = { url: Object.fromEntries(RS_URL.map((k) => [k, [was.url[k], now[k]]])), ctl: was.ctl, ff, boot: "next", paused: was.paused };
 	rsSave();
+}
+
+// A3u: the replay's boot was refused (boot.js: its kernel does not fit in
+// the run's RAM). Its settings go back at once, and the page's start paused
+// too (a1a3dc60c kept them all, and the run, for the next boot of any kernel).
+function rsRefused() {
+	if (rs && typeof rs.paused === "boolean")
+		setStartPaused(rs.paused);
+	setFfNext(null);
+	rsDrop();
 }
 
 // The person picked a control (runto.js): their pick stays after the replay,
@@ -128,4 +138,4 @@ function rsLoad() {
 	rsSave();
 }
 
-export { rsBefore, rsHold, rsPicked, rsBoot, rsLoad, rsRestoredBox };
+export { rsBefore, rsHold, rsPicked, rsBoot, rsLoad, rsRestoredBox, rsRefused };

@@ -174,7 +174,9 @@ async function init() {
 	if (urlHas("cmdline") && (!asked || asked === wanted.name))
 		setCmdlineFromUrl(urlGet("cmdline"), wanted.name, true);
 	// "?initrd=" (empty): the kernel named booted without its own initrd (boot.js urlFollow).
-	await loadKernel(wanted, memParam, urlGet("initrd") === "" && (!asked || asked === wanted.name) ? "none" : undefined);
+	// (?mem= too: A3u, the RAM of a bzImage from disk, refused for the first listed kernel.)
+	const named = !asked || asked === wanted.name;
+	await loadKernel(wanted, named ? memParam : null, urlGet("initrd") === "" && named ? "none" : undefined);
 }
 
 // window.MKB, the page's one global (debug.js).

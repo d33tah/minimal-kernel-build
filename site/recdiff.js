@@ -15,7 +15,8 @@
 //   WebCrypto, "name:file:size"), null where not known;
 //   build: the label of the build it was made on (buildmap.js), or "";
 //   rebuilt: made on a kernel rebuilt in the page;
-//   ram: its snapshot's RAM size (a Restore), else undefined;
+//   ram: its snapshot's RAM size (a Restore), else undefined; ramNo: this
+//   page does not boot its kernel with that size, { kernel, need } (filekey.js rdWithRam);
 //   snap: its snapshot { name, state: "here", "gone" (deleted from this
 //   browser), "elsewhere" (made in another one) or "unknown" }, or null;
 //   run: its recorded run, if any; noun: what the texts call it ("it");
@@ -92,9 +93,11 @@ function recDiff(rec, m) {
 	const out = [], k = rdKernelPart(rec, m);
 	if (k)
 		out.push(k);
-	if ((rec.initrd || null) !== (m.initrd || null) || (rec.initrd && rdOther(rec.iKey, m.iKey)))
+	// (A3u: by its bytes where both are known: a renamed copy of an initrd is that initrd.)
+	const sameBytes = !!rec.initrd && !!m.initrd && rdKind(rec.iKey) === "sha256:" && rec.iKey === m.iKey;
+	if (!sameBytes && ((rec.initrd || null) !== (m.initrd || null) || (rec.initrd && rdOther(rec.iKey, m.iKey))))
 		out.push("initrd");
-	if (rec.ram !== undefined && m.ram !== undefined && rec.ram !== m.ram)
+	if (rec.ram !== undefined && (rec.ramNo || (m.ram !== undefined && rec.ram !== m.ram)))
 		out.push("ram");
 	if (m.dbg)
 		out.push("debugger");
@@ -117,7 +120,9 @@ const RD_WHY = {
 		!m.initrd ? rdIt(rec) + " was made with the initrd “" + rec.initrd + "”, and " + m.where + " has none" :
 			rec.initrd !== m.initrd ? rdIt(rec) + " was made with the initrd “" + rec.initrd + "”, and " + m.where + " has “" + m.initrd + "”" :
 				rdIts(rec) + " initrd “" + rec.initrd + "” had other bytes than the “" + m.initrd + "” " + m.where + " has (another file of that name)",
-	ram: (rec, m) => rdIt(rec) + " was taken with " + kib(rec.ram) + " of RAM, and " + m.where + " has " + kib(m.ram),
+	// (A3u: a size this page no longer boots its kernel with: no step can give it.)
+	ram: (rec, m) => rdIt(rec) + " was taken with " + kib(rec.ram) + " of RAM" + (m.ram !== undefined ? ", and " + m.where + " has " + kib(m.ram) : "") +
+		(!rec.ramNo ? "" : "; this page does not boot " + rec.ramNo.kernel + " with that size (it needs " + kib(rec.ramNo.need) + "), so it cannot be restored here"),
 	debugger: (rec, m) => m.dbg.replace(/^T/, "t"),
 	browser: (rec) => rdIts(rec) + " snapshot “" + rec.snap.name + "” " + (rec.snap.state === "gone" ? "was deleted from this browser" :
 		rec.snap.state === "elsewhere" ? "was taken in another browser (snapshots stay in the browser that took them)" :
@@ -156,6 +161,10 @@ const RD_REBUILD = "rebuild and boot with that build's edits (the same edits giv
 // The steps, in the order to do them: an initrd from disk is picked on the
 // kernel running, and a switch keeps it.
 function recTodo(parts, rec, m, listed) {
+	// A3u: a snapshot of a size this page refuses for its kernel: no step
+	// restores it here (RD_WHY.ram says so; it said "boot with that size").
+	if (rec.ramNo)
+		return "";
 	const out = [], sw = rdSwitches(parts, rec, m, listed);
 	if (parts.includes("initrd") && rec.initrd && rec.initrd !== rec.own)
 		out.push(rec.initrd === m.initrd ? "pick the file “" + rec.initrd + "” it was made with (Machine tab)" : "pick the initrd “" + rec.initrd + "” (Machine tab)");

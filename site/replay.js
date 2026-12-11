@@ -43,7 +43,7 @@ import { v86ResetHidden } from "./cpustate.js";
 import { rsBefore, rsHold } from "./replayset.js";
 import { urlGet, urlSet } from "./urlparams.js";
 import { wayRecord, wayRestore, wayReplayLeft, wayCountable, wayClock, wayPlanned, wayStopped, stopCount, isWay, wayBox } from "./way.js";
-import { keyIsBytes, rdListed, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdOfRun } from "./filekey.js";
+import { keyIsBytes, rdListed, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdOfRun, rdRunRamNo } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { showHeader } from "./header.js";
 import { imageLabel } from "./buildmap.js";
@@ -544,7 +544,7 @@ function replayWhy(run) {
 		boot = rdBootOf(entry, "the replay's boot", rec);
 	if (!CLOCKS.some(([v]) => v === run.clock))
 		return "this page has no clock of " + run.clock + " instructions per microsecond";
-	return recSay(replayFiles(rec, boot), rec, boot, !!entry);
+	return recSay(replayFiles(rec, boot), rec, boot, !!entry) || rdRunRamNo(run, replaySame(run) ? null : entry);
 }
 
 // Boot the run's kernel with its settings and replay it. What the status
@@ -797,4 +797,4 @@ provide({ runInputs, inputsAhead, inputsWaiting, replayActive, replayKind });
 
 export { INPUT, replayActive, inputRedo, inputRewind, inputFlush, inputRoom, inputMark, inputClock, runStopped,
 	inputTaint, inputReset, inputRestore, inputBoot, inputPatch, inputPatchHere, runScreenHash, runNow, runCheck, replayWhy, replayRun, replayBoots, replayFinish,
-	replayEndsBeforeEntry, replayStop, replayAfterStop, runStatus, initReplay, RUN, downloadRun, replayNow, replayFile };
+	replayEndsBeforeEntry, replayStop, replayAfterStop, runStatus, runLabel, initReplay, RUN, downloadRun, replayNow, replayFile };

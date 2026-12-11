@@ -229,8 +229,12 @@ function diskFresh() {
 const DISK_NO_SRC = "no C source for a bzImage from disk", DISK_NO_DBG = "no debug info for a bzImage from disk";
 function diskNote() {
 	const k = rdDiskEntry(), name = image ? image.name : "";
+	// A3u: an entry with its own initrd, the file loaded without one: that
+	// entry boots with its initrd, so the step that makes it this machine
+	// clears it (the clang kernel's bytes alone landed under "another initrd").
+	const clear = k && k.initrd && !initrd ? ", then clear the initrd (Machine tab) to run it without one, as now" : "";
 	const said = k ? "“" + name + "” has the bytes of the listed kernel " + k.name + ". A bzImage from disk runs without symbols, DWARF, " +
-		"C source and the fast-forward to the kernel entry: pick " + k.name + " in the Kernel menu to run it with them." : "";
+		"C source and the fast-forward to the kernel entry: pick " + k.name + " in the Kernel menu to run it with them" + clear + "." : "";
 	if (said !== MHEAD.diskSame) {
 		MHEAD.diskSame = said;
 		MHEAD.changed();

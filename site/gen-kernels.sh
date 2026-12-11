@@ -32,6 +32,9 @@ cd "$(dirname "$0")"
 		# "initrd_sha256": its bytes, so an initrd from disk with them is known
 		# as this entry's own (filekey.js rdEntryOf: two entries of one bzImage).
 		[ -f "$d/initrd.img" ] && extra="$extra, \"initrd\": \"$d/initrd.img\", \"initrd_sha256\": \"$(sha256sum "$d/initrd.img" | cut -d' ' -f1)\""
+		# "min_ram": the least RAM the page boots it with (kernel-ram.py), so a
+		# record made at less by an older page says so before it boots (A3u).
+		extra="$extra, \"min_ram\": $(python3 kernel-ram.py "$f")"
 		# Per-kernel defaults (label, cmdline, ram): kernels/<name>/meta.json,
 		# a flat JSON object whose members are copied into the entry.
 		meta=$d/meta.json

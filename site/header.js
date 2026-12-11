@@ -5,7 +5,7 @@
 
 import { V86_KERNEL_ADDR, hex, kib, V86_INITRD_ADDR } from "./util.js";
 import { initrd, image } from "./page.js";
-import { MSET, MHEAD, ramHas, ramSizes } from "./machtab.js";
+import { MSET, MHEAD, RAM_SIZES, ramHas, ramSizes } from "./machtab.js";
 
 // Where v86 0.5.471 puts a bzImage (src/kernel.js, load_kernel): the
 // real-mode part at 0x80000, the command line at 0x8e000, the 32-bit part
@@ -66,6 +66,27 @@ function decompressorPastRam(h, ram) {
 	return h.version >= 0x208 && h.payload_length && kernelEnd(h) > ram ? kernelEnd(h) : 0;
 }
 
+// The least RAM the page boots a kernel with (header h): v86 must place its
+// 32-bit part at 1 MiB, and a compressed one's decompressor must not write
+// past the end of RAM (decompressorPastRam). kernel-ram.py computes the same
+// for kernels.json "min_ram" (keep the two alike).
+function bootRamNeed(h) {
+	return Math.max(V86_KERNEL_ADDR + h.payload, h.version >= 0x208 && h.payload_length ? kernelEnd(h) : 0);
+}
+
+// Why a kernel (name, its least RAM need) does not boot with ram bytes, in
+// plain words, or "". A3u: a record made at such a size by an older page
+// says this where it would boot it (filekey.js rdWithRam).
+function ramNoText(name, need, ram) {
+	return need > ram ? "this page does not boot " + name + " with " + kib(ram) + " of RAM: it needs " + kib(need) : "";
+}
+
+// The smallest size of the RAM menu that holds need bytes, as the menu says it ("64 MB"), or "".
+function ramMenuFit(need) {
+	const fit = RAM_SIZES.map(([v, label]) => [Number(v), label]).filter(([v]) => v >= need).sort((a, b) => a[0] - b[0])[0];
+	return fit ? fit[1] : "";
+}
+
 function checkImage(h, ram) {
 	const problems = [];
 	if (h.magic !== 0x53726448)
@@ -88,7 +109,8 @@ function checkImage(h, ram) {
 	else if (decompressorPastRam(h, ram))
 		problems.push(["error", "The kernel is compressed: its decompressor writes up to " + hex(kernelEnd(h)) +
 			" (pref_address + init_size), but RAM ends at " + hex(ram) + " (" + kib(ram) + "). It cannot run in this " +
-			"RAM, and in v86 the writes past the end of RAM can stop the browser tab. Pick " + kib(kernelEnd(h)) + " or more."]);
+			"RAM, and in v86 the writes past the end of RAM can stop the browser tab. Pick " + kib(kernelEnd(h)) + " or more" +
+			(ramMenuFit(kernelEnd(h)) ? ": " + ramMenuFit(kernelEnd(h)) + " in the RAM menu." : ".")]);
 	else if (kernelEnd(h) > ram)
 		problems.push(["warn", "The kernel says it needs memory up to " + hex(kernelEnd(h)) +
 			" (pref_address + init_size), but RAM ends at " + hex(ram) + " (" + kib(ram) +
@@ -150,5 +172,5 @@ function ramOfLoad(h, entry) {
 	return String(need > DEFAULT_RAM ? opts.find((v) => v >= need) || opts[opts.length - 1] : DEFAULT_RAM);
 }
 
-export { ram, V86_SETUP_ADDR, V86_CMDLINE_ADDR, kernelEnd, decompressorPastRam, checkImage, parseHeader,
-	DEFAULT_RAM, showHeader, ramOfLoad };
+export { ram, V86_SETUP_ADDR, V86_CMDLINE_ADDR, kernelEnd, decompressorPastRam, bootRamNeed, ramNoText, ramMenuFit, checkImage,
+	parseHeader, DEFAULT_RAM, showHeader, ramOfLoad };

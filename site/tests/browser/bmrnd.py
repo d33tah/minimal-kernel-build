@@ -67,6 +67,14 @@ FIXED = (
     # A random seed: deb.bin (debian-6.1-686's bzImage) from disk, then 18 MB picked and Boot pressed: v86 killed the
     # browser tab (a45701db0 and 109c2558a; seed 4076 too). The page now refuses to boot it and says why.
     (4049, ""),
+    # A random seed: a rebuild (edit 101), a bookmark, a reload (build numbers start again), a rebuild of other
+    # edits (102), whose label is "build 1" again; the row of the first build's run says its build differs from the
+    # replay's boot, which is so: the test's model had no replay's boot for a rebuilt run (A3u, model fixed).
+    (5006, ""),
+    # A random seed: deb.bin (debian-6.1-686's bytes) without an initrd, a bookmark, then debian-6.1-686-initrd picked:
+    # the row says it is for debian-6.1-686 (the listed kernel of those bytes without an initrd), which is so; the
+    # test's model compared a bzImage from disk by its bytes only (A3u, model fixed).
+    (5019, ""),
 )
 SMALL = ("hello", "hello-os", "minified-linux")
 DEB_I = "debian-6.1-686-initrd"
@@ -82,7 +90,11 @@ TAB_JS = "() => ({ clock: document.getElementById('clock_mips').value, speed: MK
 DISK_FILES = (("hello", "kernels/hello/bzImage", "hello", 0), ("mini", "kernels/minified-linux/bzImage", "mini.bin", 0),
               ("other", "kernels/hello-os/bzImage", "mine.bin", 16),
               # A3t: one bzImage of two listed kernels (debian-6.1-686 and -initrd): which one it is depends on its initrd.
-              ("deb", "kernels/debian-6.1-686/bzImage", "deb.bin", 0))
+              ("deb", "kernels/debian-6.1-686/bzImage", "deb.bin", 0),
+              # A3u: the bytes of a listed kernel that has its own initrd and no entry without one (op_disk draws it
+              # in place of "deb" from a second generator, so the seeds' other choices stay as they were).
+              ("clang", "kernels/debian-6.1-686-clang/bzImage", "c.bin", 0))
+CLANG = "debian-6.1-686-clang"
 
 
 class Seed:
@@ -90,9 +102,12 @@ class Seed:
     bookmarks (the machine each was made on, from page state), the tab's
     controls as the person set them, the files it loaded."""
 
-    def __init__(self, ctx, seed, ks, own_sha):
+    def __init__(self, ctx, seed, ks, own_sha, fixed=None):
         self.ctx, self.seed, self.ks, self.own_sha = ctx, seed, ks, own_sha
         self.rng = random.Random(seed)
+        # (A second generator for choices added later, so that the first one's stream, which the fixed cases
+        # replay, stays as it was.)
+        self.alt, self.fixed = random.Random(seed + 1000003), fixed is not None
         self.view, self.ctx_kw = VIEWS[seed % len(VIEWS)]
         self.phone = self.ctx_kw.get("is_mobile", False)
         self.base = ctx.base
@@ -147,7 +162,7 @@ def own_initrds(base, ks):
     """The SHA-256 of each listed kernel's own initrd (the small ones are all a seed may pick)."""
     out = {}
     for k in ks.values():
-        if k.get("initrd") and k["name"] == DEB_I:
+        if k.get("initrd") and k["name"] in (DEB_I, CLANG):
             with urllib.request.urlopen(f"{base}/{k['initrd']}", timeout=300) as f:
                 out[k["name"]] = hashlib.sha256(f.read()).hexdigest()
     return out
@@ -155,7 +170,9 @@ def own_initrds(base, ks):
 
 def rec_of(s, b, cur, at):
     snap = b["t"].get("snap") if b["kind"] == "pos" else None
-    return {**cur, "id": b["id"], "label": b["name"], "snap": snap, "at": at, "run": bool(b["t"].get("run")), "b": b,
+    # (Made on a bzImage from disk: the listed entry of its bytes and initrd, bmrndcheck.py kernel_differs.)
+    k = shipped_entry(s.ks, cur, s.own_sha) if cur["disk"] else None
+    return {**cur, "id": b["id"], "label": b["name"], "snap": snap, "at": at, "run": bool(b["t"].get("run")), "b": b, "entry": k["name"] if k else None,
             "ifile": s.last_ifile if cur["i"] and not cur["ientry"] else None, "kfile": s.last_kfile if cur["disk"] else None,
             "edit": s.last_edit if cur["rebuilt"] else None}
 
@@ -238,7 +255,10 @@ def op_initrd(s, tag):
 
 
 def op_disk(s, tag):
-    key = s.rng.choice([x[0] for x in DISK_FILES])
+    key = s.rng.choice([x[0] for x in DISK_FILES if x[0] != "clang"])
+    # (Not in the fixed cases: they replay what a seed did before c.bin was there.)
+    if key == "deb" and CLANG in s.ks and not s.fixed and s.alt.random() < 0.5:
+        key = "clang"
     f = s.file(key)
     show_tab(s.page, "machine")
     booted(s.page, lambda: s.page.set_input_files("#file", f))
@@ -644,7 +664,7 @@ def shot(s, name):
 
 
 def run_seed(ctx, seed, ks, own_sha, fixed=None):
-    s = Seed(ctx, seed, ks, own_sha)
+    s = Seed(ctx, seed, ks, own_sha, fixed)
     s.last_ifile = s.last_kfile = s.last_edit = None
     t0 = time.monotonic()
     names, weights = zip(*OPS)

@@ -5,7 +5,9 @@
 // (recdiff.js, plan A3n).
 
 import { emulator } from "./page.js";
-import { rdMachine, rdSwitchCant, rdOfBm, rdListed } from "./filekey.js";
+import { kib } from "./util.js";
+import { snapshots } from "./snaprecord.js";
+import { rdMachine, rdSwitchCant, rdOfBm, rdListed, rdWithRam, rdRunRamNo } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { bmSnapState } from "./bmdata.js";
 
@@ -26,7 +28,19 @@ function bmSwitchCant(b) {
 	const rec = rdOfBm(b), k = rdListed(rdFamily(rec.kernel));
 	if (!k)
 		return "“" + rec.kernel + "” is not one of the listed kernels: load that bzImage from disk (Machine tab)" + (rec.initrd ? " with the initrd “" + rec.initrd + "”" : "");
-	return rdSwitchCant(rec, k);
+	return rdSwitchCant(rec, k) || bmRamNo(b, rec, k);
+}
+
+// A3u: a position whose snapshot (and run) were made at a RAM size this page
+// refuses for kernel k (an older page's, 109c2558a): nothing a switch boots
+// brings it back, so its Switch says why (a1a3dc60c: "Switching..." 120 s).
+function bmRamNo(b, rec, k) {
+	const s = b.kind === "pos" && b.t.snap ? snapshots.find((x) => x.id === b.t.snap) : null;
+	const sNo = s ? rdWithRam(rec, s.ram).ramNo : null, runNo = b.t.run ? rdRunRamNo(b.t.run, k) : "";
+	if (sNo && (!b.t.run || runNo))
+		return "its snapshot was taken with " + kib(s.ram) + " of RAM, and this page does not boot " + sNo.kernel + " with that size (it needs " +
+			kib(sNo.need) + "), so it cannot be restored here" + (b.t.run ? ", nor its run replayed" : "");
+	return !s && runNo ? runNo : "";
 }
 
 function bmSwitchWhy(b) {
@@ -52,12 +66,13 @@ function bmNotHere(b) {
 // "". on: its Restore is there and on (pressed, it says why again).
 function bmSnapWhy(b, held, on) {
 	// The bookmark's files, its snapshot's RAM.
-	const rec = held ? { ...rdOfBm(b), ram: held.ram, noun: "its snapshot" } :
+	const rec = held ? { ...rdWithRam(rdOfBm(b), held.ram), noun: "its snapshot" } :
 		{ ...rdOfBm(b), snap: { name: b.t.snapName || b.t.snap, state: bmSnapState(b, null) }, run: b.t.run };
 	const m = rdMachine("this machine", !!held && !!emulator), d = recDiff(rec, m).filter((p) => p !== "debugger");
 	const listed = !!rdListed(rdFamily(rec.kernel));
-	// Another listed kernel: its Switch boots it at the snapshot's RAM.
-	if (listed && !rec.rebuilt && d.includes("kernel") && d.every((p) => p === "kernel" || p === "ram"))
+	// Another listed kernel: its Switch boots it at the snapshot's RAM (A3u:
+	// unless this page refuses that size for it; the row then says so).
+	if (listed && !rec.rebuilt && d.includes("kernel") && d.every((p) => p === "kernel" || (p === "ram" && !rec.ramNo)))
 		return "";
 	return d.length ? (on ? "Restore cannot work here: " : "Restore is off: ") + recSay(d, rec, m, listed) + "." : "";
 }

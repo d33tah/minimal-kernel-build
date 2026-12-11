@@ -39,7 +39,7 @@ import { CLOCK, GUEST, realNow } from "./clock.js";
 import { kib, hex, statusInView } from "./util.js";
 import { controller } from "./ui.jsx";
 import { image, stepper, emulator, emuReady, emuRam, counting, runState, selectedPage, setCounting,
-	setCountNote, tab, kernels, api, provide } from "./page.js";
+	setCountNote, tab, kernels, bootRefused, api, provide } from "./page.js";
 import { jitPending, jitFlush, ffStop, ffUnsaved } from "./fastforward.js";
 import { v86ResetHidden, v86Restore } from "./cpustate.js";
 import { inputReset, INPUT, inputRestore } from "./replay.js";
@@ -325,6 +325,9 @@ function snapRestoreWhy(s) {
 		return "“" + s.name + "”: " + refused;
 	const rec = { ...rdOfSnap(s), noun: "“" + s.name + "”" }, m = emulator ? rdMachine("this machine", true) : null;
 	const d = m ? recDiff(rec, m).filter((p) => p !== "debugger") : [];
+	// A3u: one taken at a size this page refuses for its kernel says so first.
+	if (rec.ramNo && (!m || d.includes("ram")))
+		return snapRamNo(s, rec) + ".";
 	return !m ? "“" + s.name + "” can be restored once a machine runs." : d.length ? recSay(d, rec, m, !!rdListed(rdFamily(rec.kernel))) + "." : "";
 }
 
@@ -579,8 +582,16 @@ function snapDeleteAll() {
 // only "pick the initrd" where its Switch has to be used again after that.
 // s.kernel is "name + initrd" for a kernel booted with one (snapKernelName).
 const snapEntry = (s) => rdListed(rdFamily(rdOfSnap(s).kernel));
+// A3u: s was taken (by an older page, 109c2558a) with a RAM size this page
+// does not boot its kernel with: why it cannot be restored here.
+function snapRamNo(s, rec) {
+	return "“" + s.name + "” was taken with " + kib(s.ram) + " of RAM, and this page does not boot " + rec.ramNo.kernel + " with that size (it needs " +
+		kib(rec.ramNo.need) + "), so it cannot be restored here";
+}
 function snapSwitchWhy(s) {
-	const k = snapEntry(s);
+	const k = snapEntry(s), rec = rdOfSnap(s);
+	if (rec.ramNo)
+		return snapRamNo(s, rec);
 	if (!k)
 		return "“" + s.kernel + "” is not one of the listed kernels: load that bzImage from disk (Machine tab) with " + kib(s.ram) + " of RAM to restore “" + s.name + "”";
 	return rdSwitchCant({ ...rdOfSnap(s), noun: "“" + s.name + "”" }, k);
@@ -604,8 +615,12 @@ function snapSwitch(s) {
 	const going = "Switching to " + k.name + " with " + kib(s.ram) + "...";
 	snapSay(going);
 	// A3f: the line said "Switching to..." after the switch was done.
+	const refused = bootRefused ? bootRefused.n : 0;
 	api.machine.loadKernel(k, String(s.ram), want).then(() => {
-		if (SNAP.status === going && image && image.name === k.name && emuRam === s.ram)
+		// A3u: a refused boot said "Switched ... can be restored on its row".
+		if (bootRefused && bootRefused.n !== refused)
+			snapSay("“" + s.name + "” cannot be restored: " + bootRefused.why + ".");
+		else if (SNAP.status === going && image && image.name === k.name && emuRam === s.ram)
 			snapSay("Switched to " + k.name + " with " + kib(s.ram) + ": “" + s.name + "” can be restored on its row.");
 	}).catch((e) => {
 		setStatus(String(e));

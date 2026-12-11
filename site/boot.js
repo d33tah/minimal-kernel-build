@@ -7,7 +7,7 @@ import { CLOCK, GUEST, realNow } from "./clock.js";
 import { withV, $, V86_KERNEL_ADDR, V86_INITRD_ADDR, kib } from "./util.js";
 import { wasmPatchError, setWasmPatchError, image, setStepper, setEmuReady, setRunState, emulator, setUsedPages,
 	setChangedPages, setEmuRam, initrd, booted, setBooted, setEmulator, emuRam, stepper, prefSpeed, setEntryPhase,
-	setCounting, setCountStart, startPaused, disasm, setStartPaused, kernels,
+	setCounting, setCountStart, startPaused, disasm, setStartPaused, kernels, bootRefused, setBootRefused,
 	api, provide } from "./page.js";
 import { patchV86Wasm } from "./v86patch.js";
 import { Stepper } from "./stepper.js";
@@ -19,10 +19,10 @@ import { varsTaskNow } from "./vartasks.js";
 import { setPageSnapView, setSnapDiff, renderSnapDiff } from "./snapdiff.js";
 import { snapReady, renderSnapshots } from "./snapshots.js";
 import { snapEntrySeen } from "./snaprecord.js";
-import { INPUT, inputBoot, replayActive, replayEndsBeforeEntry } from "./replay.js";
-import { rsBoot } from "./replayset.js";
+import { INPUT, inputBoot, replayActive, replayEndsBeforeEntry, runStatus, runLabel } from "./replay.js";
+import { rsBoot, rsRefused } from "./replayset.js";
 import { urlGet, urlSet, urlDelete, urlValues } from "./urlparams.js";
-import { ram, checkImage, kernelEnd, decompressorPastRam, ramOfLoad } from "./header.js";
+import { ram, checkImage, kernelEnd, decompressorPastRam, bootRamNeed, ramNoText, ramMenuFit, ramOfLoad } from "./header.js";
 import { setScanCopy, setAutoscan } from "./scan.js";
 import { computePageClasses, drawGrid } from "./memview.js";
 import { setLive, inspect, insnIndex } from "./listing.js";
@@ -108,6 +108,26 @@ function urlFollow() {
 	urlSet("initrd", ird);
 }
 
+// Why the kernel and initrd loaded do not boot with the RAM picked, or null:
+// { why (to follow "was not opened: "), status (the status line) }. v86
+// throws a RangeError copying a kernel or an initrd past the end of RAM, and
+// (A3t) a compressed kernel whose decompressor writes past the end of RAM
+// cannot run in it: at 18 MB debian-6.1-686 made v86 kill the tab.
+function bootRefusal() {
+	const need = bootRamNeed(image.hdr), past = decompressorPastRam(image.hdr, ram());
+	if (V86_KERNEL_ADDR + image.hdr.payload > ram() || (initrd && V86_INITRD_ADDR + initrd.bytes.length > ram()))
+		return { why: need > ram() ? ramNoText(image.name, need, ram()) : "this page does not boot the initrd “" + initrd.name + "” with " + kib(ram()) +
+			" of RAM: v86 puts it at 64 MiB, so it needs more than " + kib(V86_INITRD_ADDR + initrd.bytes.length),
+		status: "Not booted: " + image.name + " or its initrd does not fit in " + kib(ram()) + " of RAM (the header check says why). Pick more RAM." };
+	if (past)
+		return { why: ramNoText(image.name, need, ram()), status: "Not booted: " + image.name + " is compressed, and its decompressor writes up to " +
+			kib(past) + " of memory, past the " + kib(ram()) + " of RAM (the header check says why). Pick more RAM" +
+			(ramMenuFit(need) ? ": " + ramMenuFit(need) + " or more in the RAM menu." : ".") };
+	return null;
+}
+
+// Boot the kernel and initrd loaded. Resolves to why it was not booted
+// (bootRefusal), or to "" or undefined.
 async function boot() {
 	if (!image)
 		return;
@@ -144,20 +164,21 @@ async function boot() {
 	resetCounters();
 	updateDebugUi();
 	const fatal = checkImage(image.hdr, ram()).some(([level]) => level === "error");
-	// v86 throws a RangeError copying a kernel or an initrd past the end of
-	// RAM: nothing to start.
-	if (V86_KERNEL_ADDR + image.hdr.payload > ram() || (initrd && V86_INITRD_ADDR + initrd.bytes.length > ram())) {
-		setStatus("Not booted: " + image.name + " or its initrd does not fit in " + kib(ram()) +
-			" of RAM (the header check says why). Pick more RAM.");
-		return;
-	}
-	// A3t: a compressed kernel whose decompressor writes past the end of RAM
-	// cannot run in it, and at 18 MB debian-6.1-686 made v86 kill the tab.
-	const past = decompressorPastRam(image.hdr, ram());
-	if (past) {
-		setStatus("Not booted: " + image.name + " is compressed, and its decompressor writes up to " + kib(past) +
-			" of memory, past the " + kib(ram()) + " of RAM (the header check says why). Pick more RAM.");
-		return;
+	const refused = bootRefusal();
+	if (refused) {
+		// A3u: what waited for this boot (a bookmark's switch or link, a
+		// replay) ends at once and says why (it waited 120 s, or for ever).
+		setBootRefused({ n: (bootRefused ? bootRefused.n : 0) + 1, why: refused.why });
+		setStatus(refused.status);
+		// A replay's run and the settings it held for this boot are dropped
+		// (a1a3dc60c: "Booting ... to replay it..." stayed, and the next
+		// boot of any kernel replayed the run with them).
+		if (INPUT.next) {
+			runStatus("Cannot replay " + runLabel(INPUT.next) + ": its boot was refused: " + refused.why + ".", "error");
+			INPUT.next = null;
+			rsRefused();
+		}
+		return refused.why;
 	}
 	setStatus("Booting " + image.name + " with " + kib(ram()) + "...");
 	try {

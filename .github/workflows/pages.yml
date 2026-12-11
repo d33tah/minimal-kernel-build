@@ -908,6 +908,8 @@ jobs:
                    "run_id": os.environ["GITHUB_RUN_ID"], "run_number": os.environ["GITHUB_RUN_NUMBER"],
                    "repo": os.environ["GITHUB_REPOSITORY"]}, open("site/version.json", "w"))'
         cat site/version.json
+        # A3u: "min_ram", the least RAM the page boots each kernel with.
+        site/kernel-ram.py --self-test
         site/gen-kernels.sh
         # Every kernel has the data files of every debug feature.
         site/test_kernel_data.py

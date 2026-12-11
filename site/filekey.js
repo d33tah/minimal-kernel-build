@@ -8,6 +8,8 @@ import { image, initrd, booted, kernels, emuRam, noDebugger, api } from "./page.
 import { imageLabel, RB_SUFFIX } from "./buildmap.js";
 import { rdFromKey, rdFamily, recDiff, recSay } from "./recdiff.js";
 import { DEFAULT_CMDLINE, cmdline } from "./machtab.js";
+import { bootRamNeed } from "./header.js";
+import { kib } from "./util.js";
 
 async function sha256Hex(bytes) {
 	if (!(window.crypto && crypto.subtle))
@@ -166,19 +168,48 @@ function rdRec(kernelName, key, build) {
 	let k = rdListed(r.kernel.replace(RB_SUFFIX, ""));
 	if (!k && !rebuilt && (k = rdEntryOf(r.kKey, r.initrd ? { name: r.initrd, key: r.iKey } : null)))
 		r.kernel = k.name;
+	// A3u: an initrd of another name with the bytes of the kernel's own is
+	// its own (a renamed copy: the Switch asked to pick that file again).
+	if (k && k.initrd_sha256 && r.initrd && r.iKey === "sha256:" + k.initrd_sha256)
+		r.initrd = rdOwn(k);
 	return { ...r, own: rdOwn(k), entry: k ? k.name : null, build: build || "", rebuilt };
 }
 // The kernel a Switch loads for a record made on kernel name (with key), and
 // name as a row says it. A3r: one of a bzImage from disk with a listed
 // kernel's bytes loads that kernel ("Load mini.bin" loaded minified-linux).
 function rdLoads(name, key) {
-	const k = rdListed(rdFamily(rdRec(name, key, "").kernel)), own = String(name).split(" + ")[0];
+	const rec = rdRec(name, key, ""), k = rdListed(rdFamily(rec.kernel)), own = String(name).split(" + ")[0];
 	const as = k && k.name !== rdFamily(own) ? k.name : "";
-	return { name: as ? String(name).replace(own, as) : name, said: as ? name + ", with the bytes of " + as : name };
+	// (A3u: with the initrd it loads, the kernel's own where a renamed copy of it was picked.)
+	return { name: as ? as + (rec.initrd ? " + " + rec.initrd : "") : name, said: as ? name + ", with the bytes of " + as : name };
 }
 const rdOfBm = (b) => rdRec(b.kernel, b.kernelKey, b.build);
-const rdOfSnap = (s) => ({ ...rdRec(s.kernel, s.kernelKey, s.build), ram: s.ram });
+const rdOfSnap = (s) => rdWithRam(rdRec(s.kernel, s.kernelKey, s.build), s.ram);
+
+// A3u: a record (rec) with its snapshot's RAM size, and (ramNo) whether this
+// page refuses to boot its kernel with that size: { kernel, need }, or null.
+// An older page (109c2558a) booted debian-6.1-686 at 32 MB; a1a3dc60c
+// refuses a compressed kernel whose decompressor writes past the end of RAM.
+// The kernel's least RAM: from the header of the image loaded where rec is of
+// its bytes, else kernels.json "min_ram" of rec's listed kernel; not known
+// otherwise (the boot then refuses and says why, boot.js).
+function rdWithRam(rec, ram) {
+	const own = image && fileKey(image).key, same = !!own && /^sha256:/.test(own) && own === rec.kKey;
+	const k = rdListed(rec.entry || rdFamily(rec.kernel));
+	const need = same ? bootRamNeed(image.hdr) : k && typeof k.min_ram === "number" ? k.min_ram : 0;
+	return { ...rec, ram, ramNo: need > ram ? { kernel: same ? image.from || image.name : k.name, need } : null };
+}
 const rdOfRun = (run) => ({ ...rdRec(run.kernel + (run.initrd ? " + " + run.initrd : ""), run.kernelKey, run.kernelBuild), noun: "the run" });
 
+// A3u: why a replay of run, booting the image loaded again (entry null) or
+// the listed kernel entry, cannot have the run's RAM, or "": a run made by an
+// older page at a size this page refuses for that kernel (header.js
+// bootRamNeed). Without kernels.json's min_ram the boot refuses and says why.
+function rdRunRamNo(run, entry) {
+	const need = entry ? entry.min_ram : image ? bootRamNeed(image.hdr) : 0, name = entry ? entry.name : image ? image.name : "";
+	return typeof need === "number" && need > run.ram ? "the run was made with " + kib(run.ram) + " of RAM, and this page does not boot " + name +
+		" with that size (it needs " + kib(need) + "), so it cannot be replayed here" : "";
+}
+
 export { sha256Hex, kernelFiles, snapKernelKey, snapKeyWait, keyIsBytes, rdListed, rdOwn, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdSwitchCant, rdDiskEntry,
-	rdLoads, rdOfBm, rdOfSnap, rdOfRun };
+	rdLoads, rdOfBm, rdOfSnap, rdOfRun, rdWithRam, rdRunRamNo };

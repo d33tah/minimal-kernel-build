@@ -82,8 +82,12 @@ def shipped_entry(ks, m, own_sha):
 
 
 def kernel_differs(rec, m):
-    """Another kernel or build: other bytes, or two listed entries that differ (one bzImage, two entries)."""
-    return rec["k"] != m["k"] or (entry_of(rec) is not None and entry_of(m) is not None and entry_of(rec) != entry_of(m))
+    """Another kernel or build: other bytes, or two listed entries that differ (one bzImage, two entries). A record
+    made on a bzImage from disk is the listed entry of its bytes and initrd (rec["entry"], bmrnd.py rec_of: A3t,
+    filekey.js rdEntryOf); a machine running one from disk is no listed entry (A3p), and is compared by its bytes.
+    (A3u, seed 5019: deb.bin made without an initrd is debian-6.1-686, which debian-6.1-686-initrd is not.)"""
+    re_, me = rec.get("entry") or entry_of(rec), entry_of(m)
+    return rec["k"] != m["k"] or (re_ is not None and me is not None and re_ != me)
 
 
 def initrd_differs(rec, m):
@@ -93,13 +97,15 @@ def initrd_differs(rec, m):
 def boot_of(ks, own_sha, rec, cur):
     """The machine a Switch (or a Replay) boots for rec on machine cur, as filekey.js rdSwitchBoot says it should:
     the listed kernel of rec, or cur's image again where rec is of it; the initrd rec was made with where that
-    is none or the kernel's own, else one picked from disk stays. None: no listed kernel to load."""
+    is none or the kernel's own, else one picked from disk stays. A run of a kernel rebuilt here: the image running
+    (replay.js replayWhy; A3u, seed 5006: the model had none, and took the replay's boot of another build for not
+    there). None: no listed kernel to load."""
     k = shipped_entry(ks, rec, own_sha)
     reuse = not kernel_differs(rec, cur)
-    if not reuse and not k:
+    if not reuse and not k and not rec["rebuilt"]:
         return None
     own = own_sha.get(k["name"]) if k else None
-    base = dict(cur) if reuse else {"name": k["name"], "from": None, "disk": False, "rebuilt": False, "k": k.get("sha256"),
+    base = dict(cur) if reuse or not k else {"name": k["name"], "from": None, "disk": False, "rebuilt": False, "k": k.get("sha256"),
                                      "ram": rec.get("ram"), "cmdline": k.get("cmdline", DEFAULT_CMDLINE)}
     disk_ird = cur["i"] if cur["i"] and not cur["ientry"] else None
     if not k:
@@ -243,6 +249,11 @@ def check_disk_note(page, cur, ks, own_sha, problems, tag):
     k, note = shipped_entry(ks, cur, own_sha), page.evaluate(NOTE_JS)
     if k and f"pick {k['name']} in the Kernel menu" not in note:
         problems.append(f"{tag}: {cur['name']!r} from disk ({short(cur)}) has the bytes of {k['name']}, and the Machine tab's note says {note!r}")
+    # A3u (verifier h2/cn-live-note-followed): that kernel picked boots its own initrd; a machine without one gets
+    # there only when the note also says to clear it.
+    if k and k.get("initrd") and not cur["i"] and "clear the initrd" not in note:
+        problems.append(f"{tag}: {cur['name']!r} from disk without an initrd has the bytes of {k['name']}, which boots its own initrd, "
+                        f"and the Machine tab's note does not say to clear it: {note!r}")
     if not k and "pick " in note:
         problems.append(f"{tag}: {cur['name']!r} from disk has no listed kernel's bytes, and the Machine tab's note says {note!r}")
 

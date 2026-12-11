@@ -36,6 +36,9 @@ DEFAULT_RAM = 2 * 1024 * 1024
 SHARED = {
     ("bzImage", ("debian-6.1-686", "debian-6.1-686-initrd")): (
         "bmentry.py:pa_shared", "bmcarry.py:qa_deb686", "bmfollow.py:fo_own"),
+    # (One initrd.img's bytes, two paths: a bzImage from disk with it is the entry of that bzImage.)
+    ("initrd", ("debian-6.1-686-clang", "debian-6.1-686-initrd")): (
+        "bmident.py:ta_clangnote", "bmident.py:ta_debinitrd"),
 }
 
 
@@ -45,13 +48,16 @@ def groups(kernels):
     for k in kernels:
         by["bzImage"].setdefault(k.get("sha256") or "path:" + k["path"], []).append(k["name"])
         if k.get("initrd"):
-            by["initrd"].setdefault(k["initrd"], []).append(k["name"])
+            # (By its bytes: A3u, the verifier found debian-6.1-686-clang's and debian-6.1-686-initrd's initrd.img
+            # the same bytes under two paths, which a check by path did not list.)
+            by["initrd"].setdefault(k.get("initrd_sha256") or "path:" + k["initrd"], []).append(k["name"])
         by["cmdline"].setdefault(k.get("cmdline", DEFAULT_CMDLINE), []).append(k["name"])
     return {(kind, tuple(sorted(names))): v for kind, m in by.items() for v, names in m.items() if len(names) > 1}
 
 
 def machine(k):
-    return (k.get("sha256") or "path:" + k["path"], k.get("initrd"), k.get("cmdline", DEFAULT_CMDLINE), k.get("ram", DEFAULT_RAM))
+    ird = (k.get("initrd_sha256") or "path:" + k["initrd"]) if k.get("initrd") else None
+    return (k.get("sha256") or "path:" + k["path"], ird, k.get("cmdline", DEFAULT_CMDLINE), k.get("ram", DEFAULT_RAM))
 
 
 def case_there(tests, ref):
@@ -98,6 +104,13 @@ def self_test():
             ([a, b, c], {("bzImage", ("a", "b")): ("t.py:nosuch",)}, "is not in"),
             ([a, c], {("bzImage", ("a", "b")): ("t.py:case_ab",)}, "drop it"),
             ([a, {**a, "name": "a2"}], {("bzImage", ("a", "a2")): ("t.py:case_ab",)}, "same machine"),
+            # A3u: one initrd's bytes under two paths (live: debian-6.1-686-clang and debian-6.1-686-initrd).
+            ([{**b, "initrd_sha256": "3" * 64}, {**c, "initrd": "kernels/c/initrd.img", "initrd_sha256": "3" * 64}],
+             {}, "share their initrd"),
+            ([{**b, "initrd_sha256": "3" * 64}, {**c, "initrd": "kernels/c/initrd.img", "initrd_sha256": "3" * 64}],
+             {("initrd", ("b", "c")): ("t.py:case_ab",)}, None),
+            ([{**b, "initrd_sha256": "3" * 64}, {**b, "name": "b2", "initrd": "kernels/b2/initrd.img", "initrd_sha256": "3" * 64}],
+             {("bzImage", ("b", "b2")): ("t.py:case_ab",), ("initrd", ("b", "b2")): ("t.py:case_ab",)}, "same machine"),
         ]
         bad = 0
         for kernels, shared, want in cases:

@@ -75,6 +75,9 @@ FIXED = (
     # the row says it is for debian-6.1-686 (the listed kernel of those bytes without an initrd), which is so; the
     # test's model compared a bzImage from disk by its bytes only (A3u, model fixed).
     (5019, ""),
+    # A random seed: hello rebuilt, a bookmark with a snapshot, then the Snapshots tab's Restore of it: the status
+    # named the kernel "hello (rebuilt here)", its row "build 1 of hello (made here ...)" (A3u2, page fixed).
+    (6057, ""),
 )
 SMALL = ("hello", "hello-os", "minified-linux")
 DEB_I = "debian-6.1-686-initrd"

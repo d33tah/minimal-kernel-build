@@ -449,8 +449,9 @@ async function restoreSnapshot(s) {
 		if (runState === "paused" || runState === "stepped")
 			api.step.afterStop();
 		SNAP.restored = s.id;
-		// A3t: its kernel as its row says it (a bzImage from disk with a listed kernel's bytes names that kernel).
-		snapSay("Restored “" + s.name + "” (" + rdLoads(s.kernel, s.kernelKey).said + ").");
+		// A3t: its kernel as its row says it (a bzImage from disk with a listed kernel's bytes names that kernel;
+		// A3u2: a build made here, its build).
+		snapSay("Restored “" + s.name + "” (" + snapKernelSaid(s, snapMatch(s)) + ").");
 		if (selectedPage >= 0)
 			api.show.inspect();
 	} catch (e) {
@@ -642,6 +643,10 @@ function snapMatch(s) {
 	return !d ? "" : !d.length ? "match" : d.length === 1 && d[0] === "build" && !kernels.some((k) => k.name === s.kernel) ? "build" : "other";
 }
 
+// The kernel of s as its row and its Restore name it: a build made here by
+// its build while it runs, else as rdLoads says it.
+const snapKernelSaid = (s, match) => s.build && match === "match" ? s.build : rdLoads(s.kernel, s.kernelKey).said;
+
 // What a row of another kernel's, build's or initrd's snapshot says first.
 function snapOtherOf(s) {
 	const d = snapFiles(s);
@@ -692,7 +697,7 @@ function snapRow(s) {
 			s.meta ? "instruction " + snapCountText(s.meta) + ", " + (s.meta.sym || "EIP " + hex(s.meta.eip)) : "",
 			match === "build" ? s.kernel + ", " + kib(s.ram) + ", " + snapOfBuild(s) :
 				(match === "other" ? snapOtherOf(s) : "") +
-				(s.build && match === "match" ? s.build : rdLoads(s.kernel, s.kernelKey).said) + ", " + kib(s.ram),
+				snapKernelSaid(s, match) + ", " + kib(s.ram),
 			snapFmtSize(s.size) + (s.where === "stored" ? ", stored" : ", in memory only") + (s.delta ? "; delta of #" +
 				((snapById(s.delta.base) || {}).seq || "?") + ": " + snapPagesText(s.delta.pages) : ""),
 			s.raw.toLocaleString("en") + (s.delta && s.full ? " (full state " + s.full.toLocaleString("en") + ")" : ""),

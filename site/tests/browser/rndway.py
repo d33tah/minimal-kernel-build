@@ -40,7 +40,10 @@ from tests.browser.rndops import (CONTINUE_RE, CUT_JS, NO_DEBUGGER_EVERY, PAIRS,
                                   TIME_RE, WENT_RE, debian_boot, debian_ops, initrd_file, mini_boot, mini_ops)
 from tests.browser.ways import Row, still
 
-SEEDS = range(20, 48)
+# 23055: v86's own loop ran a machine to its end on real time, then the run file was replayed: the replay is a new
+# machine at instruction 0, which the test still took for the one v86's own loop had run (A3u2: the model kept "own"
+# across a replay; a bookmark's Replay did not).
+SEEDS = [*range(20, 48), 23055]
 SEEDS_DEBIAN = range(1, 3)
 # Instructions from each row to the end, in every stepped run of the minified
 # Linux on a virtual clock (on real time the timer interrupts between them
@@ -493,6 +496,9 @@ class Rnd(Row):
         # in it: whether the JIT ran is what ran in the replay (seed 3029 of A3l, stepped all the way).
         ran = page.evaluate(RAN_TAKE_JS)
         self.m.jitted = (self.m.jitted and not taint) or ran["jit"] + ran["bp"] > 0
+        # The replay is a new machine: v86's own loop ran it only if the take after this op says so (seed 23055,
+        # as a bookmark's Replay in use_mark).
+        self.own = False
         if got != "match" and not taint:
             self.bad(f"replay: {page.inner_text('#run_status')[:300]!r}")
 

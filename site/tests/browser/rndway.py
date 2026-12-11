@@ -42,7 +42,9 @@ from tests.browser.ways import Row, still
 
 # 23055: v86's own loop ran a machine to its end on real time, then the run file was replayed: the replay is a new
 # machine at instruction 0, which the test still took for the one v86's own loop had run (A3u2: the model kept "own"
-# across a replay; a bookmark's Replay did not).
+# across a replay; a bookmark's Replay did not). Then initrd:A booted a machine on real time that v86's own loop ran
+# to its end before the look, and the model did not look for that after an initrd pick (a race of the test: seen in
+# one run of three).
 SEEDS = [*range(20, 48), 23055]
 SEEDS_DEBIAN = range(1, 3)
 # Instructions from each row to the end, in every stepped run of the minified
@@ -388,6 +390,9 @@ class Rnd(Row):
     def moved(self, k, picks, before, after, stopped):
         """Who decided the machine's boot, real time, and what went on past its stop."""
         m = self.m
+        if k == "initrd":
+            # A new machine booted: v86's own loop may have run it to its end before the look (seed 23055).
+            self.own_seen(after)
         if k in ("cut", "initrd"):
             return
         m.ran_to = m.ran_to or k == "runto"
@@ -409,15 +414,19 @@ class Rnd(Row):
             m.reclocked = False
         if not self.page.evaluate("MKB.CLOCK.virtual"):
             m.real = True
+        self.own_seen(after)
+        # Picked while it ran, a clock is the run's at once.
+        m.reclocked = m.reclocked or (before[1] != "paused" and self.picks()["clock"] != (m.first or m.boot)["clock"])
+
+    def own_seen(self, after):
+        """Whether v86's own loop ran this machine since the last look."""
         # It can start and stop between two looks (seed 631: on a halted CPU).
         if self.page.evaluate(OWN_TAKE_JS):
             self.own = True
         # v86's own loop can reach the end between two looks: halted for good
         # with fewer instructions counted than the kernel's entry takes.
-        if m.real and self.kernel == MINI and after[0] < 1.4e6 and self.page.evaluate("MKB.stepper.dead()"):
+        if self.m.real and self.kernel == MINI and after[0] < 1.4e6 and self.page.evaluate("MKB.stepper.dead()"):
             self.own = True
-        # Picked while it ran, a clock is the run's at once.
-        m.reclocked = m.reclocked or (before[1] != "paused" and self.picks()["clock"] != (m.first or m.boot)["clock"])
 
     def pause(self):
         """Pause, where it still runs (a Restore of a running machine goes on)."""

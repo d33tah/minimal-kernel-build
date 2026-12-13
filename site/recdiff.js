@@ -123,8 +123,10 @@ const RD_WHY = {
 		!m.initrd ? rdIt(rec) + " was made with the initrd “" + rec.initrd + "”, and " + m.where + " has none" :
 			rec.initrd !== m.initrd ? rdIt(rec) + " was made with the initrd “" + rec.initrd + "”, and " + m.where + " has “" + m.initrd + "”" :
 				rdIts(rec) + " initrd “" + rec.initrd + "” had other bytes than the “" + m.initrd + "” " + m.where + " has (another file of that name)",
-	// (A3u: a size this page no longer boots its kernel with: no step can give it.)
-	ram: (rec, m) => rdIt(rec) + " was taken with " + kib(rec.ram) + " of RAM" + (m.ram !== undefined ? ", and " + m.where + " has " + kib(m.ram) : "") +
+	// (A3u: a size this page no longer boots its kernel with: no step can give it.
+	// A3v: the machine's size only where it differs; bmrnd seed 7108 read
+	// "taken with 32,768 KiB of RAM, and this machine has 32,768 KiB".)
+	ram: (rec, m) => rdIt(rec) + " was taken with " + kib(rec.ram) + " of RAM" + (m.ram !== undefined && m.ram !== rec.ram ? ", and " + m.where + " has " + kib(m.ram) : "") +
 		(!rec.ramNo ? "" : "; this page does not boot " + rec.ramNo.kernel + " with that size (it needs " + kib(rec.ramNo.need) + "), so it cannot be restored here"),
 	debugger: (rec, m) => m.dbg.replace(/^T/, "t"),
 	browser: (rec) => rdIts(rec) + " snapshot “" + rec.snap.name + "” " + (rec.snap.state === "gone" ? "was deleted from this browser" :

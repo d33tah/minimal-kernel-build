@@ -26,8 +26,12 @@ CLAUSES = (
     ("initrd", re.compile(r"made with the initrd “(?P<rec>[^”]+)”, and " + WHERE + r" has (?:none|“(?P<has>[^”]+)”)")),
     ("initrd", re.compile(r"initrd “(?P<rec>[^”]+)” had other bytes than the “(?P<has>[^”]+)” " + WHERE + r" has")),
     ("ram", re.compile(r"taken with (?P<rec>[\d,]+) KiB of RAM, and " + WHERE + r" has (?P<has>[\d,]+) KiB")),
+    # (A3v: a size this page refuses for its kernel, said whether or not the machine's size differs.)
+    ("ramno", re.compile(r"taken with (?P<rec>[\d,]+) KiB of RAM(?:, and " + WHERE + r" has [\d,]+ KiB)?; this page does not boot")),
     ("browser", re.compile(r"snapshot “[^”]*” (?:was deleted from this browser|was taken in another browser|is not in this browser)")),
 )
+# The part a clause counts as (a build is the kernel's; a refused size, the RAM's).
+PART_OF = {"build": "kernel", "ramno": "ram"}
 # The page's machine: the files the machine was powered on with, hashed; its RAM, command line, settings and Kernel menu.
 MACHINE_JS = """async () => { const h = async (b) => !b ? null : Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b)),
     (x) => x.toString(16).padStart(2, '0')).join('');
@@ -148,6 +152,8 @@ def part_true(part, rec, m, cur):
         return rec.get("ram") is not None and m.get("ram") is not None and rec["ram"] != m["ram"]
     if part == "browser":
         return bool(rec.get("snap")) and not snap_here(rec, cur)
+    if part == "ramno":
+        return bool(rec.get("ramno"))
     return True
 
 
@@ -156,7 +162,7 @@ def check_text(text, rec, cur, boot, problems, tag):
     named = set()
     for part, where, m in clauses(text):
         against = cur if where == "this machine" else boot
-        named.add("kernel" if part == "build" else part)
+        named.add(PART_OF.get(part, part))
         if not part_true(part, rec, against, cur):
             problems.append(f"{tag}: says {part} differs from {where} ({m.group(0)!r}), which is not so: record {short(rec)}, "
                             f"{where} {short(against)}; text {text!r}")
@@ -186,7 +192,7 @@ def restore_parts(rec, cur):
         out.add("initrd")
     if not snap_here(rec, cur):
         out.add("browser")
-    elif rec.get("ram") != cur["ram"]:
+    elif rec.get("ram") != cur["ram"] or rec.get("ramno"):
         out.add("ram")
     return out
 
@@ -220,7 +226,7 @@ def check_rows(page, recs, cur, ks, own_sha, problems, tag, phone=False):
             want = restore_parts(rec, cur)
             # (Another listed kernel whose Switch boots it at the snapshot's RAM: the row says no more.)
             silent = row["sw"] is not None and row["sw"]["on"] and want <= {"kernel", "ram"} and "kernel" in want and boot is not None
-            named = {"kernel" if p == "build" else p for p, _, _ in clauses(snap)}
+            named = {PART_OF.get(p, p) for p, _, _ in clauses(snap)}
             if snap and named != want:
                 problems.append(f"{t}: its Restore reason names {sorted(named)}, and what keeps it from restoring here is {sorted(want)}: {snap!r}")
             if not snap and want and not silent:
@@ -232,7 +238,7 @@ def check_rows(page, recs, cur, ks, own_sha, problems, tag, phone=False):
         not_here = next((x for x in reasons if x.startswith("Not for this machine")), "")
         if not_here:
             want = ({"kernel"} if kernel_differs(rec, cur) else set()) | ({"initrd"} if initrd_differs(rec, cur) else set())
-            named = {"kernel" if p == "build" else p for p, _, _ in clauses(not_here)}
+            named = {PART_OF.get(p, p) for p, _, _ in clauses(not_here)}
             if named != want:
                 problems.append(f"{t}: “Not for this machine” names {sorted(named)}, and {sorted(want)} differ: {not_here!r}")
     return rows

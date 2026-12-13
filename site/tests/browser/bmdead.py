@@ -157,6 +157,12 @@ def da_elsewhere(browser, base, problems, r):
                 if not s or bad or NEED not in (s["replay"] or ""):
                     problems.append(f"{b['name']}: its snapshot's row in the Snapshots tab on {k}: {s} (want the Replay's title to say why, {NEED}, "
                                     f"and no title offering what is refused: {bad})")
+        # On hello at 32 MB too, L1's row (bmrnd seed 7108 read "taken with 32,768 KiB of RAM, and this machine has
+        # 32,768 KiB"): the machine's size is named only where it differs.
+        opened(page, f"{base}/index.html?{HELLO_Q}&mem={RAM32}", "hello")
+        got = check_row(page, l1, problems, r, "L1 row on hello at 32 MB")
+        if got and "has 32,768 KiB" in got["why"]:
+            problems.append(f"L1 row on hello at 32 MB: names the machine's size, which is the snapshot's: {got['why']!r}")
         bm_open_list(page, False)
         links = {b["name"]: page.evaluate("(id) => document.querySelector('#bm_list .bmrow[data-id=\"' + id + '\"] a.bmlink').href", b["id"]) for b in (l1, d1)}
         with page.expect_download() as dl:

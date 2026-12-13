@@ -12,10 +12,10 @@ import { useStore, useController, Tip } from "./ui.jsx";
 import { snapshots, SNAP_LZ4_LEVEL, snapRefused, snapKernelName } from "./snaprecord.js";
 import { snapKernelKey, rdLoads } from "./filekey.js";
 import { SNAP, saveSnapshot, restoreSnapshot, snapRow, snapStoreView, snapPicker, snapEditName, snapEditEnd, snapDeleteAll,
-	snapDelete, snapSwitch, snapSwitchWhy, downloadSnapshot } from "./snapshots.js";
+	snapDelete, snapSwitch, snapSwitchWhy, snapRestoreTitle, downloadSnapshot } from "./snapshots.js";
 import { DIFF, snapDiff, snapRunDiff, snapDiffView, snapPageGroups, snapSideTag, snapShowHex, snapHexAll, snapHexView,
 	snapOpenPage } from "./snapdiff.js";
-import { RUN, replayRun, replayBoots, runStatus, downloadRun, replayNow, replayFile } from "./replay.js";
+import { RUN, replayRun, replayBoots, replayWhy, runStatus, downloadRun, replayNow, replayFile } from "./replay.js";
 
 // A button of the tab's tables (a title only when it has one).
 function SnapButton({ text, cls, title, onClick, off }) {
@@ -61,6 +61,9 @@ function SnapRow({ s }) {
 	const r = snapRow(s), m = r.match;
 	const run = s.meta && s.meta.run;
 	const refused = snapRefused(s);
+	// A3v: a Restore or a Replay that cannot work here says why in its title
+	// (pressed, they say it again).
+	const ramNo = !refused ? snapRestoreTitle(s) : "", runNo = run && !refused ? replayWhy(run) : "";
 	// A3o: a Switch that cannot make it restorable says why (pressed, it says it again).
 	const swWhy = m === "other" ? snapSwitchWhy(s) : "";
 	// A3r: the kernel it loads (of a bzImage from disk with a listed kernel's bytes, that kernel).
@@ -77,15 +80,16 @@ function SnapRow({ s }) {
 			<td className="snapacts">
 				{m === "other" && <><SnapButton text={"Switch to " + loads} cls="snapswitch" title={swWhy ? "It cannot make this snapshot restorable here: " +
 					swWhy + "." : "Load " + loads + " with " + kib(s.ram) + " of RAM; then this snapshot can be restored"} onClick={() => snapSwitch(s)} />{" "}</>}
-				{m === "match" && <><SnapButton text="Restore" cls="restore" off={refused} title={refused} onClick={() => restoreSnapshot(s)} />{" "}</>}
-				{run && <><SnapButton text="Replay" cls="snapreplay" off={refused} title={refused || "Boot " + replayBoots(run) + " again and replay this snapshot's run " +
+				{m === "match" && <><SnapButton text="Restore" cls="restore" off={refused} title={refused || ramNo} onClick={() => restoreSnapshot(s)} />{" "}</>}
+				{run && <><SnapButton text="Replay" cls="snapreplay" off={refused} title={refused || (runNo && "Cannot replay here: " + runNo + ".") ||
+					"Boot " + replayBoots(run) + " again and replay this snapshot's run " +
 					"(the same keys at the same instruction counts) to " + run.end.at.toLocaleString("en") +
 					" instructions: the same state without restoring it"}
 				onClick={() => replayRun(run).catch((e) => runStatus("Replay failed: " + e, "error"))} />{" "}</>}
 				<SnapButton text="Download" cls="snapdl" onClick={() => downloadSnapshot(s)} />{" "}
 				<SnapButton text="Delete" cls="snapdel" title={"Delete this snapshot" + (s.where === "stored" ? " from this browser" : "")}
 					onClick={() => snapDelete([s])} />
-				{refused && <span className="snapwhy">{refused}</span>}
+				{(refused || (m === "match" && ramNo)) && <span className="snapwhy">{refused || ramNo}</span>}
 			</td>
 		</tr>
 	);

@@ -79,16 +79,30 @@ def check(kernels, shared, tests):
             continue
         cases = shared.get((kind, names))
         if cases is None:
-            out.append(f"{', '.join(names)} share their {kind}: add the group to SHARED in check-kernels.py with the browser "
-                       "test cases that walk Switch, Restore, Replay and links between them")
+            # A3v: a group of SHARED that kernels.json now has with more entries is said with this one (it said
+            # "drop it" of the smaller group, as though nothing were shared any more).
+            was = [k for k in shared if k[0] == kind and set(k[1]) < set(names)]
+            out.append(f"{', '.join(names)} share their {kind} ({what_shared(kind, v)})" +
+                       (f", and SHARED names only {', '.join(was[0][1])}: put this group in its place in SHARED in check-kernels.py, "
+                        "with browser test cases that also walk Switch, Restore, Replay and links between "
+                        f"{', '.join(sorted(set(names) - set(was[0][1])))} and the others" if was else
+                        ": add the group to SHARED in check-kernels.py with the browser test cases that walk Switch, Restore, Replay and "
+                        "links between them"))
             continue
         for ref in cases:
             if not case_there(tests, ref):
                 out.append(f"SHARED {kind} {names}: test case {ref} is not in {tests}")
     for key in shared:
-        if key not in found:
+        if key not in found and not any(k[0] == key[0] and set(key[1]) < set(k[1]) for k in found):
             out.append(f"SHARED {key}: kernels.json has no such group any more: drop it")
     return out
+
+
+def what_shared(kind, v):
+    """The value a group shares, as the message says it."""
+    if v.startswith("path:"):
+        return "the file " + v[5:]
+    return ("the bzImage bytes" if kind == "bzImage" else "the initrd bytes") + " sha256:" + v[:16] + "..."
 
 
 def self_test():
@@ -111,11 +125,19 @@ def self_test():
              {("initrd", ("b", "c")): ("t.py:case_ab",)}, None),
             ([{**b, "initrd_sha256": "3" * 64}, {**b, "name": "b2", "initrd": "kernels/b2/initrd.img", "initrd_sha256": "3" * 64}],
              {("bzImage", ("b", "b2")): ("t.py:case_ab",), ("initrd", ("b", "b2")): ("t.py:case_ab",)}, "same machine"),
+            # A3v (verifier plant third-shares-initrd): a third entry with that initrd's bytes says what is shared
+            # and what to do, not "drop it" of the group SHARED has.
+            ([{**b, "initrd_sha256": "3" * 64}, {**c, "initrd": "kernels/c/initrd.img", "initrd_sha256": "3" * 64},
+              {**a, "name": "d", "sha256": "4" * 64, "initrd": "kernels/d/initrd.img", "initrd_sha256": "3" * 64}],
+             {("initrd", ("b", "c")): ("t.py:case_ab",)}, "b, c, d share their initrd (the initrd bytes sha256:3333333333333333...), "
+             "and SHARED names only b, c: put this group in its place"),
         ]
         bad = 0
         for kernels, shared, want in cases:
             got = check(kernels, shared, tests)
-            if (want is None and got) or (want is not None and not any(want in x for x in got)):
+            # (And no "drop it" of a group kernels.json still has, with more entries.)
+            if (want is None and got) or (want is not None and not any(want in x for x in got)) or \
+                    (want and "put this group in its place" in want and any("drop it" in x for x in got)):
                 print(f"self-test: {[k['name'] for k in kernels]} {shared}: {got} (want {want or 'no problem'})", file=sys.stderr)
                 bad += 1
     return bad

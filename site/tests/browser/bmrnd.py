@@ -38,47 +38,13 @@ import jscov
 from playwright.sync_api import Error as PlaywrightError
 from tests.browser.bmapply import RUNNING, click_row, status, step_n
 from tests.browser.bmfollow import advice, booted, file_of, follow, landed, pause, steps_of
-from tests.browser.bmrndcheck import check_disk_note, check_rows, check_text, boot_of, in_view, kernel_differs, listed, machine, restore_parts, \
-    short, shipped_entry
+from tests.browser.bmrndcheck import check_dead_said, check_disk_note, check_rows, check_snaps, check_text, boot_of, dead, in_view, kernel_differs, \
+    listed, machine, restore_parts, short, shipped_entry
 from tests.browser.common import PHONE, bm_close_menu, bm_open_list, bm_state, report, show_tab, snap_click, wait_for
+from tests.browser.bmrndfixed import FIXED
 from tests.browser.rndops import initrd_file
 
 SEEDS = range(1, 4)
-# The regression cases of what bmrnd found (plan A3s): (seed, its ops). The
-# seed gives the start (kernel, clock, speed, count) and the random choices.
-FIXED = (
-    # A control picked, then a reload: the URL's first value of the control came back (e9b6bde10).
-    (1, "clock reload"), (2, "speed reload"), (1, "count reload"),
-    # A replay of a run made on a bzImage from disk with a listed kernel's bytes (no fast-forward), then a reload:
-    # the reload fast-forwarded (e9b6bde10, seed 204; the replay's setting was not in its record).
-    (2, "disk mark pick replay reload"),
-    # The count box picked, a snapshot of a run counted otherwise restored, then a Kernel menu pick: the pick booted
-    # with the restored run's box (e9b6bde10, seed 300; a reload booted with the picked one).
-    (2, "mark count restore pick"),
-    # A random seed (no ops given): hello-os run to its halted end at 2 MiB with a snapshot there, then at 4 MiB and
-    # a bookmark of that end: it was tied to the 2 MiB snapshot, and its row said the RAM differs (e7af540f4).
-    (536, ""),
-    # A random seed: same.img picked, then debian-6.1-686-initrd (the picked initrd stays), then a reload: it booted with
-    # the kernel's own initrd.img and its note said "this boot has no initrd" (e7ecba312; seed 723 too).
-    (749, ""),
-    # A random seed: debian-6.1-686-initrd, its initrd cleared ("no initrd"), then a reload: it booted with initrd.img
-    # again (e7ecba312: the URL did not say "none").
-    (770, ""),
-    # A random seed: deb.bin (debian-6.1-686's bzImage) from disk, then 18 MB picked and Boot pressed: v86 killed the
-    # browser tab (a45701db0 and 109c2558a; seed 4076 too). The page now refuses to boot it and says why.
-    (4049, ""),
-    # A random seed: a rebuild (edit 101), a bookmark, a reload (build numbers start again), a rebuild of other
-    # edits (102), whose label is "build 1" again; the row of the first build's run says its build differs from the
-    # replay's boot, which is so: the test's model had no replay's boot for a rebuilt run (A3u, model fixed).
-    (5006, ""),
-    # A random seed: deb.bin (debian-6.1-686's bytes) without an initrd, a bookmark, then debian-6.1-686-initrd picked:
-    # the row says it is for debian-6.1-686 (the listed kernel of those bytes without an initrd), which is so; the
-    # test's model compared a bzImage from disk by its bytes only (A3u, model fixed).
-    (5019, ""),
-    # A random seed: hello rebuilt, a bookmark with a snapshot, then the Snapshots tab's Restore of it: the status
-    # named the kernel "hello (rebuilt here)", its row "build 1 of hello (made here ...)" (A3u2, page fixed).
-    (6057, ""),
-)
 SMALL = ("hello", "hello-os", "minified-linux")
 DEB_I = "debian-6.1-686-initrd"
 VIEWS = (("390x844", PHONE), ("844x390", dict(viewport={"width": 844, "height": 390}, device_scale_factor=2, is_mobile=True, has_touch=True)),
@@ -148,6 +114,7 @@ class Seed:
             self.problems.append(f"{tag}: the Kernel menu shows {cur['menu']!r}, and {cur['name']!r} runs")
         check_rows(self.page, self.recs, cur, self.ks, self.own_sha, self.problems, tag, self.phone)
         bm_close_menu(self.page)
+        check_snaps(self.page, self.recs, cur, self.problems, tag)
         check_disk_note(self.page, cur, self.ks, self.own_sha, self.problems, tag)
         return cur
 
@@ -295,6 +262,43 @@ def op_mark(s, tag):
     return f"{label} at {at:,}" + (" with snapshot" if snap else "")
 
 
+def op_oldrec(s, tag):
+    """A3v: a record an older page (109c2558a) made at a RAM size this page refuses for its kernel: debian-6.1-686
+    (listed, or its bzImage from disk as deb.bin) at 32 MB, the header check's refusal passed by for one boot (as
+    bmramno.py), paused at the reset vector, stepped, marked with or without a snapshot. Then the kernel before."""
+    deb = "debian-6.1-686"
+    before = s.cur()
+    # (An initrd from disk sits at 64 MiB and stays with a kernel picked: no 32 MB boot with one.)
+    if deb not in s.ks or not s.ks[deb].get("min_ram") or before["i"]:
+        return None
+    disk, snap = s.alt.random() < 0.5, s.alt.random() < 0.5
+    show_tab(s.page, "machine")
+    if disk:
+        booted(s.page, lambda: s.page.set_input_files("#file", s.file("deb")))
+        s.last_kfile = "deb"
+    else:
+        booted(s.page, lambda: s.page.select_option("#kernel", deb))
+    s.page.select_option("#memory", "33554432")
+    s.page.evaluate("MKB.image.hdr.payload_length = 0")
+    s.page.evaluate("MKB.startPaused = true")
+    booted(s.page, lambda: s.page.click("#boot"))
+    pause(s.page)
+    step_n(s.page, s.rng.randint(300, 3000))
+    at = s.page.evaluate("MKB.stepper.steps")
+    cur = s.cur()
+    label = f"m{len(s.recs) + 1}"
+    b = mark_here(s.page, label, snap)
+    if snap:
+        wait_for(lambda: s.page.evaluate("(id) => (MKB.snapshots.find((x) => x.id === id) || {}).where === 'stored'", b["t"].get("snap")), 60)
+    bm_close_menu(s.page)
+    s.recs.append({**rec_of(s, b, cur, at), "ramno": True})
+    back = before["name"] if before["name"] in SMALL else "hello"
+    show_tab(s.page, "machine")
+    booted(s.page, lambda: s.page.select_option("#kernel", back))
+    s.page.wait_for_function(RUNNING, arg=back, timeout=300000)
+    return f"{label} at {at:,} of {'deb.bin' if disk else deb} at 32 MB" + (" with snapshot" if snap else "") + f", then {back}"
+
+
 def mark_here(page, name, snap):
     """☆ This position, named; with a snapshot where asked and the dialog offers one (a position that has a
     snapshot, such as a halted machine's end marked again, keeps that one)."""
@@ -366,6 +370,7 @@ def op_restore(s, tag):
     click_row(s.page, rec["b"], "bmrestore")
     wait_for(lambda: status(s.page).startswith(("Restore", "Restoring")), 10)
     check_text(status(s.page), rec, cur, boot_of(s.ks, s.own_sha, rec, cur), s.problems, tag + " Restore's note")
+    check_dead_said(status(s.page), rec, s.problems, tag + " Restore's note")
     in_view(s.page, "bm_status", s.problems, tag + " Restore's note")
     return rec["label"] + " (Restore off): " + status(s.page)[:80]
 
@@ -381,6 +386,7 @@ def op_replay(s, tag):
     s.page.wait_for_timeout(300)
     if status(s.page).startswith("Cannot replay"):
         check_text(status(s.page), rec, cur, boot_of(s.ks, s.own_sha, rec, cur), s.problems, tag + " Replay's reason")
+        check_dead_said(status(s.page), rec, s.problems, tag + " Replay's reason")
         in_view(s.page, "bm_status", s.problems, tag + " Replay's reason")
         return rec["label"] + ": " + status(s.page)[:80]
     show_tab(s.page, "snapshots")
@@ -408,9 +414,13 @@ def op_switch(s, tag):
     in_view(s.page, "bm_status", s.problems, tag + " Switch's note")
     if re.search(r"not opened|not one of the listed|cannot|failed", said):
         check_text(said, rec, cur, boot_of(s.ks, s.own_sha, rec, cur), s.problems, tag + " Switch's note")
-        if not steps_of(advice(said)):
+        # (A3v: where no step gets to it, it says why and offers none.)
+        check_dead_said(said, rec, s.problems, tag + " Switch's note")
+        if not steps_of(advice(said)) and not dead(rec):
             s.problems.append(f"{tag}: the Switch of {rec['label']!r} did not open it and says nothing to do: {said!r}")
         return rec["label"] + ": " + said[:80]
+    if dead(rec):
+        s.problems.append(f"{tag}: the Switch of {rec['label']!r} (no step gets to it here) opened it: {said!r}")
     wait_for(lambda: status(s.page).startswith("At “"), 30)
     same_machine(s, rec, tag + " after the Switch")
     if rec["snap"] and s.cur()["k"] == rec["k"]:
@@ -442,6 +452,7 @@ def op_snapsw(s, tag):
     said = s.page.inner_text("#snap_status")
     in_view(s.page, "snap_status", s.problems, tag + " the Snapshots tab's Switch")
     check_text(said, rec, cur, boot_of(s.ks, s.own_sha, rec, cur), s.problems, tag + " the Snapshots tab's Switch")
+    check_dead_said(said, rec, s.problems, tag + " the Snapshots tab's Switch")
     if said.startswith("Switched to"):
         # A3t: the machine it booted is the snapshot's: its kernel's bytes, its initrd, its RAM.
         now = s.cur()
@@ -493,6 +504,14 @@ def op_follow(s, tag):
     if any(k == "rebuild" for k, _ in steps_of(text)) and not rebuild:
         return None
     done = follow(s.page, text, rec["b"], s.problems, tag, files, disk=disk, rebuild=rebuild)
+    # A3v: each step offered is followed; where the row then offers the next (a bzImage from disk loaded: then
+    # whether a size boots it is known), that one too, a few times.
+    for _ in range(2):
+        row = row_of(s, rec)
+        nxt = advice(row["why"]) if row and not s.problems and not any(k == "replay" for k in done) else ""
+        if not steps_of(nxt) or any(k == "rebuild" for k, _ in steps_of(nxt)):
+            break
+        done += follow(s.page, nxt, rec["b"], s.problems, tag + " (next)", files, disk=disk)
     if any(k in ("replay",) for k in done):
         return rec["label"] + " followed " + str(done)
     if landed(s.page, rec["b"], s.problems, tag, s.r):
@@ -518,6 +537,7 @@ def op_link(s, tag):
         cur = machine(p)
         if "not opened" in said or "could not" in said:
             check_text(said, rec, cur, boot_of(s.ks, s.own_sha, rec, cur), s.problems, tag + " the link's note")
+            check_dead_said(said, rec, s.problems, tag + " the link's note")
             in_view(p, "bm_status", s.problems, tag + " the link's note")
         elif "was made with another build of" in said:
             # (E8: a bookmark of another build of this kernel is placed by function and line.)
@@ -528,6 +548,11 @@ def op_link(s, tag):
                 s.problems.append(f"{tag}: the link of {rec['label']!r} says {said!r} on {short(cur)} (made on {short(rec)})")
         else:
             s.problems.append(f"{tag}: the link of {rec['label']!r} in a fresh browser: {said!r} on {short(cur)}")
+        # (A3v: its row there, where no step gets to it: the link's row said "Its Replay gets there again".)
+        # (The link's bookmark is a new one there, of a new id.)
+        if dead(rec):
+            lid = next((x["id"] for x in bm_state(p)["list"] if x["name"] == rec["label"]), rec["id"])
+            check_rows(p, [{**rec, "id": lid}], cur, s.ks, s.own_sha, s.problems, tag + " the link's page", s.phone)
         return rec["label"] + ": " + said[:80]
     finally:
         c.close()
@@ -652,7 +677,7 @@ def op_rebuild(s, tag):
 
 OP_FNS = {"pick": op_pick, "ram": op_ram, "initrd": op_initrd, "disk": op_disk, "step": op_step, "mark": op_mark, "restore": op_restore,
           "replay": op_replay, "switch": op_switch, "snapsw": op_snapsw, "snaprestore": op_snaprestore,
-          "follow": op_follow, "link": op_link, "export": op_export,
+          "follow": op_follow, "link": op_link, "export": op_export, "oldrec": op_oldrec,
           "reload": op_reload, "back": op_back, "rebuild": op_rebuild,
           "speed": lambda s, t: op_control(s, t, "speed"), "clock": lambda s, t: op_control(s, t, "clock"),
           "count": lambda s, t: op_control(s, t, "count")}
@@ -672,6 +697,10 @@ def run_seed(ctx, seed, ks, own_sha, fixed=None):
     t0 = time.monotonic()
     names, weights = zip(*OPS)
     ops = (fixed or "").split() or list(s.rng.choices(names, weights, k=s.rng.randint(9, 14)))
+    # A3v: a record of an older page at a size this page refuses, in some seeds (drawn from the second generator,
+    # so the fixed cases' ops stay as they were).
+    if fixed is None and s.alt.random() < 0.4:
+        ops.insert(s.alt.randrange(len(ops) // 2 + 1), "oldrec")
     k = s.rng.choice([x for x in SMALL if x in ks])
     clock, speed = s.rng.choice(["10", "100"]), s.rng.choice(["1000", "100000", "full"])
     url = f"{s.base}/index.html?kernel={k}&paused=1&mips={clock}&speed={speed}" + ("&count=0" if s.rng.random() < 0.3 else "")

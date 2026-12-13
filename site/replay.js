@@ -43,7 +43,7 @@ import { v86ResetHidden } from "./cpustate.js";
 import { rsBefore, rsHold } from "./replayset.js";
 import { urlGet, urlSet } from "./urlparams.js";
 import { wayRecord, wayRestore, wayReplayLeft, wayCountable, wayClock, wayPlanned, wayStopped, stopCount, isWay, wayBox } from "./way.js";
-import { keyIsBytes, rdListed, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdOfRun, rdRunRamNo } from "./filekey.js";
+import { keyIsBytes, rdListed, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdOfRun, rdRunNo } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { showHeader } from "./header.js";
 import { imageLabel } from "./buildmap.js";
@@ -517,9 +517,9 @@ const replayNoFf = (run) => !run.paused && run.fastforward !== false && isWay(ru
 // the files the replay would boot, compared as Restore and the bookmarks
 // compare them (recdiff.js): one of another initrd of the same name, or of
 // another build of the kernel running, replayed and differed at its end
-// ("kernel, RAM", where only the initrd differed).
+// ("kernel, RAM", where only the initrd differed). A3v: a RAM size refused first.
 function replayWhy(run) {
-	const why = runCheck(run);
+	const why = runCheck(run) || rdRunNo(run);
 	if (why)
 		return why;
 	if (noDebugger())
@@ -544,7 +544,7 @@ function replayWhy(run) {
 		boot = rdBootOf(entry, "the replay's boot", rec);
 	if (!CLOCKS.some(([v]) => v === run.clock))
 		return "this page has no clock of " + run.clock + " instructions per microsecond";
-	return recSay(replayFiles(rec, boot), rec, boot, !!entry) || rdRunRamNo(run, replaySame(run) ? null : entry);
+	return recSay(replayFiles(rec, boot), rec, boot, !!entry);
 }
 
 // Boot the run's kernel with its settings and replay it. What the status

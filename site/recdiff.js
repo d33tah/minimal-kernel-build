@@ -17,6 +17,9 @@
 //   rebuilt: made on a kernel rebuilt in the page;
 //   ram: its snapshot's RAM size (a Restore), else undefined; ramNo: this
 //   page does not boot its kernel with that size, { kernel, need } (filekey.js rdWithRam);
+//   ramKnown: false where that least size is not known;
+//   runNo: its run cannot be replayed at its RAM size; dead: no step gets
+//   to it here (bmwhy.js bmDead: a text, or true where the row says it);
 //   snap: its snapshot { name, state: "here", "gone" (deleted from this
 //   browser), "elsewhere" (made in another one) or "unknown" }, or null;
 //   run: its recorded run, if any; noun: what the texts call it ("it");
@@ -163,7 +166,11 @@ const RD_REBUILD = "rebuild and boot with that build's edits (the same edits giv
 function recTodo(parts, rec, m, listed) {
 	// A3u: a snapshot of a size this page refuses for its kernel: no step
 	// restores it here (RD_WHY.ram says so; it said "boot with that size").
-	if (rec.ramNo)
+	// A3v: nor anything for a position no step gets to here (rec.dead: its
+	// snapshot not restorable here and its run not replayable at its RAM; the
+	// row said "Its Switch in this list loads ..., then its Replay gets there
+	// again", and both were refused).
+	if (rec.ramNo || rec.dead)
 		return "";
 	const out = [], sw = rdSwitches(parts, rec, m, listed);
 	if (parts.includes("initrd") && rec.initrd && rec.initrd !== rec.own)
@@ -179,19 +186,24 @@ function recTodo(parts, rec, m, listed) {
 		out.push(rec.rebuilt ? RD_REBUILD : "load that build's bzImage from disk (Machine tab)");
 	// (A kernel's own initrd where no Switch brings it: a build to make
 	// first; then its row says the Switch.)
-	if (parts.includes("ram") && !sw)
+	// (A3v: not where the size is not known, a bzImage from disk not loaded:
+	// loaded, its row knows whether this page boots it with that size.)
+	if (parts.includes("ram") && !sw && (rec.ramKnown !== false || !out.length))
 		out.push("boot with that size (Machine tab)");
-	if (parts.includes("browser") && rec.run)
+	// (A3v: rec.runNo, a run this page cannot replay at its RAM size.)
+	if (parts.includes("browser") && rec.run && !rec.runNo)
 		out.push("its Replay gets there again");
 	return out.join(", then ");
 }
 
 // The reason and what to do, as one text: "why; why. Todo, then todo"
-// (the caller ends the sentence), or "" when nothing differs.
+// (the caller ends the sentence), or "" when nothing differs. A3v: where no
+// step gets to it, rec.dead as a text says why (a status line; a row, with
+// rec.dead true, says it once under its reasons).
 function recSay(parts, rec, m, listed = false) {
 	if (!parts.length)
 		return "";
-	const t = recTodo(parts, rec, m, listed);
+	const t = recTodo(parts, rec, m, listed) || (typeof rec.dead === "string" ? rec.dead : "");
 	return parts.map((p) => RD_WHY[p](rec, m)).join("; ") + (t ? ". " + t[0].toUpperCase() + t.slice(1) : "");
 }
 

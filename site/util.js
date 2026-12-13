@@ -55,5 +55,15 @@ function statusInView(id) {
 	});
 }
 
+// el in view inside each scrolling box of ids (the inner one first): its
+// end, or its start where it is taller than the box (A3v).
+function inBoxes(el, ids) {
+	for (const id of ids) {
+		const m = $(id), r = el.getBoundingClientRect(), b = m.getBoundingClientRect();
+		if (r.bottom > b.bottom)
+			m.scrollTop += Math.min(r.bottom - b.bottom, r.top - b.top);
+	}
+}
+
 export { V86_KERNEL_ADDR, PAGE, V86_INITRD_ADDR, VERSION, withV, $, hex, kib, num, h8, h4, asciiOf, esc,
-	escHtml, httpWhy, statusInView };
+	escHtml, httpWhy, statusInView, inBoxes };

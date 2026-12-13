@@ -358,7 +358,14 @@ function bmDraftHere(where) {
 	if (where === "page" || (where === "tab" && tab === "page")) {
 		if (selectedPage < 0)
 			return null;
-		const at = jumpHit >= 0 && Math.floor(jumpHit / PAGE) === selectedPage ? jumpHit : api.show.navListingAnchor();
+		// A3v: before the listing has its lines (the iced-x86 decoder loads
+		// after the tab is first shown, and the page is a hex dump until then)
+		// the line at EIP where EIP is on the page: it offered the page, as the
+		// bookmarks suite found 1 run in 3.
+		const eip = stepper && runState !== "off" && runState !== "jit" ? stepper.nextPhys() : -1;
+		const near = api.show.navListingAnchor();
+		const at = jumpHit >= 0 && Math.floor(jumpHit / PAGE) === selectedPage ? jumpHit : near >= 0 ? near :
+			eip >= 0 && Math.floor(eip / PAGE) === selectedPage ? eip : -1;
 		return at >= 0 ? bmDraftCode(at) : bmDraftPage(selectedPage);
 	}
 	if (where === "mem" || (where === "tab" && tab === "memory")) {

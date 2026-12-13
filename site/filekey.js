@@ -193,23 +193,29 @@ const rdOfSnap = (s) => rdWithRam(rdRec(s.kernel, s.kernelKey, s.build), s.ram);
 // The kernel's least RAM: from the header of the image loaded where rec is of
 // its bytes, else kernels.json "min_ram" of rec's listed kernel; not known
 // otherwise (the boot then refuses and says why, boot.js).
+// A3v: ramKnown, whether that size is known (a bzImage from disk of no listed
+// kernel's bytes, not loaded: not known, so no text says to boot with a size).
 function rdWithRam(rec, ram) {
+	const n = rdNeed(rec);
+	return { ...rec, ram, ramNo: n.need > ram ? { kernel: n.kernel, need: n.need } : null, ramKnown: n.known };
+}
+// The least RAM this page boots rec's kernel with, by the rule above: { kernel, need, known }.
+function rdNeed(rec) {
 	const own = image && fileKey(image).key, same = !!own && /^sha256:/.test(own) && own === rec.kKey;
 	const k = rdListed(rec.entry || rdFamily(rec.kernel));
-	const need = same ? bootRamNeed(image.hdr) : k && typeof k.min_ram === "number" ? k.min_ram : 0;
-	return { ...rec, ram, ramNo: need > ram ? { kernel: same ? image.from || image.name : k.name, need } : null };
+	if (same)
+		return { kernel: image.from || image.name, need: bootRamNeed(image.hdr), known: true };
+	return k && typeof k.min_ram === "number" ? { kernel: k.name, need: k.min_ram, known: true } : { kernel: rec.kernel, need: 0, known: false };
 }
 const rdOfRun = (run) => ({ ...rdRec(run.kernel + (run.initrd ? " + " + run.initrd : ""), run.kernelKey, run.kernelBuild), noun: "the run" });
-
-// A3u: why a replay of run, booting the image loaded again (entry null) or
-// the listed kernel entry, cannot have the run's RAM, or "": a run made by an
-// older page at a size this page refuses for that kernel (header.js
-// bootRamNeed). Without kernels.json's min_ram the boot refuses and says why.
-function rdRunRamNo(run, entry) {
-	const need = entry ? entry.min_ram : image ? bootRamNeed(image.hdr) : 0, name = entry ? entry.name : image ? image.name : "";
-	return typeof need === "number" && need > run.ram ? "the run was made with " + kib(run.ram) + " of RAM, and this page does not boot " + name +
-		" with that size (it needs " + kib(need) + "), so it cannot be replayed here" : "";
+// A3v: why run cannot be replayed at its RAM size wherever it boots (its
+// kernel's least RAM, rdNeed), or "". A bookmark whose run this says and
+// whose snapshot cannot be restored here has nothing that gets to it.
+function rdRunNo(run) {
+	const n = rdNeed(rdOfRun(run));
+	return n.need > run.ram ? "the run was made with " + kib(run.ram) + " of RAM, and this page does not boot " + n.kernel + " with that size (it needs " +
+		kib(n.need) + "), so it cannot be replayed here" : "";
 }
 
 export { sha256Hex, kernelFiles, snapKernelKey, snapKeyWait, keyIsBytes, rdListed, rdOwn, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdSwitchCant, rdDiskEntry,
-	rdLoads, rdOfBm, rdOfSnap, rdOfRun, rdWithRam, rdRunRamNo };
+	rdLoads, rdOfBm, rdOfSnap, rdOfRun, rdWithRam, rdRunNo };

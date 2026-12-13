@@ -593,9 +593,21 @@ function snapSwitchWhy(s) {
 	const k = snapEntry(s), rec = rdOfSnap(s);
 	if (rec.ramNo)
 		return snapRamNo(s, rec);
+	// (A3v: the size only where this page is known to boot that kernel with
+	// it: a bzImage from disk not loaded is not known, and loaded, this row says.)
 	if (!k)
-		return "“" + s.kernel + "” is not one of the listed kernels: load that bzImage from disk (Machine tab) with " + kib(s.ram) + " of RAM to restore “" + s.name + "”";
+		return "“" + s.kernel + "” is not one of the listed kernels: load that bzImage from disk (Machine tab)" +
+			(rec.ramKnown ? " with " + kib(s.ram) + " of RAM" : "") + " to restore “" + s.name + "”";
 	return rdSwitchCant({ ...rdOfSnap(s), noun: "“" + s.name + "”" }, k);
+}
+
+// A3v: why s's Restore (on its row) or its run's Replay cannot work here,
+// for their titles ("" where it can, or it says so when pressed): the
+// Replay's title said "Boot debian-6.1-686 again and replay..." on a
+// snapshot taken with a size this page refuses.
+function snapRestoreTitle(s) {
+	const rec = rdOfSnap(s);
+	return rec.ramNo ? snapRamNo(s, rec) + "." : "";
 }
 
 function snapSwitch(s) {
@@ -747,4 +759,4 @@ function initSnapshots() {
 provide({ snapKernelKey, snapKeyDone, snapWorker });
 
 export { snapTx, saveSnapshot, restoreSnapshot, snapRestoreWhy, snapsListed, renderSnapshots, initSnapshots, SNAP, snapReady, snapRow,
-	snapStoreView, snapPicker, snapEditName, snapEditEnd, snapDeleteAll, snapDelete, snapSwitch, snapSwitchWhy, downloadSnapshot, snapOfBuild };
+	snapStoreView, snapPicker, snapEditName, snapEditEnd, snapDeleteAll, snapDelete, snapSwitch, snapSwitchWhy, snapRestoreTitle, downloadSnapshot, snapOfBuild };

@@ -35,7 +35,7 @@
 // drafts; this file shows them: the marks, the dialog, jumps, links, the menu's list.
 
 import { realNow } from "./clock.js";
-import { $, escHtml, kib } from "./util.js";
+import { $, escHtml, kib, inBoxes } from "./util.js";
 import { state, image, stepper, emulator, runState, tab, selectedPage, grid, emuReady, emuRam, noDebugger, bootRefused, api, provide } from "./page.js";
 import { setJumpHit, setJumpHitScroll } from "./jumps.js";
 import { G } from "./graphdata.js";
@@ -53,7 +53,7 @@ import { setSettings, setStatus, addRam } from "./machtab.js";
 import { rdFamily } from "./recdiff.js";
 import { urlGet, urlHas, urlSet, urlDelete, urlSaved, urlRestore } from "./urlparams.js";
 import { BM_KINDS, BM, bmSave, bmValid, bmKey, bmGroup, bmDiff, bmBrowser, bmPlace, bmTargetText } from "./bmdata.js";
-import { bmSwitchCant, bmSwitchWhy, bmBuildSwitch, bmNotHere, bmSnapWhy, bmRowFilesWhy } from "./bmwhy.js";
+import { bmSwitchCant, bmSwitchWhy, bmBuildSwitch, bmNotHere, bmSnapWhy, bmRowFilesWhy, bmDeadSay, bmSnapNo } from "./bmwhy.js";
 
 // ---- marks --------------------------------------------------------------------
 
@@ -474,11 +474,9 @@ function bmNote(text, again = null) {
 	el.textContent = text;
 	BM.undo = null;
 	BM.noteAgain = again;
-	// A3m: the note is under the list; at 844x390 the menu showed the rows
-	// and not the reason. The menu scrolls it into view.
-	const m = $("runbadge_menu"), below = el.getBoundingClientRect().bottom - m.getBoundingClientRect().bottom;
-	if (below > 0)
-		m.scrollTop += below;
+	// A3m: the menu scrolls the note into view (at 844x390 it showed only
+	// the rows); A3v: the bookmarks box first, which scrolls inside it.
+	inBoxes(el, ["bm_box", "runbadge_menu"]);
 }
 
 // The same, with the menu and the list opened to show it (a jump or a
@@ -603,8 +601,9 @@ function bmRowEl(b, group) {
 	const runHere = b.kind === "pos" && b.t.run && !runWhy ? replayWhy(b.t.run) : "";
 	// A3m: why its snapshot cannot be restored here (the row said nothing,
 	// and Restore did nothing: another RAM size, a snapshot deleted). A3n:
-	// from what differs (recdiff.js).
-	const snapWhy = b.kind !== "pos" || !b.t.snap || refused || !snapsListed() || (group === "this" && held && !emulator) ? "" :
+	// from what differs (recdiff.js). A3v: with no machine running, one of a
+	// size this page refuses too (bmwhy.js bmSnapNo).
+	const snapWhy = b.kind !== "pos" || !b.t.snap || refused || !snapsListed() || (group === "this" && held && !emulator && !bmSnapNo(b, held)) ? "" :
 		bmSnapWhy(b, held, group === "this" && !!held);
 	// A3n: a row for other files says why, where it is more than another
 	// listed kernel (its Switch): another initrd, a kernel not listed.
@@ -676,10 +675,12 @@ function bmRowEl(b, group) {
 	del.addEventListener("click", () => bmDelete(b));
 	acts.append(link, ren, del);
 	li.append(go, what, acts);
-	if (runWhy || refused || snapWhy || filesWhy || runHere) {
+	// A3v: where no step gets to it, the row says so once, last.
+	const dead = bmDeadSay(b);
+	if (runWhy || refused || snapWhy || filesWhy || runHere || dead) {
 		const why = document.createElement("span");
 		why.className = "bmwhy";
-		why.textContent = [refused || (runWhy ? "Replay is off: " + runWhy + "." : ""), snapWhy, filesWhy, runHere ? "Replay cannot run here: " + runHere + "." : ""]
+		why.textContent = [refused || (runWhy ? "Replay is off: " + runWhy + "." : ""), snapWhy, filesWhy, runHere ? "Replay cannot run here: " + runHere + "." : "", dead]
 			.filter(Boolean).join(" ");
 		li.append(why);
 	}

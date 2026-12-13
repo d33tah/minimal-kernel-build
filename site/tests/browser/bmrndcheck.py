@@ -14,7 +14,7 @@ import json
 import re
 import urllib.request
 
-from tests.browser.common import bm_open_list
+from tests.browser.common import BM_NOTE_JS, bm_open_list
 
 DEFAULT_CMDLINE = "nokaslr cryptomgr.notests"  # machtab.js
 WHERE = r"(this machine|the switch's boot|the replay's boot)"
@@ -44,12 +44,10 @@ ROWS_JS = """() => [...document.querySelectorAll('#bm_list .bmrow')].map((l) => 
   const w = l.querySelector('.bmwhy');
   return { id: l.dataset.id, group: l.dataset.group, restore: b('bmrestore'), replay: b('bmreplay'), sw: b('bmswitch'),
     why: w ? w.textContent : '', what: (l.querySelector('.bmwhat') || {}).textContent || '' }; })"""
-# Where a status line is: in the window (and below the sticky header), and inside the open menu for the list's note.
+# Where a status line is: in the window (and below the sticky header); the list's note: common.py BM_NOTE_JS.
 IN_VIEW_JS = """(id) => { const e = document.getElementById(id); if (!e || !e.getClientRects().length) return null;
   const r = e.getBoundingClientRect(), head = document.querySelector('.top').getBoundingClientRect().bottom;
-  const m = id === 'bm_status' ? document.getElementById('runbadge_menu').getBoundingClientRect() : null;
-  const inside = m ? r.top >= m.top - 1 && r.bottom <= m.bottom + 1 : r.top >= head - 1;
-  return { ok: r.height > 0 && inside && r.top >= -1 && r.bottom <= innerHeight + 1, top: Math.round(r.top), bottom: Math.round(r.bottom),
+  return { ok: r.height > 0 && r.top >= head - 1 && r.top >= -1 && r.bottom <= innerHeight + 1, top: Math.round(r.top), bottom: Math.round(r.bottom),
     head: Math.round(head), height: innerHeight, text: e.textContent.slice(0, 120) }; }"""
 
 
@@ -229,6 +227,8 @@ def check_rows(page, recs, cur, ks, own_sha, problems, tag, phone=False):
                 problems.append(f"{t}: no Restore reason, and {sorted(want)} keep its snapshot from restoring here (row {row})")
             if not want and (not row["restore"] or not row["restore"]["on"]):
                 problems.append(f"{t}: nothing keeps its snapshot from restoring here, and its Restore is {row['restore']}")
+        if rec.get("ramno"):
+            check_dead(row, rec, problems, t)
         not_here = next((x for x in reasons if x.startswith("Not for this machine")), "")
         if not_here:
             want = ({"kernel"} if kernel_differs(rec, cur) else set()) | ({"initrd"} if initrd_differs(rec, cur) else set())
@@ -236,6 +236,66 @@ def check_rows(page, recs, cur, ks, own_sha, problems, tag, phone=False):
             if named != want:
                 problems.append(f"{t}: “Not for this machine” names {sorted(named)}, and {sorted(want)} differ: {not_here!r}")
     return rows
+
+
+# A3v: what the advice of a row or a status offers, by kind (bmfollow.py STEPS), and a title that offers its
+# button's action; for a record no step gets to, each is refused when followed.
+OFFERS = (("switch", re.compile(r"[Ii]ts Switch in this list|use its Switch again")), ("size", re.compile(r"[Bb]oot with that size")),
+          ("replay", re.compile(r"[Ii]ts Replay gets there again")), ("size", re.compile(r"with [\d,]+ KiB of RAM to restore")))
+TITLE_OFFERS = (("sw", re.compile(r"^Load ")), ("replay", re.compile(r"^Boot ")), ("restore", re.compile(r"^Restore the snapshot")))
+NOTHING = "Nothing in this page gets to this position."
+
+
+def offers(text):
+    """The kinds of step text offers."""
+    return [k for k, rx in OFFERS if rx.search(text or "")]
+
+
+def dead(rec):
+    """A3v: no step gets to rec here: made (bmrnd.py op_oldrec) at a RAM size the page refuses for its kernel, so
+    neither its snapshot nor its run brings it back (one with neither is not said so)."""
+    return bool(rec.get("ramno")) and (rec.get("run") or bool(rec.get("snap")))
+
+
+def check_dead(row, rec, problems, t):
+    """A3v: the row of a record no step gets to offers no step and no button whose title offers what it refuses,
+    and says that nothing gets there."""
+    if not dead(rec):
+        return
+    bad = offers(row["why"]) + [k for k, rx in TITLE_OFFERS if row[k] and rx.search(row[k]["title"])] + \
+        [x for b in (row["sw"], row["restore"], row["replay"]) if b for x in offers(b["title"])]
+    if bad:
+        problems.append(f"{t}: no step gets to it here (made at {rec['ram']:,} bytes of RAM, which this page refuses), and its row offers "
+                        f"{bad}: {row}")
+    if NOTHING not in row["why"] or "this page does not boot" not in row["why"]:
+        problems.append(f"{t}: no step gets to it here, and its row does not say why and so: {row['why']!r}")
+
+
+def check_dead_said(text, rec, problems, tag):
+    """A3v: a status line about a record no step gets to: says why, offers nothing."""
+    if dead(rec) and (offers(text) or "this page does not boot" not in text):
+        problems.append(f"{tag}: no step gets to it here, and the status says {text!r} (want why, and no step this page refuses)")
+
+
+SNAPS_JS = """() => [...document.querySelectorAll('#snapshots tbody tr')].map((t) => { const b = (c) => { const x = t.querySelector('button.' + c);
+  return x ? { on: !x.disabled, title: x.title } : null; }; return { id: t.dataset.id, sw: b('snapswitch'), restore: b('restore'), replay: b('snapreplay') }; })"""
+
+
+def check_snaps(page, recs, cur, problems, tag):
+    """A3v: the Snapshots tab's row of each snapshot no step restores here: no title offers what its button refuses
+    (its Replay said "Boot debian-6.1-686 again and replay ..." on a snapshot of 32 MB)."""
+    want = [x for x in recs if dead(x) and x.get("snap") and x["snap"] in cur["snaps"]]
+    if not want:
+        return
+    page.click("#tab_snapshots")
+    page.wait_for_timeout(500)
+    rows = {r["id"]: r for r in page.evaluate(SNAPS_JS)}
+    for rec in want:
+        r = rows.get(rec["snap"])
+        bad = r and [k for k, rx in TITLE_OFFERS if r[k] and rx.search(r[k]["title"])] + [x for b in (r["sw"], r["restore"], r["replay"]) if b
+                                                                                         for x in offers(b["title"])]
+        if r and (bad or (r["replay"] and "this page does not boot" not in r["replay"]["title"])):
+            problems.append(f"{tag}: the Snapshots tab's row of {rec['label']!r} (no step restores it here) offers {bad}: {r}")
 
 
 NOTE_JS = "(document.getElementById('disk_same_note') || {}).textContent || ''"
@@ -272,8 +332,9 @@ def check_names(row, rec, cur, ks, own_sha, problems, t):
 
 
 def in_view(page, el, problems, tag):
-    """Invariant (d): the status line el (an id) is in view."""
-    got = page.evaluate(IN_VIEW_JS, el)
+    """Invariant (d): the status line el (an id) is in view (A3v: the list's note also over none of the menu's
+    other controls, common.py BM_NOTE_JS)."""
+    got = page.evaluate(BM_NOTE_JS) if el == "bm_status" else page.evaluate(IN_VIEW_JS, el)
     if got is not None and not got["ok"]:
         problems.append(f"{tag}: the status line #{el} is out of view: {got}")
     return got

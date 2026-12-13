@@ -997,7 +997,10 @@ button.bmadd { font: inherit; white-space: nowrap; }
 /* A3t: where the menu is short, the bookmarks list scrolls inside it and the
    rest stays in view (at 844x390 Export and Import were cut at its edge). */
 .rbmenu > *, .bmbox > * { flex-shrink: 0; }
-.rbmenu > .bmbox { flex-shrink: 1; min-height: 0; }
+/* A3v: and where even the list at its least height leaves no room (844x390
+   with a long note), the bookmarks box scrolls inside itself: it overflowed
+   its room, and its note was drawn over Back and Forward below it. */
+.rbmenu > .bmbox { flex-shrink: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .bmbox > .bmlist { flex-shrink: 1; min-height: 4.5rem; overflow-y: auto; overscroll-behavior: contain; }
 /* A short, wide window (a phone on its side): the menu beside the toggle, the window's whole height. */
 @media (max-height: 500px) and (min-width: 600px) {

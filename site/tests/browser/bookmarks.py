@@ -251,7 +251,8 @@ def bookmarks_unreachable(browser, base, shots):
         # Import… opens the file dialog. The link's jump lands after its
         # status line and closes the menu (CI run 43600287802: the menu was
         # closed when Import… was clicked): open the list once it landed.
-        wait_for(lambda: "#page/" in page.url, 10)
+        # (A3v: up to 60 s; a kernel that came in 10.6 s, under a test's route, landed after the list was opened.)
+        wait_for(lambda: "#page/" in page.url and not page.evaluate("MKB.BM.pending"), 60)
         time.sleep(0.5)
         if not wait_for(lambda: bm_open_list(page, False) and page.is_visible("#bm_import"), 10):
             problems.append(f"{tag}: the bookmarks list with Import… did not open after the link's jump")
@@ -346,6 +347,35 @@ def bookmarks_unreachable(browser, base, shots):
     return problems, r
 
 
+def bookmarks_pagestar(browser, base, shots):
+    """A3v item 4: the Page tab's ☆ before its listing has its lines. The
+    Page tab shows a hex dump until the iced-x86 decoder has loaded (after
+    the tab is first shown), and the ☆ then offered the page, not a line:
+    bookmarks_unreachable failed so 1 run in 3 (starprobe: 1 of 10 clicks
+    right after the tab was shown). Here the decoder is refused (404): the ☆
+    offers the line at EIP, which is on the page shown."""
+    problems, r = [], {}
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    ctx.route("**/iced/iced_x86_bg.wasm*", lambda route: route.fulfill(status=404, body="refused by the test"))
+    try:
+        page = ctx.new_page()
+        page.goto(f"{base}/index.html?kernel=hello-os&paused=1#snapshots", timeout=120000)
+        wait_for(lambda: page.get_attribute("#dbg_state", "data-state") == "paused", 120)
+        show_tab(page, "page")
+        page.wait_for_timeout(1500)
+        page.click("#bm_add_page")
+        d = page.evaluate(BM_DIALOG_JS) or {}
+        page.keyboard.press("Escape")
+        eip = page.evaluate("MKB.stepper.nextPhys()")
+        r["star"] = [d.get("kind"), d.get("what"), hex(eip), page.evaluate("document.querySelectorAll('#listing .ins[data-addr]').length")]
+        m = re.fullmatch(r"instruction: (0x[0-9a-f]+)", d.get("what", ""))
+        if d.get("kind") != "code" or not m or int(m.group(1), 16) >> 12 != eip >> 12:
+            problems.append(f"the Page tab's ☆ before the listing has its lines offers {d}, want a line of EIP's page {eip >> 12:#x}")
+    finally:
+        ctx.close()
+    return problems, r
+
+
 def bookmarks_case(browser, base, shots, linux):
     out = []
     names = kernel_entries()
@@ -366,6 +396,7 @@ def bookmarks_case(browser, base, shots, linux):
                           seconds=round(time.monotonic() - t0)))
     out.append(report("bookmarks edges", *bookmarks_edges(browser, base, shots)))
     out.append(report("bookmarks unreachable", *snapdiff_guard(bookmarks_unreachable, browser, base, shots)))
+    out.append(report("bookmarks page star", *snapdiff_guard(bookmarks_pagestar, browser, base, shots)))
     for name, scheme, phone in [("hello", "light", False)] + ([("minified-linux", "dark", True)] if linux else []):
         problems, r = snapdiff_guard(onecount_run, browser, base, shots, name, scheme, phone)
         out.append(report("bookmarks one count", problems, r, kernel=name, scheme=scheme, width=390 if phone else 1280))

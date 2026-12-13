@@ -10,6 +10,17 @@
 // nowhere. It reads the text with regular expressions (not a parser): the
 // self-test holds every way past it found so far.
 //
+// A3v: the page's URL is checked by a whitelist too. Outside urlparams.js
+// (and the scripts of OTHER_URL) the name "location" may appear in code
+// (not in a string, a comment or a regular expression: blank() below) only
+// as location.hash, .origin, .pathname, .reload(), as the base of new
+// URL(path, location.href), as a key ({ location: ... }), or in the exact
+// texts LOC_OK gives a file; and documentURI, baseURI, document.URL,
+// URLSearchParams, searchParams and the Navigation API not at all. The
+// regular expressions above it found only the ways tried so far (A3u's
+// verifier: document.baseURI, [location], { ...location },
+// navigation.currentEntry.url went through).
+//
 // Usage: node site/check-urlparams.mjs [--root DIR]   (default: this script's directory)
 //        node site/check-urlparams.mjs --self-test    (each kind of breach fails, the site passes)
 
@@ -54,6 +65,124 @@ const RAW_BASE = /,\s*location\.href\s*\)/g;
 const RAW_OK = {
 	"nav.js": [["url = location.href", "the URL as it is, put back unchanged as a history entry (a jump's own entry)"]],
 };
+// The whitelist (A3v): what may follow the name location, and the exact
+// texts with it some files have (a property of their own objects).
+const LOC_NEXT = /^\s*\.\s*(?:(?:hash|origin|pathname)\b(?!\s*\()|reload\s*\(\s*\))/;
+const LOC_OK = {
+	"kitcpio.js": ["e.location"],
+	"kit.js": ["e.location"],
+	"dwarf.js": ["AT.location"],
+	"dwarffuncs.js": ["AT.location"],
+	"nav.js": ["url = location.href"],
+};
+const LOC_NAME = /\blocation\b/g;
+// Other ways to the page's URL, none of them allowed.
+const URL_WAYS = /\b(?:documentURI|baseURI|URLSearchParams|searchParams)\b|\bdocument\s*\.\s*URL\b|(?<![\w$.])navigation\b(?!\s*:)/g;
+
+// The text of a script with comments, strings, template literals' text and
+// regular expressions blanked to spaces (newlines and the code of ${...}
+// kept): a small lexer, enough for the page's scripts (A3v).
+function blank(text) {
+	const out = text.split("");
+	const put = (i) => {
+		if (out[i] !== "\n")
+			out[i] = " ";
+	};
+	// stack: what the scanner is in: "code" (with the depth of { for a ${ }), "tpl".
+	const stack = [{ k: "code", depth: 0 }];
+	let i = 0, prev = "";
+	const regexOk = () => !prev || /[(,=:[!&|?{};+\-*%<>~^]$/.test(prev) || /\b(?:return|typeof|case|in|of|new|delete|void|throw|else|yield|await)$/.test(prev);
+	while (i < text.length) {
+		const top = stack[stack.length - 1], c = text[i], n = text[i + 1];
+		if (top.k === "tpl") {
+			if (c === "\\") {
+				put(i);
+				put(i + 1);
+				i += 2;
+			} else if (c === "`") {
+				stack.pop();
+				prev = "x";
+				i++;
+			} else if (c === "$" && n === "{") {
+				stack.push({ k: "code", depth: 0 });
+				prev = "{";
+				i += 2;
+			} else {
+				put(i);
+				i++;
+			}
+			continue;
+		}
+		if (c === "/" && n === "/") {
+			while (i < text.length && text[i] !== "\n")
+				put(i++);
+		} else if (c === "/" && n === "*") {
+			const e = text.indexOf("*/", i + 2), end = e < 0 ? text.length : e + 2;
+			while (i < end)
+				put(i++);
+		} else if (c === "\"" || c === "'") {
+			i++;
+			while (i < text.length && text[i] !== c && text[i] !== "\n") {
+				if (text[i] === "\\")
+					put(i++);
+				put(i++);
+			}
+			i++;
+			prev = "x";
+		} else if (c === "`") {
+			stack.push({ k: "tpl" });
+			i++;
+		} else if (c === "/" && regexOk()) {
+			let cls = false;
+			put(i++);
+			while (i < text.length && text[i] !== "\n" && (cls || text[i] !== "/")) {
+				if (text[i] === "\\")
+					put(i++);
+				else if (text[i] === "[")
+					cls = true;
+				else if (text[i] === "]")
+					cls = false;
+				put(i++);
+			}
+			put(i++);
+			prev = "x";
+		} else {
+			if (c === "{")
+				top.depth++;
+			else if (c === "}") {
+				if (top.depth === 0 && stack.length > 1) {
+					stack.pop();
+					i++;
+					continue;
+				}
+				top.depth--;
+			}
+			if (!/\s/.test(c))
+				prev = /[\w$]/.test(c) ? (/[\w$]/.test(prev.slice(-1)) ? prev + c : c) : c;
+			i++;
+		}
+	}
+	return out.join("");
+}
+
+// The whitelist's problems in one script's blanked text.
+function checkWhitelist(name, raw, lineOf) {
+	const out = [];
+	let t = raw.replace(RAW_BASE, (x) => " ".repeat(x.length - 1) + ")");
+	for (const ok of LOC_OK[name] || [])
+		t = t.split(ok).join(" ".repeat(ok.length));
+	for (const m of t.matchAll(LOC_NAME)) {
+		const after = t.slice(m.index + m[0].length), before = t.slice(0, m.index);
+		const key = /[{,]\s*$/.test(before) && /^\s*:/.test(after);
+		if (!key && !LOC_NEXT.test(after))
+			out.push(`${name}:${lineOf(m.index)}: reads or writes the page's URL itself (location${after.slice(0, 12).split("\n")[0]}): ` +
+				"only location.hash, .origin, .pathname, .reload() and new URL(path, location.href) here; the query through urlparams.js");
+	}
+	for (const m of t.matchAll(URL_WAYS))
+		out.push(`${name}:${lineOf(m.index)}: reads or writes the page's URL itself (${m[0]}): use urlparams.js`);
+	return out;
+}
+
 const API = ["urlGet", "urlHas", "urlSet", "urlDelete", "urlValues", "urlSetMany", "urlSaved", "urlRestore"];
 const CALL = /\b(urlGet|urlHas|urlSet|urlDelete)\(\s*([^,)\s]+)/g;
 const VALUES = /\burlValues\(/g;
@@ -86,6 +215,9 @@ function checkFile(name, text, reads) {
 			if (m)
 				out.push(`${name}:${lineOf(m.index)}: reads or writes the page's URL itself (${m[0].trim()}): use urlparams.js`);
 		}
+		// (Each problem once: the whitelist's where no older rule said it.)
+		const lines = new Set(out.map((x) => x.split(": ")[0]));
+		out.push(...checkWhitelist(name, blank(text), lineOf).filter((x) => !lines.has(x.split(": ")[0])));
 		for (const m of raw.matchAll(HISTORY)) {
 			const url = lastArg(raw, m.index + m[0].length);
 			if (url !== null && !/^(["'`])#[^"'`$]*\1$/.test(url) && !(HISTORY_OK[name] && url in HISTORY_OK[name]))
@@ -268,6 +400,19 @@ function selfTest() {
 		["a.js", "history.replaceState(null, \"\", u);", "writes the page's URL itself"],
 		["a.js", "history.pushState({ a: 1, b: [2, 3] }, \"\", base + q);", "writes the page's URL itself"],
 		["tabs.jsx", "history.replaceState(null, \"\", u);", "writes the page's URL itself"],
+		// A3v: the verifier's plants that went through the A3u check, and kin the whitelist catches.
+		["a.js", "export function v() { return document.baseURI.split('?')[1]; }", "(baseURI)"],
+		["a.js", "export function v() { const [l] = [location]; return l.search; }", "(location]"],
+		["a.js", "export function v() { return { ...location }.search; }", "(location }"],
+		["a.js", "export function v() { return navigation.currentEntry.url.split('?')[1]; }", "(navigation)"],
+		["a.js", "export function v() { const w = window; return w.location.search; }", "(location.search"],
+		["a.js", "const s = window.document.documentURI;", "documentURI)"],
+		["a.js", "const h = location.host + location.port;", "(location.host"],
+		["a.js", "const q = `x${location.host}`;", "(location.host"],
+		// (The lexer: a regular expression with a quote, a division, a template's ${...}.)
+		["a.js", "const r = /[\"']/, h = location.host;", "(location.host"],
+		["a.js", "const r = a / 2, h = location.host;", "(location.host"],
+		["a.js", "const t = `a ${b ? `c` : d} e`, h = location.host;", "(location.host"],
 	];
 	let bad = 0;
 	for (const [name, text, want] of cases) {
@@ -287,6 +432,9 @@ function selfTest() {
 		["tabs.jsx", "const h = navHashNow();\nhistory.replaceState(history.state, \"\", h);"],
 		["nav.js", "history.replaceState({ nav: -1, id: NAV_ID }, \"\", url);\nhistory.pushState({ nav: navAt, id: NAV_ID }, \"\", navHashNow());"],
 		["kitcpio.js", "e = { type: \"file\", name: w[1], location: w[2] };\nconst b = files.get(e.location);"],
+		// A3v: the word in text, a regular expression or a template's text is no use of the URL.
+		["a.js", "const t = \"its location here is \" + x;\nconst r = /location\\.search/;\nconst u = `the location ${x} is`;"],
+		["tabs.jsx", "if (location.hash !== h)\n\tlocation.reload();\nconst o = location.origin + location.pathname;"],
 	];
 	for (const [name, text] of fines) {
 		const fine = checkFile(name, text, new Set());

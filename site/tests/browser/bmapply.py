@@ -12,7 +12,7 @@ import tempfile
 import time
 
 from tests.browser.bookmarks import BM_STORAGE_JS
-from tests.browser.common import bm_open_list, bm_state, show_tab, snap_click, snap_rows, wait_for
+from tests.browser.common import BM_NOTE_JS, bm_open_list, bm_state, show_tab, snap_click, snap_rows, wait_for
 from tests.browser.hprun import MINI
 from tests.browser.rndnodbg import no_exports
 from tests.browser.rndops import initrd_file
@@ -26,10 +26,9 @@ ROW_JS = """(id) => { const l = document.querySelector('#bm_list .bmrow[data-id=
   const w = l.querySelector('.bmwhy'), r = l.querySelector('.bmrestore');
   return { group: l.dataset.group, restore: b('bmrestore'), replay: b('bmreplay'), sw: b('bmswitch'),
     why: w && w.getClientRects().length ? w.textContent : '', title: r ? r.title : '' }; }"""
-# The note under the list is inside the menu's visible part (and the menu inside the window).
-IN_MENU_JS = """() => { const s = document.getElementById('bm_status').getBoundingClientRect(),
-  m = document.getElementById('runbadge_menu').getBoundingClientRect(), r = (x) => [Math.round(x.top), Math.round(x.bottom)];
-  return [s.height > 0 && s.top >= m.top - 1 && s.bottom <= m.bottom + 1 && m.bottom <= innerHeight + 1, { note: r(s), menu: r(m), height: innerHeight }]; }"""
+# The note under the list is inside the menu's visible part (and the menu inside the window), over no other control
+# of the menu (A3v): common.py BM_NOTE_JS, as [ok, where].
+IN_MENU_JS = "() => { const g = (" + BM_NOTE_JS + ")(); return [!!g && g.ok, g]; }"
 RUNNING = "(n) => window.MKB && MKB.stepper && MKB.image && MKB.image.name === n && MKB.runState !== 'off' && MKB.emuReady"
 
 
@@ -694,9 +693,10 @@ def suite_bmapply(ctx):
     from tests.browser.bmfollow import FOLLOW_CASES
     from tests.browser.bmident import IDENT_CASES
     from tests.browser.bmramno import RAMNO_CASES
+    from tests.browser.bmdead import DEAD_CASES
     from tests.browser.bmwhen import WHEN_CASES
     # MKB_BMAPPLY_ONLY: these cases (by name, comma separated).
     only = [x for x in os.environ.get("MKB_BMAPPLY_ONLY", "").split(",") if x]
     cases = (ba_walk, ba_ram, ba_gone, ba_switch, ba_links, ba_replay, ba_samename, ba_owninitrd, ba_rebuilt, ba_import, ba_reload, ba_nostore,
-             ba_layout, ba_race, ba_fngone) + FOLLOW_CASES + WHEN_CASES + ENTRY_CASES + CARRY_CASES + AFTER_CASES + IDENT_CASES + RAMNO_CASES
+             ba_layout, ba_race, ba_fngone) + FOLLOW_CASES + WHEN_CASES + ENTRY_CASES + CARRY_CASES + AFTER_CASES + IDENT_CASES + RAMNO_CASES + DEAD_CASES
     return run_cases(ctx, "bmapply", tuple(c for c in cases if not only or c.__name__ in only))

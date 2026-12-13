@@ -7,7 +7,7 @@
 import { emulator } from "./page.js";
 import { kib } from "./util.js";
 import { snapshots } from "./snaprecord.js";
-import { rdMachine, rdSwitchCant, rdOfBm, rdListed, rdWithRam, rdRunRamNo } from "./filekey.js";
+import { rdMachine, rdSwitchCant, rdOfBm, rdListed, rdWithRam, rdRunNo } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { bmSnapState } from "./bmdata.js";
 
@@ -27,21 +27,44 @@ const bmSayNot = (b, rec, m, d) => "“" + b.name + "” was not opened: " + rec
 function bmSwitchCant(b) {
 	const rec = rdOfBm(b), k = rdListed(rdFamily(rec.kernel));
 	if (!k)
-		return "“" + rec.kernel + "” is not one of the listed kernels: load that bzImage from disk (Machine tab)" + (rec.initrd ? " with the initrd “" + rec.initrd + "”" : "");
-	return rdSwitchCant(rec, k) || bmRamNo(b, rec, k);
+		return bmDead(b) || "“" + rec.kernel + "” is not one of the listed kernels: load that bzImage from disk (Machine tab)" +
+			(rec.initrd ? " with the initrd “" + rec.initrd + "”" : "");
+	return rdSwitchCant(rec, k) || bmDead(b);
 }
 
-// A3u: a position whose snapshot (and run) were made at a RAM size this page
-// refuses for kernel k (an older page's, 109c2558a): nothing a switch boots
-// brings it back, so its Switch says why (a1a3dc60c: "Switching..." 120 s).
-function bmRamNo(b, rec, k) {
-	const s = b.kind === "pos" && b.t.snap ? snapshots.find((x) => x.id === b.t.snap) : null;
-	const sNo = s ? rdWithRam(rec, s.ram).ramNo : null, runNo = b.t.run ? rdRunRamNo(b.t.run, k) : "";
+// Why no step in this page gets to position b, or "" (one does, or none is
+// known to fail). A3u: one whose snapshot (and run) were made at a RAM size
+// this page refuses for its kernel (an older page's, 109c2558a): nothing a
+// switch boots brings it back, so its Switch says why (a1a3dc60c:
+// "Switching..." 120 s). A3v: also one whose snapshot is not in this browser
+// (made without one, or opened from a link or an import) and whose run is of
+// such a size: its row said "Its Switch in this list loads debian-6.1-686,
+// then its Replay gets there again", and both were refused.
+function bmDead(b) {
+	if (b.kind !== "pos")
+		return "";
+	const rec = rdOfBm(b), s = b.t.snap ? snapshots.find((x) => x.id === b.t.snap) : null;
+	const sNo = s ? rdWithRam(rec, s.ram).ramNo : null, runNo = b.t.run ? rdRunNo(b.t.run) : "";
 	if (sNo && (!b.t.run || runNo))
 		return "its snapshot was taken with " + kib(s.ram) + " of RAM, and this page does not boot " + sNo.kernel + " with that size (it needs " +
 			kib(sNo.need) + "), so it cannot be restored here" + (b.t.run ? ", nor its run replayed" : "");
-	return !s && runNo ? runNo : "";
+	return s || !runNo ? "" : runNo + (b.t.snap ? ", and its snapshot “" + (b.t.snapName || b.t.snap) + "” is not in this browser" : "");
 }
+
+// The record of b where no step gets to it (A3v): true for its row (which
+// says so once under its reasons), the text for a status line.
+const bmRecDead = (b, text) => {
+	const d = bmDead(b);
+	return { ...rdOfBm(b), ...(d ? { dead: text ? d : true } : {}) };
+};
+
+// A row's last words where nothing gets to b, or "".
+const bmDeadSay = (b) => (bmDead(b) ? "Nothing in this page gets to this position." : "");
+
+// Whether b's snapshot held here was taken at a size this page refuses for
+// its kernel (A3v: with no machine running, a boot refused, its row's
+// Restore said "the machine goes back to this position").
+const bmSnapNo = (b, held) => !!rdWithRam(rdOfBm(b), held.ram).ramNo;
 
 function bmSwitchWhy(b) {
 	const c = bmSwitchCant(b);
@@ -57,7 +80,7 @@ function bmBuildSwitch(b) {
 
 // Why the machine is not b's, and what to do about it ("" once it is).
 function bmNotHere(b) {
-	const rec = rdOfBm(b), m = rdMachine(), d = bmFilesOf(rec, m);
+	const rec = bmRecDead(b, true), m = rdMachine(), d = bmFilesOf(rec, m);
 	return d.includes("kernel") || d.includes("initrd") ? bmSayNot(b, rec, m, d) : "";
 }
 
@@ -66,8 +89,9 @@ function bmNotHere(b) {
 // "". on: its Restore is there and on (pressed, it says why again).
 function bmSnapWhy(b, held, on) {
 	// The bookmark's files, its snapshot's RAM.
+	// (A3v: without it here, its run as this page can replay it.)
 	const rec = held ? { ...rdWithRam(rdOfBm(b), held.ram), noun: "its snapshot" } :
-		{ ...rdOfBm(b), snap: { name: b.t.snapName || b.t.snap, state: bmSnapState(b, null) }, run: b.t.run };
+		{ ...bmRecDead(b, false), snap: { name: b.t.snapName || b.t.snap, state: bmSnapState(b, null) }, run: b.t.run, runNo: b.t.run ? rdRunNo(b.t.run) : "" };
 	const m = rdMachine("this machine", !!held && !!emulator), d = recDiff(rec, m).filter((p) => p !== "debugger");
 	const listed = !!rdListed(rdFamily(rec.kernel));
 	// Another listed kernel: its Switch boots it at the snapshot's RAM (A3u:
@@ -80,8 +104,8 @@ function bmSnapWhy(b, held, on) {
 // Why a row of another kernel's or initrd's bookmark cannot be used here,
 // where its Switch is not all there is to it.
 function bmRowFilesWhy(b) {
-	const rec = rdOfBm(b), m = rdMachine(), d = bmFilesOf(rec, m), listed = !!rdListed(rdFamily(rec.kernel));
+	const rec = bmRecDead(b, false), m = rdMachine(), d = bmFilesOf(rec, m), listed = !!rdListed(rdFamily(rec.kernel));
 	return d.length === 1 && d[0] === "kernel" && listed && !bmSwitchCant(b) ? "" : "Not for this machine: " + recSay(d, rec, m, listed) + ".";
 }
 
-export { bmSwitchCant, bmSwitchWhy, bmBuildSwitch, bmNotHere, bmSnapWhy, bmRowFilesWhy };
+export { bmSwitchCant, bmSwitchWhy, bmBuildSwitch, bmNotHere, bmSnapWhy, bmRowFilesWhy, bmDeadSay, bmSnapNo };

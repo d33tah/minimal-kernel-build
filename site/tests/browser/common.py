@@ -196,16 +196,16 @@ def import_inputs():
 
 
 PHONE = dict(viewport={"width": 390, "height": 844}, device_scale_factor=3, is_mobile=True, has_touch=True)
-# The note under the bookmarks list where it can be read: inside the window, the menu and the bookmarks box (both
-# scroll), and over none of the menu's other controls (A3v: at 844x390 it was drawn over Back and Forward, which an
-# inside-the-menu check did not see).
+# The note under the bookmarks list where it can be read: inside the window and the menu (which scrolls), whole, and
+# over none of the menu's other controls (A3v: at 844x390 it was drawn over Back and Forward, which an inside-the-menu
+# check did not see; then, in the bookmarks box, a long one was cut at the box's edge).
 BM_NOTE_JS = """() => { const e = document.getElementById('bm_status'); if (!e || !e.getClientRects().length) return null;
   const r = e.getBoundingClientRect(), box = (id) => document.getElementById(id).getBoundingClientRect();
   const m = box('runbadge_menu'), b = box('bm_box');
-  const over = ['nav_hist', 'runbadge_state', 'runbadge_pause', 'bm_open'].filter((id) => { const x = document.getElementById(id);
+  const over = ['nav_hist', 'runbadge_state', 'runbadge_pause', 'bm_open', 'bm_box'].filter((id) => { const x = document.getElementById(id);
     if (!x || !x.getClientRects().length) return false; const q = x.getBoundingClientRect();
     return q.bottom > r.top + 1 && q.top < r.bottom - 1 && q.right > r.left + 1 && q.left < r.right - 1; });
-  const inside = r.top >= Math.max(m.top, b.top) - 1 && r.bottom <= Math.min(m.bottom, b.bottom) + 1;
+  const inside = r.top >= m.top - 1 && r.bottom <= m.bottom + 1 && e.scrollHeight <= e.clientHeight + 1;
   return { ok: r.height > 0 && inside && !over.length && r.top >= -1 && r.bottom <= innerHeight + 1, top: Math.round(r.top),
     bottom: Math.round(r.bottom), menu: [Math.round(m.top), Math.round(m.bottom)], box: [Math.round(b.top), Math.round(b.bottom)], over,
     height: innerHeight, text: e.textContent.slice(0, 120) }; }"""

@@ -252,15 +252,22 @@ def da_layout(browser, base, problems, r):
     the bookmarks list after a refused Switch (a long one) was drawn over
     Back and Forward at 844x390, light and dark: the bookmarks box
     overflowed its room in the menu. At 844x390, 390x844 and 1280x900 the
-    note is inside the menu and the box, over no other control of the menu.
+    note is inside the menu, whole, over no other control of the menu.
     The record (L1 at 32 MB with its snapshot) comes in by Export and
-    Import, in a fresh browser for each size."""
+    Import, in a fresh browser for each size. Then a longer note there: the
+    link of D1 (deb.bin at 32 MB, its snapshot) on hello (bmrnd seed 1 at
+    844x390: in the bookmarks box, which scrolls, it was cut at the box's
+    edge)."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block", accept_downloads=True)
     try:
         page = ctx.new_page()
         l1 = old_mark(page, f"{base}/index.html?kernel={DEB}&paused=1&mem={RAM32}", "L1 deb at 32", True)
+        deb = file_of(base, f"kernels/{DEB}/bzImage", "deb.bin")
+        d1 = old_mark(page, f"{base}/index.html?{HELLO_Q}", "D1 deb.bin at 32", True, load=lambda: booted(page, lambda: page.set_input_files("#file", deb)),
+                      n=2500)
         opened(page, f"{base}/index.html?{HELLO_Q}", "hello")
         bm_open_list(page, False)
+        link = page.evaluate("(id) => document.querySelector('#bm_list .bmrow[data-id=\"' + id + '\"] a.bmlink').href", d1["id"])
         with page.expect_download() as dl:
             page.click("#bm_export")
         path = dl.value.path()
@@ -286,6 +293,12 @@ def da_layout(browser, base, problems, r):
                 got = r[tag] = p2.evaluate(BM_NOTE_JS)
                 if not got or not got["ok"]:
                     problems.append(f"{tag}: the note after the refused Switch is not where it can be read: {got}")
+                p2.goto(link)
+                wait_for(lambda: p2.evaluate("!!(window.MKB && MKB.stepper && MKB.emuReady && MKB.BM && !MKB.BM.pending)"), 300, 0.3)
+                p2.wait_for_timeout(1500)
+                got = r[tag + " link"] = p2.evaluate(BM_NOTE_JS)
+                if not got or not got["ok"] or "not opened" not in got["text"]:
+                    problems.append(f"{tag}: the note of D1's link is not where it can be read: {got}")
             finally:
                 c2.close()
     finally:

@@ -49,9 +49,11 @@ function RunBadgeMenu() {
 						<button id="bm_import" type="button" title="Add the bookmarks of an exported JSON file">Import</button>
 						<input id="bm_import_file" type="file" accept=".json,application/json" hidden />
 					</div>
-					{" "}
-					<p id="bm_status" className="note" role="status" />
 				</div>
+				{" "}
+				{/* A3v: the list's note below the box, not in it: the box scrolls where the menu is short, and a long note
+				    in it was cut (bmrnd seed 1 at 844x390). Shown with the box (style.css). */}
+				<p id="bm_status" className="note bmstatus" role="status" />
 				{" "}
 				<nav id="nav_hist" className="navhist" aria-label="Jump history">
 					<button id="nav_back" type="button">{"‹ Back"}</button>

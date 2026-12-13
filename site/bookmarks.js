@@ -475,8 +475,8 @@ function bmNote(text, again = null) {
 	BM.undo = null;
 	BM.noteAgain = again;
 	// A3m: the menu scrolls the note into view (at 844x390 it showed only
-	// the rows); A3v: the bookmarks box first, which scrolls inside it.
-	inBoxes(el, ["bm_box", "runbadge_menu"]);
+	// the rows).
+	inBoxes(el, ["runbadge_menu"]);
 }
 
 // The same, with the menu and the list opened to show it (a jump or a

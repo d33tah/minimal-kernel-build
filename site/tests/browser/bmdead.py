@@ -251,7 +251,7 @@ def da_layout(browser, base, problems, r):
     """A3v item 2 (verifier h4/ov-844x390-dark-live-real): the note under
     the bookmarks list after a refused Switch (a long one) was drawn over
     Back and Forward at 844x390, light and dark: the bookmarks box
-    overflowed its room in the menu. At 844x390, 390x844 and 1280x900 the
+    overflowed its room in the menu. At 844x390, 390x844, 1280x900 and 568x320 the
     note is inside the menu, whole, over no other control of the menu.
     The record (L1 at 32 MB with its snapshot) comes in by Export and
     Import, in a fresh browser for each size. Then a longer note there: the
@@ -273,7 +273,9 @@ def da_layout(browser, base, problems, r):
         path = dl.value.path()
         sizes = (("844x390 light", "light", PHONE_WIDE), ("844x390 dark", "dark", PHONE_WIDE),
                  ("390x844", "dark", dict(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)),
-                 ("1280x900", "light", dict(viewport={"width": 1280, "height": 900})))
+                 ("1280x900", "light", dict(viewport={"width": 1280, "height": 900})),
+                 # (A phone on its side shorter than the menu: the menu scrolls to the note, util.js inBoxes.)
+                 ("568x320", "dark", dict(viewport={"width": 568, "height": 320}, device_scale_factor=2, is_mobile=True, has_touch=True)))
         for tag, scheme, kw in sizes:
             c2 = browser.new_context(**kw, color_scheme=scheme, service_workers="block")
             try:
@@ -293,6 +295,8 @@ def da_layout(browser, base, problems, r):
                 got = r[tag] = p2.evaluate(BM_NOTE_JS)
                 if not got or not got["ok"]:
                     problems.append(f"{tag}: the note after the refused Switch is not where it can be read: {got}")
+                if tag == "568x320" and not p2.evaluate("document.getElementById('runbadge_menu').scrollTop"):
+                    problems.append(f"{tag}: the menu is taller than the window, and it did not scroll to the note: {got}")
                 p2.goto(link)
                 wait_for(lambda: p2.evaluate("!!(window.MKB && MKB.stepper && MKB.emuReady && MKB.BM && !MKB.BM.pending)"), 300, 0.3)
                 p2.wait_for_timeout(1500)

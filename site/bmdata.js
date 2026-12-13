@@ -202,12 +202,12 @@ function bmPlaceNow(b) {
 			{ t, how: "", gone: "no " + t.name + "() in this build" };
 	}
 	if (b.kind === "code" || b.kind === "pos") {
-		// Before E8 a position kept only "name+0xoff".
+		// Before E8 a position kept only "name+0xoff" (and no build).
 		const m = !t.fn && typeof t.sym === "string" ? /^([^+\s]+)(?:\+0x([0-9a-f]+))?$/.exec(t.sym) : null;
 		const fn = t.fn || (m && m[1]), off = t.fn ? t.off : m ? parseInt(m[2] || "0", 16) : 0;
 		const s = fn ? bmSym(fn) : null;
 		if (!s)
-			return { t, how: "", gone: fn ? "no " + fn + "() in this build" : "made before builds were tracked: no function to place it by" };
+			return { t, how: "", gone: fn ? "no " + fn + "() in this build" : (b.build ? "made outside any function" : "made before builds were tracked") + ": no function to place it by" };
 		// The function changed: its C line through the edit, the first
 		// breakpoint address of that line inside it.
 		if (t.src && t.fsize !== undefined && t.fsize !== s.size) {

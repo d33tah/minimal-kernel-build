@@ -568,7 +568,7 @@ function bmRowEl(b, group) {
 	const what = document.createElement("span");
 	what.className = "bmwhat";
 	what.textContent = BM_KINDS[b.kind] + " · " + here + (group === "other" ? " · " + loads.said : "") +
-		(pl ? " · made on " + (b.build || "another build of " + recFamily(b)) + (pl.gone ? ", not in this build: " + pl.gone : pl.how ? ", placed " + pl.how : "") : "") +
+		(pl ? " · made on " + (loads.name !== b.kernel ? loads.said : b.build || "another build of " + recFamily(b)) + (pl.gone ? ", not in this build: " + pl.gone : pl.how ? ", placed " + pl.how : "") : "") +
 		(b.from === "link" ? " · from a link" : "");
 	if (pl)
 		li.dataset.placed = pl.gone ? "gone" : bmTargetText({ ...b, t: pl.t });
@@ -584,7 +584,7 @@ function bmRowEl(b, group) {
 		sw.textContent = "Switch";
 		// A3o: one that cannot open it says why (pressed, it says it again).
 		const cant = bmSwitchCant(b);
-		sw.title = cant ? "It cannot open this bookmark here: " + cant + "." : "Load " + (group === "build" ? "the shipped " + rdFamily(b.kernel) : loads.name) +
+		sw.title = cant ? "It cannot open this bookmark here: " + cant + "." : "Load " + (group === "build" ? "the shipped " + rdFamily(loads.name) : loads.name) +
 			" (the Machine tab's kernel) and go to this bookmark";
 		sw.setAttribute("aria-label", "Switch to " + loads.name + " for “" + b.name + "”");
 		sw.addEventListener("click", () => bmSwitch(b));

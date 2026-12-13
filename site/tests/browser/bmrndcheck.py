@@ -326,14 +326,17 @@ def check_disk_note(page, cur, ks, own_sha, problems, tag):
 
 def check_names(row, rec, cur, ks, own_sha, problems, t):
     """A3t: the row of a bookmark made on a bzImage from disk names the listed kernel of its bytes, and its Switch
-    loads that kernel (a plant that named the file went through)."""
+    loads that kernel (a plant that named the file went through). A3v (seed 7200): one seen on a rebuild too; and
+    every record here was made by this page, which tracks builds."""
+    if "made before builds were tracked" in row["what"]:
+        problems.append(f"{t}: made by this page, and its row says {row['what']!r}")
     k = shipped_entry(ks, rec, own_sha) if rec["disk"] else None
     if not k or row["group"] == "this":
         return
     if k["name"] != rec["name"] and f"with the bytes of {k['name']}" not in row["what"]:
         problems.append(f"{t}: made on {rec['name']!r} from disk with the bytes of {k['name']}, and its row says {row['what']!r}")
     title = row["sw"]["title"] if row["sw"] else ""
-    if title.startswith("Load ") and kernel_differs(rec, cur) and not re.match(rf"Load {re.escape(k['name'])}( \+ [^ ]+)? \(", title):
+    if title.startswith("Load ") and kernel_differs(rec, cur) and not re.match(rf"Load (the shipped )?{re.escape(k['name'])}( \+ [^ ]+)? \(", title):
         problems.append(f"{t}: made on {rec['name']!r} from disk with the bytes of {k['name']}, and its Switch says {title!r}")
 
 

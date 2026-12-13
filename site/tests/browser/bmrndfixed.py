@@ -39,4 +39,8 @@ FIXED = (
     # size", the Snapshots tab "Boot debian-6.1-686 again and replay", each refused when followed (page fixed).
     (1, "oldrec switch follow snapsw restore replay link"), (2, "oldrec oldrec follow switch link export"),
     (3, "oldrec mark follow replay snaprestore link"),
+    # A3v, seed 7200: hello's bzImage from disk, a bookmark in the BIOS, hello picked and rebuilt: the row said
+    # "made on hello (from disk), not in this build: made before builds were tracked" without the listed kernel of
+    # its bytes, and its Switch "Load the shipped hello (from disk)" (page fixed).
+    (5, "disk mark oldrec rebuild"),
 )

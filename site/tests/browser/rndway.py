@@ -45,7 +45,8 @@ from tests.browser.ways import Row, still
 # across a replay; a bookmark's Replay did not). Then initrd:A booted a machine on real time that v86's own loop ran
 # to its end before the look, and the model did not look for that after an initrd pick (a race of the test: seen in
 # one run of three).
-SEEDS = [*range(20, 48), 23055]
+# (25002, A3w: a replay that ends at the kernel entry, where its run's JIT stretch starts, was taken to have run it.)
+SEEDS = [*range(20, 48), 23055, 25002]
 SEEDS_DEBIAN = range(1, 3)
 # Instructions from each row to the end, in every stepped run of the minified
 # Linux on a virtual clock (on real time the timer interrupts between them
@@ -347,6 +348,10 @@ class Rnd(Row):
             self.m.keyed = True
         elif k == "patch":
             if paused and not page.evaluate("MKB.replayActive() || MKB.REV.busy"):
+                # A3w (seed 25058, 1 run in 5): whether the run had stopped is read here, when the patch is made: read
+                # at the op's start it could fall while the stop was still being settled (the end not yet seen, or the
+                # reverse history busy at it), and the patch after the stop was taken for one before it.
+                stopped = page.evaluate(STOPPED_JS)
                 page.evaluate(PATCH_JS)
                 if stopped:  # the run had stopped: its end is not the machine's state any more
                     self.m.past = True
@@ -501,10 +506,12 @@ class Rnd(Row):
             raise RuntimeError("the replay did not end")
         still(page)
         got = page.get_attribute("#run_status", "data-replay")
-        # The machine is the replay's now. Where it follows the run only to a Run to with the JIT, that part is not
-        # in it: whether the JIT ran is what ran in the replay (seed 3029 of A3l, stepped all the way).
+        # The machine is the replay's now: whether the JIT ran is what ran in the replay (seed 3029 of A3l, stepped all
+        # the way where it follows the run only to a Run to with the JIT). A3w (seed 25002): also where it does not;
+        # the machine before it had run its JIT stretch past where the run was then stepped back to, and the replay,
+        # a new machine, ends there.
         ran = page.evaluate(RAN_TAKE_JS)
-        self.m.jitted = (self.m.jitted and not taint) or ran["jit"] + ran["bp"] > 0
+        self.m.jitted = ran["jit"] + ran["bp"] > 0
         # The replay is a new machine: v86's own loop ran it only if the take after this op says so (seed 23055,
         # as a bookmark's Replay in use_mark).
         self.own = False

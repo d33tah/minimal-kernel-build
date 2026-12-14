@@ -8,8 +8,8 @@ import { $ } from "./util.js";
 import { vmHasKeys, state } from "./page.js";
 import { srcPanel } from "./source.js";
 import { dbgOnChange } from "./dbginfo.js";
-import { bmExport, bmDialogSave, bmDialogClose, bmMenuFit, bmPendingTick, bmRender, bmAsk, bmListOpen, bmImport,
-	bmChanged } from "./bookmarks.js";
+import { bmDialogSave, bmDialogClose, bmMenuFit, bmPendingTick, bmRender, bmAsk, bmListOpen, bmChanged } from "./bookmarks.js";
+import { bmExport, bmImport } from "./bmfile.js";
 import { bmLoad, bmDraftHere, bmDraftPos, BM, bmDraftAt, bmPressTarget, BM_LONG_MS, BM_KEY } from "./bmdata.js";
 import { srcOpen } from "./srcview.js";
 

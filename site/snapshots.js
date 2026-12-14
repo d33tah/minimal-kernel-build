@@ -66,6 +66,11 @@ let snapDelAllTimer = null;
 let snapBase = null;      // the last snapshot saved or restored: { id, kernelKey, ram, hashes }
 let snapListed = false;   // the stored snapshots are in the list (a bookmark's that is not is gone)
 const snapsListed = () => snapListed;
+let snapListedDone = null;
+// Resolves once they are (A3w: a link's position is judged with them).
+const snapsLoaded = new Promise((done) => {
+	snapListedDone = done;
+});
 
 // What the Snapshots tab shows besides the list (snapshotspanel.jsx draws
 // it): the status line (restored: the id of the snapshot a Restore
@@ -191,6 +196,7 @@ async function snapUpdateEstimate() {
 async function snapLoad() {
 	if (!(await snapOpen())) {
 		snapListed = true;
+		snapListedDone();
 		renderSnapshots();
 		return;
 	}
@@ -207,6 +213,7 @@ async function snapLoad() {
 		snapDb = null;
 	}
 	snapListed = true;
+	snapListedDone();
 	renderSnapshots();
 	snapUpdateEstimate();
 }
@@ -758,5 +765,5 @@ function initSnapshots() {
 
 provide({ snapKernelKey, snapKeyDone, snapWorker });
 
-export { snapTx, saveSnapshot, restoreSnapshot, snapRestoreWhy, snapsListed, renderSnapshots, initSnapshots, SNAP, snapReady, snapRow,
+export { snapTx, saveSnapshot, restoreSnapshot, snapRestoreWhy, snapsListed, snapsLoaded, renderSnapshots, initSnapshots, SNAP, snapReady, snapRow,
 	snapStoreView, snapPicker, snapEditName, snapEditEnd, snapDeleteAll, snapDelete, snapSwitch, snapSwitchWhy, snapRestoreTitle, downloadSnapshot, snapOfBuild };

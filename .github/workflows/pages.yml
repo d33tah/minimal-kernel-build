@@ -794,17 +794,18 @@ jobs:
       run: |
         site/check-length.py --self-test
         site/check-length.py
-    # A3s: every read and write of the page's URL parameters goes through
-    # site/urlparams.js, whose table gives each one scope and its writers.
-    - name: URL parameters (check-urlparams.mjs)
-      run: |
-        node site/check-urlparams.mjs --self-test
-        node site/check-urlparams.mjs
     - name: ESLint (no-undef, no-implicit-globals, import/no-cycle)
       working-directory: site
       run: |
         npm ci --no-audit --no-fund
         npx eslint .
+    # A3s: every read and write of the page's URL parameters goes through
+    # site/urlparams.js, whose table gives each one scope and its writers.
+    # A3w: it parses the scripts with espree (site/node_modules: after npm ci).
+    - name: URL parameters (check-urlparams.mjs)
+      run: |
+        node site/check-urlparams.mjs --self-test
+        node site/check-urlparams.mjs
 
   site:
     needs: [kernels, debian-clang, debian-initrd, v86, clang-wasm]

@@ -40,6 +40,7 @@ from tests.browser.bmapply import RUNNING, click_row, status, step_n
 from tests.browser.bmfollow import advice, booted, file_of, follow, landed, pause, steps_of
 from tests.browser.bmrndcheck import check_dead_said, check_disk_note, check_rows, check_snaps, check_text, boot_of, dead, in_view, kernel_differs, \
     listed, machine, restore_parts, short, shipped_entry
+from tests.browser.bmrnddead import link_dead, op_go
 from tests.browser.common import PHONE, bm_close_menu, bm_open_list, bm_state, report, show_tab, snap_click, wait_for
 from tests.browser.bmrndfixed import FIXED
 from tests.browser.rndops import initrd_file
@@ -521,8 +522,8 @@ def op_follow(s, tag):
     return rec["label"] + " followed " + str(done)
 
 
-def op_link(s, tag):
-    rec = pick_rec(s, lambda x: True)
+def op_link(s, tag, cond=lambda x: True):
+    rec = pick_rec(s, cond)
     if not rec:
         return None
     bm_open_list(s.page, False)
@@ -531,6 +532,9 @@ def op_link(s, tag):
     c, p = s.new_page()
     try:
         p.goto(href)
+        # (A3w: a position no step gets to in a fresh browser, its run made at a size this page refuses: nothing boots.)
+        if rec.get("ramno") and rec["run"]:
+            return link_dead(s, p, rec, tag)
         wait_for(lambda: p.evaluate("!!(window.MKB && MKB.stepper && MKB.emuReady && MKB.BM && !MKB.BM.pending)"), 300, 0.3)
         p.wait_for_timeout(1000)
         said = p.text_content("#bm_status") or ""
@@ -677,7 +681,8 @@ def op_rebuild(s, tag):
 
 OP_FNS = {"pick": op_pick, "ram": op_ram, "initrd": op_initrd, "disk": op_disk, "step": op_step, "mark": op_mark, "restore": op_restore,
           "replay": op_replay, "switch": op_switch, "snapsw": op_snapsw, "snaprestore": op_snaprestore,
-          "follow": op_follow, "link": op_link, "export": op_export, "oldrec": op_oldrec,
+          "follow": op_follow, "link": op_link, "export": op_export, "oldrec": op_oldrec, "go": op_go,
+          "linkdead": lambda s, t: op_link(s, t, dead),
           "reload": op_reload, "back": op_back, "rebuild": op_rebuild,
           "speed": lambda s, t: op_control(s, t, "speed"), "clock": lambda s, t: op_control(s, t, "clock"),
           "count": lambda s, t: op_control(s, t, "count")}
@@ -700,7 +705,12 @@ def run_seed(ctx, seed, ks, own_sha, fixed=None):
     # A3v: a record of an older page at a size this page refuses, in some seeds (drawn from the second generator,
     # so the fixed cases' ops stay as they were).
     if fixed is None and s.alt.random() < 0.4:
-        ops.insert(s.alt.randrange(len(ops) // 2 + 1), "oldrec")
+        at = s.alt.randrange(len(ops) // 2 + 1)
+        ops.insert(at, "oldrec")
+        # A3w: then a Go and a link of such a record (from a third generator: the second one's choices stay as they were).
+        third = random.Random(seed + 2000003)
+        ops.insert(third.randrange(at + 1, len(ops) + 1), "go")
+        ops.insert(third.randrange(at + 1, len(ops) + 1), "linkdead")
     k = s.rng.choice([x for x in SMALL if x in ks])
     clock, speed = s.rng.choice(["10", "100"]), s.rng.choice(["1000", "100000", "full"])
     url = f"{s.base}/index.html?kernel={k}&paused=1&mips={clock}&speed={speed}" + ("&count=0" if s.rng.random() < 0.3 else "")

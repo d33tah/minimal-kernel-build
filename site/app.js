@@ -29,6 +29,7 @@ import { initReplay } from "./replay.js";
 import { initStops } from "./stops.js";
 import { initReverse } from "./reverse.js";
 import { initBookmarks } from "./bminit.js";
+import { bmLinkDead } from "./bookmarks.js";
 import { initRebuild } from "./rebuild.jsx";
 import { initHotPatch } from "./hotpatch.jsx";
 import { MHEAD, setStatus } from "./machtab.js";
@@ -176,6 +177,12 @@ async function init() {
 	// "?initrd=" (empty): the kernel named booted without its own initrd (boot.js urlFollow).
 	// (?mem= too: A3u, the RAM of a bzImage from disk, refused for the first listed kernel.)
 	const named = !asked || asked === wanted.name;
+	// A3w: a link to a position that no step in this page gets to boots nothing (the bookmarks list says why).
+	const dead = await bmLinkDead();
+	if (dead) {
+		setStatus(dead + " Nothing was booted for it: Boot starts " + wanted.name + ".");
+		return;
+	}
 	await loadKernel(wanted, named ? memParam : null, urlGet("initrd") === "" && named ? "none" : undefined);
 }
 

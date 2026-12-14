@@ -43,11 +43,34 @@ MACHINE_JS = """async () => { const h = async (b) => !b ? null : Array.from(new 
     clock: document.getElementById('clock_mips').value, speed: MKB.prefSpeed, count: document.getElementById('count').checked,
     snaps: MKB.snapshots.map((s) => s.id) }; }"""
 # Every bookmark row: its group, buttons, reasons and titles.
+# A3w: each row of the open bookmarks list scrolled into view (its list, box and menu scroll): whole in the window and
+# in every box that clips it, its name and buttons under no other element. The boxes' scroll is put back. At 844x390
+# and 568x320 the list was squeezed to ~54 px, and no row was whole.
+BM_ROWS_JS = """() => { const m = document.getElementById('runbadge_menu'); if (!m || m.hidden) return null;
+  const clips = (e) => { const out = []; for (let p = e.parentElement; p && p !== document.body; p = p.parentElement)
+      if (/(auto|scroll|hidden)/.test(getComputedStyle(p).overflowY)) out.push(p); return out; };
+  const keep = [...document.querySelectorAll('#runbadge_menu, #bm_box, #bm_list')].map((x) => [x, x.scrollTop]);
+  const rows = [...document.querySelectorAll('#bm_list .bmrow')].filter((l) => l.getClientRects().length), bad = [];
+  let whole = 0;
+  for (const l of rows) {
+    l.scrollIntoView({ block: 'nearest' });
+    const r = l.getBoundingClientRect();
+    const cut = clips(l).filter((p) => { const q = p.getBoundingClientRect(); return r.top < q.top - 1 || r.bottom > q.bottom + 1; })
+      .map((p) => p.id || p.className);
+    if (r.top < -1 || r.bottom > innerHeight + 1) cut.push('window');
+    const under = [...l.querySelectorAll('.bmgo, .bmacts button, .bmacts a')].filter((b) => { const q = b.getBoundingClientRect();
+      const at = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return !at || !(at === b || b.contains(at)); })
+      .map((b) => b.className);
+    if (!cut.length && !under.length) whole++;
+    else bad.push({ id: l.dataset.id, height: Math.round(r.height), cut, under });
+  }
+  for (const [x, t] of keep) x.scrollTop = t;
+  return { rows: rows.length, whole, bad: bad.slice(0, 4), menu: Math.round(m.getBoundingClientRect().height), height: innerHeight }; }"""
 ROWS_JS = """() => [...document.querySelectorAll('#bm_list .bmrow')].map((l) => {
   const b = (c) => { const x = l.querySelector('.' + c); return x ? { on: !x.disabled, title: x.title } : null; };
   const w = l.querySelector('.bmwhy');
-  return { id: l.dataset.id, group: l.dataset.group, restore: b('bmrestore'), replay: b('bmreplay'), sw: b('bmswitch'),
-    why: w ? w.textContent : '', what: (l.querySelector('.bmwhat') || {}).textContent || '' }; })"""
+  return { id: l.dataset.id, group: l.dataset.group, restore: b('bmrestore'), replay: b('bmreplay'), sw: b('bmswitch'), go: b('bmgo'),
+    link: b('bmlink'), why: w ? w.textContent : '', what: (l.querySelector('.bmwhat') || {}).textContent || '' }; })"""
 # Where a status line is: in the window (and below the sticky header); the list's note: common.py BM_NOTE_JS.
 IN_VIEW_JS = """(id) => { const e = document.getElementById(id); if (!e || !e.getClientRects().length) return null;
   const r = e.getBoundingClientRect(), head = document.querySelector('.top').getBoundingClientRect().bottom;
@@ -201,8 +224,9 @@ REASON_SPLIT = re.compile(r" (?=(?:Replay is off|Restore is off|Restore cannot w
 
 
 def check_rows(page, recs, cur, ks, own_sha, problems, tag, phone=False):
-    """Invariant (a) on every row of the bookmarks list."""
+    """Invariant (a) on every row of the bookmarks list; (A3w) each row can be scrolled into view whole."""
     bm_open_list(page, phone)
+    rows_fit(page, problems, tag)
     rows = {r["id"]: r for r in page.evaluate(ROWS_JS)}
     for rec in recs:
         row = rows.get(rec["id"])
@@ -248,7 +272,9 @@ def check_rows(page, recs, cur, ks, own_sha, problems, tag, phone=False):
 # button's action; for a record no step gets to, each is refused when followed.
 OFFERS = (("switch", re.compile(r"[Ii]ts Switch in this list|use its Switch again")), ("size", re.compile(r"[Bb]oot with that size")),
           ("replay", re.compile(r"[Ii]ts Replay gets there again")), ("size", re.compile(r"with [\d,]+ KiB of RAM to restore")))
-TITLE_OFFERS = (("sw", re.compile(r"^Load ")), ("replay", re.compile(r"^Boot ")), ("restore", re.compile(r"^Restore the snapshot")))
+# (A3w: and the name's Go, "Switch to ... and go to ..." or "Go to ...", and the link's "opens this place".)
+TITLE_OFFERS = (("sw", re.compile(r"^Load ")), ("replay", re.compile(r"^Boot ")), ("restore", re.compile(r"^Restore the snapshot")),
+                ("go", re.compile(r"^(Switch to |Go to )")), ("link", re.compile(r"opens this place")))
 NOTHING = "Nothing in this page gets to this position."
 
 
@@ -269,7 +295,7 @@ def check_dead(row, rec, problems, t):
     if not dead(rec):
         return
     bad = offers(row["why"]) + [k for k, rx in TITLE_OFFERS if row[k] and rx.search(row[k]["title"])] + \
-        [x for b in (row["sw"], row["restore"], row["replay"]) if b for x in offers(b["title"])]
+        [x for b in (row["sw"], row["restore"], row["replay"], row["go"], row["link"]) if b for x in offers(b["title"])]
     if bad:
         problems.append(f"{t}: no step gets to it here (made at {rec['ram']:,} bytes of RAM, which this page refuses), and its row offers "
                         f"{bad}: {row}")
@@ -298,7 +324,7 @@ def check_snaps(page, recs, cur, problems, tag):
     rows = {r["id"]: r for r in page.evaluate(SNAPS_JS)}
     for rec in want:
         r = rows.get(rec["snap"])
-        bad = r and [k for k, rx in TITLE_OFFERS if r[k] and rx.search(r[k]["title"])] + [x for b in (r["sw"], r["restore"], r["replay"]) if b
+        bad = r and [k for k, rx in TITLE_OFFERS if r.get(k) and rx.search(r[k]["title"])] + [x for b in (r["sw"], r["restore"], r["replay"]) if b
                                                                                          for x in offers(b["title"])]
         if r and (bad or (r["replay"] and "this page does not boot" not in r["replay"]["title"])):
             problems.append(f"{tag}: the Snapshots tab's row of {rec['label']!r} (no step restores it here) offers {bad}: {r}")
@@ -338,6 +364,14 @@ def check_names(row, rec, cur, ks, own_sha, problems, t):
     title = row["sw"]["title"] if row["sw"] else ""
     if title.startswith("Load ") and kernel_differs(rec, cur) and not re.match(rf"Load (the shipped )?{re.escape(k['name'])}( \+ [^ ]+)? \(", title):
         problems.append(f"{t}: made on {rec['name']!r} from disk with the bytes of {k['name']}, and its Switch says {title!r}")
+
+
+def rows_fit(page, problems, tag):
+    """A3w: every row of the open list can be scrolled into view whole, its buttons under nothing (common.py BM_ROWS_JS)."""
+    got = page.evaluate(BM_ROWS_JS)
+    if got and got["whole"] != got["rows"]:
+        problems.append(f"{tag}: {got['rows'] - got['whole']} of {got['rows']} bookmark rows cannot be scrolled into view whole: {got}")
+    return got
 
 
 def in_view(page, el, problems, tag):

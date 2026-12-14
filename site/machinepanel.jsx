@@ -20,11 +20,10 @@ import { useField, Tip, SrcLink, DomNodes } from "./ui.jsx";
 import { MSET, SPEEDS, CLOCKS, DEFAULT_CMDLINE, MHEAD, MIMP, MV } from "./machtab.js";
 import { machPause, machContinue, doStep, chooseSpeed, chooseClock, chooseCount } from "./runto.js";
 import { revStepBack } from "./reverse.js";
-import { chooseKernel, chooseRam, bootFromDisk } from "./kernel.js";
+import { chooseKernel, chooseRam, bootFromDisk, bootPressed } from "./kernel.js";
 import { symfilePicked, forgetImported, initrdPicked, initrdClear, cmdlineInput, saveCmdline, cmdlineKey } from "./symimport.js";
 import { srcPickTar, srcPickFolder } from "./srctext.js";
 import { pwaReload } from "./pwa.js";
-import { boot } from "./boot.js";
 
 const SPEED_TIP = "Instructions per second from the kernel entry on. By default BIOS and setup are stepped as fast as possible up to the kernel's entry, then the kernel runs at 1k/s so you can watch it. The menu says what full speed does here: \"full (stepped)\" while the count is on, and in a run the page only stepped so far, so that it stays the same run; \"full (JIT)\" after a boot at full speed with the count off, once the count was switched off at full speed, and past the stop at the prompt or the end. The JIT is v86's: on the virtual clock the page runs it one slice (about 100,000 instructions) at a time, and the same boot runs the same way every time; with the real-time clock v86 runs it on its own, not counted, different every time. 10M/s is more than JavaScript stepping reaches on most machines (about 5M/s on a fast desktop); the speed actually reached is shown next to the clock. The choice is remembered in this browser; ?speed=full (or 1000000, 100000, ..., 1) in the URL overrides it.";
 const CLOCK_TIP = "Guest time while the page steps the CPU. Virtual (default 10 instructions per microsecond, like a 10 MHz CPU; qemu -icount does the same): time advances with the instruction count, so the timer interrupt (IRQ0, 250 Hz in the minified Linux: one every 40,000 instructions at 10/us) arrives at the same instruction whatever the stepping speed, and the counts are the same every run. The minified Linux's count from its entry does not depend on this rate (132,006 instructions to Still alive); the from-reset count does, through SeaBIOS's waits. When the CPU halts the clock jumps to the next timer event. Real: v86's wall clock; at 1k/s the guest then sees a timer interrupt every few instructions. At full JIT speed the virtual clock follows v86's instruction counter, with compiled code going live only between two slices, so full-speed runs repeat exactly; real time there is v86's own loop, faster or slower with the machine and different every run. A clock picked takes effect when the machine next runs (on the fast-forward, at the kernel entry) and makes another run from there; picked back before that, nothing has changed. ?mips=10, 100, 1000 or real in the URL; the choice is remembered.";
@@ -428,7 +427,7 @@ function Imports() {
 				<input id="sym_offset" ref={(el) => { MSET.offsetEl = el; }} defaultValue="auto" size="10" aria-label="symbol offset, auto or hex" />
 			</label>
 			{" "}
-			<button id="boot" type="button" onClick={boot}>Boot</button>
+			<button id="boot" type="button" onClick={bootPressed}>Boot</button>
 			{" "}
 			<Kinfo />
 			{" "}

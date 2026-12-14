@@ -61,6 +61,11 @@ const bmRecDead = (b, text) => {
 // A row's last words where nothing gets to b, or "".
 const bmDeadSay = (b) => (bmDead(b) ? "Nothing in this page gets to this position." : "");
 
+// Why its Go or a link cannot open b, as its row says it, or "" (A3w: a link
+// to such a position booted its kernel at another size and said "At ...",
+// and so did Go on its row).
+const bmGoDead = (b) => (bmDead(b) ? "“" + b.name + "” was not opened: " + bmDead(b) + ". " + bmDeadSay(b) : "");
+
 // Whether b's snapshot held here was taken at a size this page refuses for
 // its kernel (A3v: with no machine running, a boot refused, its row's
 // Restore said "the machine goes back to this position").
@@ -108,4 +113,4 @@ function bmRowFilesWhy(b) {
 	return d.length === 1 && d[0] === "kernel" && listed && !bmSwitchCant(b) ? "" : "Not for this machine: " + recSay(d, rec, m, listed) + ".";
 }
 
-export { bmSwitchCant, bmSwitchWhy, bmBuildSwitch, bmNotHere, bmSnapWhy, bmRowFilesWhy, bmDeadSay, bmSnapNo };
+export { bmSwitchCant, bmSwitchWhy, bmBuildSwitch, bmNotHere, bmSnapWhy, bmRowFilesWhy, bmDeadSay, bmGoDead, bmDead, bmSnapNo };

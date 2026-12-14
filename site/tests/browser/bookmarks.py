@@ -397,6 +397,9 @@ def bookmarks_case(browser, base, shots, linux):
     out.append(report("bookmarks edges", *bookmarks_edges(browser, base, shots)))
     out.append(report("bookmarks unreachable", *snapdiff_guard(bookmarks_unreachable, browser, base, shots)))
     out.append(report("bookmarks page star", *snapdiff_guard(bookmarks_pagestar, browser, base, shots)))
+    # (Here: it imports bmapply.py, which imports this file.)
+    from tests.browser.bookmarks_dead import bookmarks_dead
+    out.append(report("bookmarks dead", *snapdiff_guard(bookmarks_dead, browser, base, shots)))
     for name, scheme, phone in [("hello", "light", False)] + ([("minified-linux", "dark", True)] if linux else []):
         problems, r = snapdiff_guard(onecount_run, browser, base, shots, name, scheme, phone)
         out.append(report("bookmarks one count", problems, r, kernel=name, scheme=scheme, width=390 if phone else 1280))

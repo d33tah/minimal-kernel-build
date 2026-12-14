@@ -1006,8 +1006,15 @@ button.bmadd { font: inherit; white-space: nowrap; }
 .bmbox[hidden] + .bmstatus { display: none; }
 .bmbox > .bmlist { flex-shrink: 1; min-height: 4.5rem; overflow-y: auto; overscroll-behavior: contain; }
 /* A short, wide window (a phone on its side): the menu beside the toggle, the window's whole height. */
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 480px) {
 	.rbmenu { bottom: 0; right: calc(100% + 8px); }
+}
+/* A3w: and in a short window the menu scrolls as a whole, the box and the
+   list at their own height: squeezed to their least height they showed no
+   whole row at 844x390 and 568x320 (a window of ~54 px; a row with its
+   reasons is ~270 px tall). Each row can be scrolled into view whole. */
+@media (max-height: 600px) {
+	.rbmenu > .bmbox, .bmbox > .bmlist { flex-shrink: 0; min-height: 0; overflow-y: visible; }
 }
 .bmopen { text-align: left; min-height: 36px; }
 .bmbox { display: flex; flex-direction: column; gap: 0.35rem; width: min(21rem, calc(100vw - 34px)); }

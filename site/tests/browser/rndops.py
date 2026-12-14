@@ -13,12 +13,16 @@ NO_DEBUGGER_EVERY = 25
 # What ran, seen from outside the page's own record: v86's main_loop (the
 # JIT; bp: under a Run to's breakpoints) and the stepper, past the
 # fast-forward. first: which of the two ran first since the last take().
+# A3w (rndway seed 25002): a main_loop counts where it ran an instruction (a
+# replay that ends where its recorded JIT stretch starts, at the kernel
+# entry, calls it once and runs nothing; the test took that for the JIT).
 RAN_INIT_JS = """() => setInterval(() => { const st = window.MKB && MKB.stepper;
   if (!st || st.rndRan) return;
   const ran = st.rndRan = { jit: 0, bp: 0, step: 0, first: '' }, c = st.cpu, main = c.main_loop, run = st.run;
   c.main_loop = function (...a) {
-    if (!MKB.ffActive) { ran.jit++; ran.first = ran.first || 'jit'; } else if (st.sinceEntry >= 0) ran.bp++;
-    return main.apply(this, a); };
+    const ff = MKB.ffActive, entered = st.sinceEntry >= 0, i0 = c.instruction_counter[0], r = main.apply(this, a);
+    if (c.instruction_counter[0] !== i0) { if (!ff) { ran.jit++; ran.first = ran.first || 'jit'; } else if (entered) ran.bp++; }
+    return r; };
   st.run = function (...a) { const s = st.steps, r = run.apply(this, a), n = st.steps - s;
     if (n && !MKB.ffActive && !c.rndIn) { ran.step += n; ran.first = ran.first || 'step'; }
     return r; }; }, 1)"""

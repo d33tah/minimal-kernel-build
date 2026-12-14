@@ -6,7 +6,7 @@ import { kib, withV, httpWhy } from "./util.js";
 import { image, setImage, setSymbols, setDisasm, initrd, setInitrd, kernels, emulator, emuRam, api, provide } from "./page.js";
 import { DBG, dbgUseShards, dbgFresh } from "./dbginfo.js";
 import { SRC, srcUseShipped, srcFresh, srcChanged } from "./srctext.js";
-import { MHEAD, setSettings, ramHas, setStatus } from "./machtab.js";
+import { MSET, MHEAD, setSettings, ramHas, setStatus } from "./machtab.js";
 import { ramForInitrd, initrdNote, showImported, restoreImported, restoreCmdline, analyzeInitrd } from "./symimport.js";
 import { renderSnapshots } from "./snapshots.js";
 import { ram, parseHeader, showHeader, ramOfLoad } from "./header.js";
@@ -197,6 +197,14 @@ function chooseKernel(name) {
 		loadKernel(k).catch((e) => setStatus(String(e)));
 }
 
+// The Machine tab's Boot: the kernel loaded, booted again. A3w: with none
+// loaded yet (a link to a position no step gets to booted none), the Kernel
+// menu's (it did nothing).
+function bootPressed() {
+	const k = !image && kernels.find((x) => x.name === MSET.kernel);
+	return k ? loadKernel(k) : boot();
+}
+
 // The RAM menu: the header check and the memory map again (Boot uses it).
 function chooseRam(v) {
 	setSettings({ ram: v });
@@ -273,4 +281,4 @@ async function bootFromDiskSteps(f, step) {
 provide({ loadKernel, loadCancel, bootWithInitrd, useImage, diskName, diskFresh, diskNote });
 
 export { LOAD_GONE, DISK_SUFFIX, diskName, diskFresh, diskNote, loadStep, loadKernel, loadCancel, bootWithInitrd, useImage, loadSymbols, loadDisasm, shippedDebugFor,
-	chooseKernel, chooseRam, bootFromDisk };
+	chooseKernel, chooseRam, bootFromDisk, bootPressed };

@@ -4086,7 +4086,11 @@ Two static checks run before the browser tests. `check-urlparams.mjs` (job
 `lint`) fails when a page script reads or writes the page's URL query anywhere
 but `urlparams.js`, whose table gives each parameter one scope (the machine
 that runs, every boot of the tab, the page load, a bookmark jump) and the
-modules that may write it. `check-kernels.py` (job `site`) lists the entries
+modules that may write it. It reads each script's syntax tree (espree, with
+eslint-scope for which names are the browser's globals), so an alias of
+`window` or `location`, a computed member, `globalThis`, `Reflect`, `eval` or a
+history entry with a query is caught as well (plan A3w: 25 such plants passed
+the old text matching; they are its self-test now). `check-kernels.py` (job `site`) lists the entries
 of `kernels.json` that share a bzImage, an initrd or a command line, and fails
 on two entries that are the same machine and on a shared bzImage or initrd
 without its browser test cases named in `SHARED`.

@@ -39,11 +39,11 @@ import { $, escHtml, kib, inBoxes } from "./util.js";
 import { state, image, stepper, emulator, runState, tab, selectedPage, grid, emuReady, emuRam, noDebugger, bootRefused, api, provide } from "./page.js";
 import { setJumpHit, setJumpHitScroll } from "./jumps.js";
 import { G } from "./graphdata.js";
-import { download, graphTick } from "./graph.js";
+import { graphTick } from "./graph.js";
 import { srcPanel, openSourceLine, openSourceFile, renderSourcePanel } from "./source.js";
 import { snapKernelName, snapshots, snapRefused } from "./snaprecord.js";
 import { snapKeyWait, rdOfBm, rdListed, rdOwn, rdWant, rdSwitchBoot, rdLoads } from "./filekey.js";
-import { saveSnapshot, restoreSnapshot, snapRestoreWhy, snapsListed } from "./snapshots.js";
+import { saveSnapshot, restoreSnapshot, snapRestoreWhy, snapsListed, snapsLoaded } from "./snapshots.js";
 import { replayRun, replayWhy, replayBoots, runStatus, runCheck } from "./replay.js";
 import { hideTip } from "./tips.js";
 import { DBG } from "./dbginfo.js";
@@ -53,7 +53,7 @@ import { setSettings, setStatus, addRam } from "./machtab.js";
 import { rdFamily } from "./recdiff.js";
 import { urlGet, urlHas, urlSet, urlDelete, urlSaved, urlRestore } from "./urlparams.js";
 import { BM_KINDS, BM, bmSave, bmValid, bmKey, bmGroup, bmDiff, bmBrowser, bmPlace, bmTargetText } from "./bmdata.js";
-import { bmSwitchCant, bmSwitchWhy, bmBuildSwitch, bmNotHere, bmSnapWhy, bmRowFilesWhy, bmDeadSay, bmSnapNo } from "./bmwhy.js";
+import { bmSwitchCant, bmSwitchWhy, bmBuildSwitch, bmNotHere, bmSnapWhy, bmRowFilesWhy, bmDeadSay, bmGoDead, bmDead, bmSnapNo } from "./bmwhy.js";
 
 // ---- marks --------------------------------------------------------------------
 
@@ -218,6 +218,11 @@ function bmGo(b) {
 		bmSwitch(b);
 		return;
 	}
+	// A3w: a position no step gets to: not "At" it (the view moved to its EIP).
+	if (bmGoDead(b)) {
+		bmNote(bmGoDead(b), () => bmGoDead(b));
+		return;
+	}
 	// Another build's bookmark: where it is in this build (E8).
 	const p = bmPlace(b);
 	if (p.gone) {
@@ -321,6 +326,14 @@ function bmPendingTick() {
 	const p = BM.pending;
 	if (!p)
 		return;
+	// A3w: no step gets to it (a link's, a reload's): said at once, nothing booted for it.
+	const dead = snapsListed() ? bmGoDead(p.b) : "";
+	if (dead) {
+		BM.linkDead = p.from === null ? dead : "";
+		bmPendingDone();
+		bmShow(dead, () => bmGoDead(p.b));
+		return;
+	}
 	if (realNow() > p.until) {
 		// A3o: a switch's kernel that comes later is not booted (it booted
 		// under the old URL and a note that the bookmark was not opened).
@@ -424,42 +437,16 @@ function bmFromHash() {
 	return true;
 }
 
-// ---- export, import -------------------------------------------------------------
-
-function bmExport() {
-	download("mkb-bookmarks.json", JSON.stringify({ format: "mkb-bookmarks", version: 1, exported: new Date().toISOString(), bookmarks: BM.list }, null, 1),
-		"application/json");
-	bmNote("Exported " + BM.list.length + " bookmarks to mkb-bookmarks.json.");
-}
-
-async function bmImport(file) {
-	let j = null;
-	try {
-		j = JSON.parse(await file.text());
-	} catch (e) {
-		bmNote(file.name + " is not a bookmarks file: " + ((e && e.message) || e) + ".");
-		return;
-	}
-	const list = j && Array.isArray(j.bookmarks) ? j.bookmarks : Array.isArray(j) ? j : null;
-	if (!list) {
-		bmNote(file.name + " has no bookmarks (an export of this page has a \"bookmarks\" list).");
-		return;
-	}
-	let added = 0, had = 0, bad = 0;
-	for (const b of list) {
-		if (!bmValid(b)) {
-			bad++;
-			continue;
-		}
-		if (BM.list.some((x) => x.id === b.id || (x.kind === b.kind && JSON.stringify(x.t) === JSON.stringify(b.t) && x.kernelKey === b.kernelKey && x.name === b.name))) {
-			had++;
-			continue;
-		}
-		BM.list.push({ ...b, id: b.id || "b" + Date.now().toString(36) + added });
-		added++;
-	}
-	bmSave();
-	bmNote("Imported " + added + " bookmarks from " + file.name + (had ? ", " + had + " were here already" : "") + (bad ? ", " + bad + " unreadable" : "") + ".");
+// A3w: a link's position no step in this page gets to (its run made at a RAM
+// size this page refuses for its kernel, its snapshot not in this browser):
+// once the kernels and the stored snapshots are known, the list says why at
+// once and app.js boots nothing for it (it booted the link's kernel at
+// another size, and the note said "At ..."). Its reason, or "".
+async function bmLinkDead() {
+	// (The stored snapshots are read from IndexedDB at the start: at most 10 s.)
+	await (BM.pending ? Promise.race([snapsLoaded, new Promise((r) => setTimeout(r, 10000))]) : null);
+	bmPendingTick();
+	return BM.linkDead || "";
 }
 
 // ---- the list (in the menu toggle's menu) ---------------------------------------
@@ -563,7 +550,10 @@ function bmRowEl(b, group) {
 	// Another build's: where it is here, and on which build it was made (E8).
 	const pl = group === "build" ? bmPlace(b) : null;
 	const here = pl && !pl.gone ? bmTargetText({ ...b, t: pl.t }) : bmTargetText(b), loads = rdLoads(b.kernel, b.kernelKey);
-	go.title = group === "other" ? "Switch to " + loads.name + " and go to " + bmTargetText(b) : "Go to " + here;
+	// A3w: where no step gets to it, or its Switch cannot open it, why (it read "Switch to ... and go to ...", refused).
+	const dead = bmDead(b), cant = group === "other" ? bmSwitchCant(b) : dead;
+	go.title = cant ? "It cannot open this bookmark here: " + cant + "." : group === "other" ? "Switch to " + loads.name + " and go to " + bmTargetText(b) :
+		"Go to " + here;
 	go.addEventListener("click", () => bmGo(b));
 	const what = document.createElement("span");
 	what.className = "bmwhat";
@@ -651,7 +641,8 @@ function bmRowEl(b, group) {
 	link.className = "bmlink";
 	link.href = bmLink(b);
 	link.textContent = "🔗";
-	link.title = "A link that opens this place (copy it to share; it adds the bookmark for whoever opens it)";
+	link.title = dead ? "A link to this bookmark (copy it to share; it adds the bookmark for whoever opens it). " + bmDeadSay(b) :
+		"A link that opens this place (copy it to share; it adds the bookmark for whoever opens it)";
 	link.setAttribute("aria-label", "Link to “" + b.name + "”");
 	link.addEventListener("click", (ev) => {
 		// The link itself is for copying; a click goes there in this page.
@@ -676,11 +667,10 @@ function bmRowEl(b, group) {
 	acts.append(link, ren, del);
 	li.append(go, what, acts);
 	// A3v: where no step gets to it, the row says so once, last.
-	const dead = bmDeadSay(b);
 	if (runWhy || refused || snapWhy || filesWhy || runHere || dead) {
 		const why = document.createElement("span");
 		why.className = "bmwhy";
-		why.textContent = [refused || (runWhy ? "Replay is off: " + runWhy + "." : ""), snapWhy, filesWhy, runHere ? "Replay cannot run here: " + runHere + "." : "", dead]
+		why.textContent = [refused || (runWhy ? "Replay is off: " + runWhy + "." : ""), snapWhy, filesWhy, runHere ? "Replay cannot run here: " + runHere + "." : "", bmDeadSay(b)]
 			.filter(Boolean).join(" ");
 		li.append(why);
 	}
@@ -797,4 +787,4 @@ state.subscribe(() => {
 provide({ bmLineStar, bmFnNames, bmTip });
 
 export { bmMarks, bmTip, bmStarEl, bmCodeStar, bmFnStar, bmFnNames, bmAddButton, bmRenderPages, bmAsk, bmDialogClose,
-	bmDialogSave, bmPendingTick, bmFromHash, bmExport, bmImport, bmRender, bmChanged, bmMenuFit, bmListOpen };
+	bmDialogSave, bmPendingTick, bmFromHash, bmLinkDead, bmNote, bmRender, bmChanged, bmMenuFit, bmListOpen };

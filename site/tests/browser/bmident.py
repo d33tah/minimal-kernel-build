@@ -6,6 +6,7 @@ bookmarks menu at 844x390."""
 
 from tests.browser.bmapply import RUNNING, click_row, mark, opened, row, step_n
 from tests.browser.bmfollow import booted, file_of, pause
+from tests.browser.bmrndcheck import BM_ROWS_JS
 from tests.browser.common import bm_open_list, show_tab, snap_click, wait_for
 from tests.browser.hprun import MINI
 from tests.browser.rndops import initrd_file
@@ -20,11 +21,17 @@ RECT_JS = """(id) => { const e = document.getElementById(id); if (!e) return nul
   return { top: Math.round(s.top), bottom: Math.round(s.bottom), head: Math.round(document.querySelector('.top').getBoundingClientRect().bottom),
     height: innerHeight, text: e.textContent.slice(0, 200) }; }"""
 # The bookmarks menu: its box, and each of its controls' place in it (seen whole: inside the menu's box and the window).
-MENU_JS = """() => { const m = document.getElementById('runbadge_menu').getBoundingClientRect();
-  const one = (id) => { const e = document.getElementById(id); if (!e || !e.getClientRects().length) return null; const r = e.getBoundingClientRect();
-    return { top: Math.round(r.top), bottom: Math.round(r.bottom), whole: r.top >= m.top - 1 && r.bottom <= m.bottom + 1 && r.top >= -1 && r.bottom <= innerHeight + 1 }; };
-  return { menu: [Math.round(m.top), Math.round(m.bottom)], height: innerHeight,
-    parts: Object.fromEntries(['bm_open', 'bm_here', 'bm_export', 'bm_import', 'nav_back'].map((id) => [id, one(id)])) }; }"""
+# Each part scrolled into view (A3w: in a window under 600 px tall the menu scrolls as a whole, so that a bookmark row
+# can be seen whole): whole inside the menu and the window, under no other element. The menu's scroll is put back.
+MENU_JS = """() => { const mm = document.getElementById('runbadge_menu'), m = mm.getBoundingClientRect(), keep = mm.scrollTop;
+  const one = (id) => { const e = document.getElementById(id); if (!e || !e.getClientRects().length) return null;
+    e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect();
+    const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), scrolled: mm.scrollTop, whole: r.top >= m.top - 1 && r.bottom <= m.bottom + 1 &&
+      r.top >= -1 && r.bottom <= innerHeight + 1 && !!at && (at === e || e.contains(at)) }; };
+  const parts = Object.fromEntries(['bm_open', 'bm_here', 'bm_export', 'bm_import', 'nav_back'].map((id) => [id, one(id)]));
+  mm.scrollTop = keep;
+  return { menu: [Math.round(m.top), Math.round(m.bottom)], height: innerHeight, parts }; }"""
 PHONE_WIDE = dict(viewport={"width": 844, "height": 390}, device_scale_factor=2, is_mobile=True, has_touch=True)
 
 
@@ -153,7 +160,9 @@ def ta_menu(browser, base, problems, r):
     """A3t item 3 (verifier h3/lay-844x390-light-menu): the bookmarks menu
     open with a few rows: the list button, This position, Export, Import and
     Back are seen whole at 844x390 (light and dark), 390x844 and 1280x900
-    (109c2558a: at 844x390 Export and Import were cut at the menu's edge)."""
+    (109c2558a: at 844x390 Export and Import were cut at the menu's edge).
+    A3w: scrolled into view where the menu scrolls as a whole (at 844x390),
+    and the rows can each be seen whole too."""
     sizes = (("844x390 light", {**PHONE_WIDE, "color_scheme": "light"}), ("844x390 dark", {**PHONE_WIDE, "color_scheme": "dark"}),
              ("390x844", dict(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)),
              ("1280x900", dict(viewport={"width": 1280, "height": 900})))
@@ -173,6 +182,9 @@ def ta_menu(browser, base, problems, r):
             cut = [k for k, v in got["parts"].items() if not v or not v["whole"]]
             if cut:
                 problems.append(f"{tag}: the open bookmarks menu cuts {cut}: {got}")
+            rows = r[tag + " rows"] = page.evaluate(BM_ROWS_JS)
+            if not rows or rows["rows"] != 3 or rows["whole"] != 3:
+                problems.append(f"{tag}: the bookmark rows cannot all be seen whole: {rows}")
             if page.evaluate("document.documentElement.scrollWidth > innerWidth + 1"):
                 problems.append(f"{tag}: the page scrolls sideways with the menu open")
         finally:

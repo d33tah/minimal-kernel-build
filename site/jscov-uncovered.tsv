@@ -16,6 +16,7 @@ bmdata.js	360	13eac78c	the Page tab's ☆ with no page selected: the page follow
 bookmarks.js	139	3bff6978	bmRenderPages without #pages_box: the element is in index.html
 bookmarks.js	147	c9b0b481	a page bookmark beyond the grid (made with more RAM than now): the bookmarks tests keep one RAM size per kernel
 bookmarks.js	185	ab9d9b16	Save in the dialog with no draft: the dialog is open only with a draft
+bookmarks.js	349-352	ab1e4d95	a pending jump whose boot is refused for its RAM: since A3w bmPendingTick says before any boot that no step gets to a position whose run and snapshot are refused at their RAM (bmGoDead, from kernels.json min_ram), which is where the suites' refused boots came from (an old 32 MB record's link or Switch reloaded with ?bm=); a link boots its kernel at the default RAM, and a Switch to a refused RAM is refused before it reloads (bmSwitchCant), so no suite boots a refused size for a pending jump
 bookmarks.js	359	bcdef68a	sometimes: a pending jump while the machine is not ready: it ticks every 300 ms and the switch's boot in the tests is usually ready sooner; on a slow runner a tick comes first (ran in run 43619245589, not in 43588908776, 43600287802, 43602952211, 43605289270, 43611610762)
 bookmarks.js	362	7bd28296	sometimes: a pending jump while the kernel's hash is still computed: the SHA-256 of a shipped kernel is done within milliseconds of its load, so a 300 ms tick rarely falls in between
 bookmarks.js	460	33ddae1b	bmNote without #bm_status: the element is in index.html

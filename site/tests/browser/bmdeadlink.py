@@ -11,7 +11,7 @@ from tests.browser.bmapply import RAM32, click_row, mark, opened, status, step_n
 from tests.browser.bmdead import HELLO_Q, LINK_SAID_JS, NOTHING, old_mark
 from tests.browser.bmfollow import booted, file_of
 from tests.browser.bmramno import DEB
-from tests.browser.common import BM_NOTE_JS, bm_close_menu, bm_open_list, bm_state, show_tab, wait_for
+from tests.browser.common import BM_NOTE_JS, bm_close_menu, bm_open_list, bm_state, show_tab, snap_rows, wait_for
 
 RUNNING = "(n) => !!(window.MKB && MKB.stepper && MKB.image && MKB.image.name === n && MKB.runState !== 'off' && MKB.emuReady)"
 LINK_JS = "(id) => document.querySelector('#bm_list .bmrow[data-id=\"' + id + '\"] a.bmlink').href"
@@ -68,6 +68,14 @@ def link_said(page):
     page.wait_for_timeout(1500)
 
 
+def line_gone(page, problems, r, tag):
+    """A3y: after a link that booted nothing (L1), something moved the machine: the status line says what runs, no
+    longer the old link."""
+    line = r[tag + ", status line"] = page.text_content("#status") or ""
+    if "L1 deb at 32" in line or "Nothing was booted" in line:
+        problems.append(f"{tag}: the status line still says {line!r} (want it replaced: the machine moved since that link)")
+
+
 def why_of(page, name):
     """The reasons under the row named name, or None."""
     bm_open_list(page, False)
@@ -89,7 +97,11 @@ def dl_links(browser, base, problems, r):
     listed kernel's bytes, at 32 MB): its row said "Load that bzImage from
     disk (Machine tab), then its Replay gets there again", and loaded it
     says nothing gets there: the page cannot know its least RAM before the
-    file is loaded, and says so."""
+    file is loaded, and says so. A3y: the status line of a link that booted
+    nothing stayed after a later link, Go or Restore moved the machine; D1's
+    status line said nothing was booted and the note under it that hello
+    was; M0 (mod.bin, no snapshot) said "Load that bzImage from disk" without
+    the RAM caveat."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
     try:
         page = ctx.new_page()
@@ -99,6 +111,9 @@ def dl_links(browser, base, problems, r):
                "D1": old_mark(page, f"{base}/index.html?{HELLO_Q}", "D1 deb.bin at 32", True, n=2500,
                               load=lambda: booted(page, lambda: page.set_input_files("#file", deb))),
                "M1": old_mark(page, f"{base}/index.html?{HELLO_Q}", "M1 mod.bin at 32", True, n=2700,
+                              load=lambda: booted(page, lambda: page.set_input_files("#file", mod))),
+               # (A3y: and one without a snapshot.)
+               "M0": old_mark(page, f"{base}/index.html?{HELLO_Q}", "M0 mod.bin at 32", False, n=2900,
                               load=lambda: booted(page, lambda: page.set_input_files("#file", mod)))}
         opened(page, f"{base}/index.html?kernel={DEB}&paused=1", DEB)
         step_n(page, 1500)
@@ -118,6 +133,12 @@ def dl_links(browser, base, problems, r):
             got = r[f"{t} link: Kernel and RAM menus"] = p2.evaluate(MENUS_JS)
             if got != {"kernel": k, "ram": shown}:
                 problems.append(f"{t}: after its link (nothing booted) the Kernel and RAM menus show {got}, want {k} with {shown} (what Boot boots)")
+            # A3y item 2 (verifier v3x/s/h1/ram-D1-67108864-said): the status line said "Nothing was booted for it" and
+            # the note under it "“deb.bin” in the URL is not one of the listed kernels ..., so hello was booted".
+            notes = r[f"{t} link: the status line and the URL's note"] = [p2.text_content("#status") or "", p2.text_content("#pwa_notes") or ""]
+            if "Nothing was booted for it" not in notes[0] or " was booted" in notes[1] or (t == "D1" and "“deb.bin” in the URL" not in notes[1]):
+                problems.append(f"{t}: after its link (nothing booted) the status line and the note under it say {notes} (want one story: "
+                                "nothing booted, and for D1 that deb.bin is not kept after a reload)")
             p2.select_option("#memory", pick)
             p2.click("#boot")
             if not wait_for(lambda: p2.evaluate(RUNNING, k), 300, 0.3):
@@ -163,14 +184,68 @@ def dl_links(browser, base, problems, r):
         said = r["E1 hash while debian-6.1-686 runs"] = status(p3)
         if not ok or "E1 deb64" not in said or "not opened" in said:
             problems.append(f"E1's #bm= while debian-6.1-686 runs: {said!r} (want it opened on the machine running)")
+        # A3y item 1 (verifier v3x/s/h2/hash-L1-E1-L0-E2-3-E2): the status line still named L1 over the machine E1
+        # was opened on. And a Go or a Restore after a link that booted nothing: each moves the machine.
+        line_gone(p3, problems, r, "E1's #bm= after L1's")
+        e3 = None
+        for what in ("Go of E1's row", "Restore of E3's row"):
+            if e3 is None and what.startswith("Restore"):
+                # (A new paused boot, stepped: the machine E1's link opened goes on with the JIT's fast-forward to
+                # the kernel entry, where no snapshot is saved.)
+                opened(p3, f"{base}/index.html?kernel={DEB}&paused=1", DEB)
+                step_n(p3, 1700)
+                e3 = mark(p3, "E3 deb64 snap", True)
+                bm_close_menu(p3)
+            p3.evaluate("document.getElementById('bm_status').textContent = ''")
+            p3.evaluate("(h) => { location.hash = h; }", links["L1"].split("#", 1)[1])
+            wait_for(lambda: "L1 deb at 32" in (p3.text_content("#status") or ""), 30)
+            p3.wait_for_timeout(1000)
+            p3.evaluate("document.getElementById('bm_status').textContent = ''")
+            if what.startswith("Go"):
+                e1 = next(x for x in bm_state(p3)["list"] if x["name"] == "E1 deb64")
+                click_row(p3, e1, "bmgo")
+                wait_for(lambda: status(p3).startswith("At “"), 30)
+            else:
+                bm_open_list(p3, False)
+                sel = f'#bm_list .bmrow[data-id="{e3["id"]}"]'
+                if not wait_for(lambda: p3.evaluate("(s) => !!document.querySelector(s + ' .bmrestore')", sel), 60, 0.5):
+                    show_tab(p3, "snapshots")
+                    problems.append(f"E3's row has no Restore after L1's #bm=: {p3.evaluate('(s) => (document.querySelector(s) || {}).innerText', sel)!r}, "
+                                    f"the Snapshots tab {snap_rows(p3)!r}")
+                    break
+                click_row(p3, e3, "bmrestore")
+                wait_for(lambda: status(p3).startswith("Restored"), 60)
+            r[what + " after L1's #bm=, its note"] = status(p3)
+            line_gone(p3, problems, r, what + " after L1's #bm=")
     finally:
         c3.close()
     # Item 5: M1's link in a fresh browser, then mod.bin loaded from disk.
     c4 = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
     try:
         p4 = c4.new_page()
+        # A3y item 5: M0 (mod.bin at 32 MB, no snapshot): its row, its link's note and its Replay's reason said "Load
+        # that bzImage from disk" without the caveat M1's row has; M1's link note too.
+        p4.goto(links["M0"])
+        link_said(p4)
+        said = r["M0 link note"] = status(p4)
+        why = r["M0 row after its link"] = why_of(p4, "M0 mod.bin at 32") or ""
+        bm_open_list(p4, False)
+        p4.evaluate("document.getElementById('bm_status').textContent = ''")
+        m0 = next(x for x in bm_state(p4)["list"] if x["name"] == "M0 mod.bin at 32")
+        rp = p4.evaluate("(id) => { const b = document.querySelector('#bm_list .bmrow[data-id=\"' + id + '\"] .bmreplay'); "
+                         "return b ? [b.disabled, b.title] : [true, '']; }", m0["id"])
+        if not rp[0]:
+            click_row(p4, m0, "bmreplay")
+            wait_for(lambda: status(p4), 10)
+        replay = r["M0 Replay pressed"] = status(p4) if not rp[0] else rp[1]
+        p4.evaluate("document.getElementById('bm_status').textContent = ''")
         p4.goto(links["M1"])
         link_said(p4)
+        said1 = r["M1 link note"] = status(p4)
+        for what, text in (("M0's link note", said), ("M0's row", why), ("M0's Replay", replay), ("M1's link note", said1)):
+            if "oad that bzImage from disk" not in text or "cannot tell before the file is loaded" not in text:
+                problems.append(f"{what}: {text!r} (want the RAM caveat: this page cannot tell before the file is loaded whether it boots it with "
+                                "the run's 32,768 KiB)")
         why = r["M1 row after its link"] = why_of(p4, "M1 mod.bin at 32") or ""
         if "gets there again" in why or "cannot tell before the file is loaded" not in why:
             problems.append(f"M1 (mod.bin at 32 MB) after its link: its row says {why!r} (want no promise that its Replay gets there: "

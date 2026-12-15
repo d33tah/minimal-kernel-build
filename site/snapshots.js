@@ -44,7 +44,7 @@ import { jitPending, jitFlush, ffStop, ffUnsaved } from "./fastforward.js";
 import { v86ResetHidden, v86Restore } from "./cpustate.js";
 import { inputReset, INPUT, inputRestore } from "./replay.js";
 import { REV, RESTORED_WHY, revReset } from "./reverse.js";
-import { snapKernelKey, snapKeyWait, kernelFiles, rdMachine, rdWant, rdSwitchBoot, rdSwitchCant, rdOfSnap, rdListed, rdLoads } from "./filekey.js";
+import { snapKernelKey, snapKeyWait, kernelFiles, rdMachine, rdWant, rdSwitchBoot, rdSwitchCant, rdOfSnap, rdListed, rdLoads, rdRamUnknownSay } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { snapWorker, SNAP_STORE, SNAP_DB, snapRecord, snapshots, snapKernelName, snapCountText, snapRun, snapById,
 	snapDepth, SNAP_DELTA_MAX, snapMeta, SNAP_LZ4_LEVEL, MAX_SNAPSHOTS, snapPagesText, snapFmtSize, snapBlob,
@@ -459,6 +459,8 @@ async function restoreSnapshot(s) {
 		// A3t: its kernel as its row says it (a bzImage from disk with a listed kernel's bytes names that kernel;
 		// A3u2: a build made here, its build).
 		snapSay("Restored “" + s.name + "” (" + snapKernelSaid(s, snapMatch(s)) + ").");
+		// A3y: a link that booted nothing before is not what the status line is about now.
+		api.machine.linkLineDone();
 		if (selectedPage >= 0)
 			api.show.inspect();
 	} catch (e) {
@@ -602,9 +604,10 @@ function snapSwitchWhy(s) {
 		return snapRamNo(s, rec);
 	// (A3v: the size only where this page is known to boot that kernel with
 	// it: a bzImage from disk not loaded is not known, and loaded, this row says.)
+	// (A3y: and where it is not known, that the page cannot tell.)
 	if (!k)
 		return "“" + s.kernel + "” is not one of the listed kernels: load that bzImage from disk (Machine tab)" +
-			(rec.ramKnown ? " with " + kib(s.ram) + " of RAM" : "") + " to restore “" + s.name + "”";
+			(rec.ramKnown ? " with " + kib(s.ram) + " of RAM" : "") + " to restore “" + s.name + "”" + (rec.ramKnown ? "" : rdRamUnknownSay("it", s.ram));
 	return rdSwitchCant({ ...rdOfSnap(s), noun: "“" + s.name + "”" }, k);
 }
 

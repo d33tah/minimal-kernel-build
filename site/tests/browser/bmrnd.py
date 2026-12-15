@@ -40,7 +40,7 @@ from tests.browser.bmapply import RUNNING, click_row, status, step_n
 from tests.browser.bmfollow import advice, booted, file_of, follow, landed, pause, steps_of
 from tests.browser.bmrndcheck import check_dead_said, check_disk_note, check_rows, check_snaps, check_text, boot_of, dead, in_view, kernel_differs, \
     listed, machine, restore_parts, short, shipped_entry
-from tests.browser.bmrnddead import link_dead, op_go
+from tests.browser.bmrnddead import line_check, link_dead, op_go, op_linktab
 from tests.browser.common import PHONE, bm_close_menu, bm_open_list, bm_state, report, show_tab, snap_click, wait_for
 from tests.browser.bmrndfixed import FIXED
 from tests.browser.rndops import initrd_file
@@ -681,7 +681,7 @@ def op_rebuild(s, tag):
 
 OP_FNS = {"pick": op_pick, "ram": op_ram, "initrd": op_initrd, "disk": op_disk, "step": op_step, "mark": op_mark, "restore": op_restore,
           "replay": op_replay, "switch": op_switch, "snapsw": op_snapsw, "snaprestore": op_snaprestore,
-          "follow": op_follow, "link": op_link, "export": op_export, "oldrec": op_oldrec, "go": op_go,
+          "follow": op_follow, "link": op_link, "export": op_export, "oldrec": op_oldrec, "go": op_go, "linktab": op_linktab,
           "linkdead": lambda s, t: op_link(s, t, dead),
           "reload": op_reload, "back": op_back, "rebuild": op_rebuild,
           "speed": lambda s, t: op_control(s, t, "speed"), "clock": lambda s, t: op_control(s, t, "clock"),
@@ -711,6 +711,12 @@ def run_seed(ctx, seed, ks, own_sha, fixed=None):
         third = random.Random(seed + 2000003)
         ops.insert(third.randrange(at + 1, len(ops) + 1), "go")
         ops.insert(third.randrange(at + 1, len(ops) + 1), "linkdead")
+    # A3y: links opened in the seed's own tab, after such a record where there is one (a fourth generator).
+    fourth = random.Random(seed + 3000017)
+    if fixed is None and fourth.random() < 0.6:
+        first = ops.index("oldrec") + 1 if "oldrec" in ops else len(ops) // 3
+        for _ in range(2):
+            ops.insert(fourth.randrange(first, len(ops) + 1), "linktab")
     k = s.rng.choice([x for x in SMALL if x in ks])
     clock, speed = s.rng.choice(["10", "100"]), s.rng.choice(["1000", "100000", "full"])
     url = f"{s.base}/index.html?kernel={k}&paused=1&mips={clock}&speed={speed}" + ("&count=0" if s.rng.random() < 0.3 else "")
@@ -741,6 +747,7 @@ def run_seed(ctx, seed, ks, own_sha, fixed=None):
             s.log.append(f"{op}: {got}" if got is not None else f"{op}: (nothing to do)")
             if s.problems:
                 break
+            line_check(s, op, tag)
             s.check(tag)
             # MKB_BMRND_TRACE=1: the controls, the URL and the test's model of the tab after each step.
             if os.environ.get("MKB_BMRND_TRACE"):

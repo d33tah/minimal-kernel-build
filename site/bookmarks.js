@@ -253,6 +253,8 @@ function bmGo(b) {
 		api.show.openFunction(t.pa, t.name, true);
 		break;
 	}
+	// A3y: a link that booted nothing before is not what the status line is about now.
+	api.machine.linkLineDone();
 	bmNote("At “" + b.name + "” (" + bmTargetText({ ...b, t }) + ")" + (p.how ? ", made on " + (b.build || "another build of " + recFamily(b)) +
 		": placed " + p.how : "") + ".");
 }

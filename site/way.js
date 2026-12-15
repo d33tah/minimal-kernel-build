@@ -69,8 +69,9 @@ const { TEXT_PANIC, TEXT_PROMPT } = STEP_CONST;
 //   how the run went on from count at; bp: the JIT with breakpoints; stop:
 //   the prompt or the end (what comes after it is decided anew).
 // turns: [{ at, why: "step" | "jit" | "bp" | "ffto" | "clock" | "save" |
-//   "reset" | "ff" | "old", entry, text }]; ffto: a Run to's fast-forward
-//   to the entry; a clock's also has t (when) and, changed
+//   "reset" | "replayed" | "ff" | "old", entry, text }]; ffto: a Run to's
+//   fast-forward to the entry; replayed: the JIT on from where a replay
+//   ended (wayReplayed); a clock's also has t (when) and, changed
 //   from a virtual one, was (the clock before it).
 // boot: how the untouched run goes on ("step" or "jit"; "" before it runs).
 // ffBoot: it starts with the fast-forward. own: this page ran all of it.
@@ -225,7 +226,8 @@ function turnFor(st, kind, clean = true, last = wayLast(st), at = st.steps) {
 	if (k !== kind)
 		return { why: kind };
 	// After a Run to with breakpoints the JIT starts anew: that turn's doing.
-	return kind === "jit" && !clean && lastOf(w.hist).kind !== "bp" ? { why: "reset" } : null;
+	// (A3y: where a replay ended, replay.js replayFinish.)
+	return kind === "jit" && !clean && lastOf(w.hist).kind !== "bp" ? { why: st.jitAfter === at ? "replayed" : "reset" } : null;
 }
 
 function wayTurn(st, turn, at = st.steps) {
@@ -302,7 +304,8 @@ function wayRecord(st, turn = null) {
 	const w = st.way, hist = w.hist.slice(), last = wayLast(st);
 	if (last.kind === "stop")
 		hist.push({ at: st.steps, ...last });
-	return { ...w, hist, turns: turn ? [...w.turns, turn] : w.turns.slice(), counting, box: MSET.count, past: wayPast(st), kJit: api.step.REV.kJit };
+	return { ...w, hist, turns: turn ? [...w.turns, turn] : w.turns.slice(), counting, box: MSET.count, past: wayPast(st), kJit: api.step.REV.kJit,
+		behind: st.behind() };
 }
 
 // The count box as a record has it (since A3l), or before that where it
@@ -397,12 +400,28 @@ function wayRestore(st, way, run, stop, steps, { real = false, stopAt = Infinity
 	// (stops.js): compared again.
 	if (w.stop && w.box === undefined)
 		w.stop = { ...w.stop, same: null };
-	for (const key of ["counting", "kJit", "box"])
+	for (const key of ["counting", "kJit", "box", "behind"])
 		delete w[key];
 	if (real)
 		Object.assign(w, { real: true, old: "" });
 	st.way = w;
 	st.ffHeld = false;
+}
+
+// A replay that ended as recorded: the run goes on from here. A3y (rndway
+// seed 29003): one recorded while stepped back ends in the middle of what the
+// JIT ran (the page there went on along the recorded run, from a checkpoint);
+// the replay's last slice ends there, so the JIT's slices from here end at
+// other counts than the untouched run's, and Continue with the JIT is a turn
+// (turnFor). It went on as that run without a word and stopped 488
+// instructions earlier, in another state.
+function wayReplayed(st, run) {
+	wayRestore(st, run.way, run, null, st.steps, { stopAt: stopCount(st) });
+	if (isWay(run.way) && run.way.behind) {
+		st.jitMid = false;
+		st.jitPlanned = false;
+		st.jitAfter = st.steps;
+	}
 }
 
 const entryAt = (st) => (st.entryKnown ? st.sinceEntry : -1);
@@ -464,12 +483,13 @@ const TURN_TEXT = {
 	clock: (t) => "the clock set to " + t.text + " at " + num(t.at),
 	save: (t) => "a snapshot saved at " + num(t.at) + " (it resets the JIT's state)",
 	reset: (t) => "the JIT's state reset at " + num(t.at) + " (a checkpoint was restored)",
+	replayed: (t) => "run by the JIT from " + num(t.at) + ", where a replay ended (its slices end at other counts from there)",
 	ff: (t) => "the fast-forward to the kernel entry left at " + num(t.at),
 	patch: (t) => "hot-patched at " + num(t.at),
 	keys: (t) => "keys typed at " + num(t.at),
 	old: (t) => t.text + " (at " + num(t.at) + ")",
 };
-const MOVES_TIMERS = new Set(["step", "jit", "bp", "ffto"]);
+const MOVES_TIMERS = new Set(["step", "jit", "bp", "ffto", "replayed"]);
 const CERTAIN = new Set(["clock", "patch"]); // another run for sure
 const TURNS_SHOWN = 4; // of more, the first three and the last
 const TIMER_TEXT = " (Stepping and the JIT deliver the timer's interrupts at other instructions.)";
@@ -496,7 +516,8 @@ function wayPending(st) {
 	const t = entry ? (next === w.boot ? null : { why: next }) : plan.again === "stop" ? null :
 		turnFor(run, next, run.jitMid || next !== "jit", last);
 	return t && { why: t.why, entry, text: t.why === "step" ? "it is stepped" : t.why === "jit" ? "the JIT runs it" :
-		t.why === "ff" ? "the fast-forward to the kernel entry is left" : "the JIT's state was reset by restoring a checkpoint" };
+		t.why === "ff" ? "the fast-forward to the kernel entry is left" : t.why === "replayed" ? "the JIT goes on from where the replay ended" :
+			"the JIT's state was reset by restoring a checkpoint" };
 }
 
 const pendingText = (p) => (p.entry ? "From the kernel entry on this " + (p.why === "clock" ? "is" : "can be") + " another run than the untouched one: " :
@@ -591,4 +612,4 @@ function wayFullText() {
 provide({ wayMoved });
 
 export { wayNew, wayJitRan, wayFree, wayPlan, stopNear, clockPicked, wayClock, wayReal, wayCountOff, wayCountable, isWay, wayBox,
-	waySave, wayTurn, wayRecord, wayRestore, stopCount, wayReplayLeft, wayPlanned, wayStopped, wayPending, wayClean, wayNote, wayFullText };
+	waySave, wayTurn, wayRecord, wayRestore, wayReplayed, stopCount, wayReplayLeft, wayPlanned, wayStopped, wayPending, wayClean, wayNote, wayFullText };

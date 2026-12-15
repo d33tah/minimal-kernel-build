@@ -77,8 +77,10 @@ const symOffset = () => (MSET.offsetEl ? MSET.offsetEl.value : "auto");
 // urlMiss: { kernel, text }: the URL named a kernel that is not listed, kernel was booted (app.js).
 // urlInitrd: { text, boots }: the URL named an initrd from disk, which a reload does not have (app.js, boot.js).
 // diskSame: what to pick for a bzImage from disk with a listed kernel's bytes (kernel.js), or "".
+// linkLine: the status line a link that booted nothing wrote (app.js urlBoot), until a later link, Go or
+// Restore moves the machine (kernel.js linkLineDone), or "".
 const MHEAD = controller({ status: "Loading kernel list...", problems: [], kinfo: "", pwaNewer: null, pwaMisses: [], urlMiss: null,
-	urlInitrd: null, diskSame: "" });
+	urlInitrd: null, diskSame: "", linkLine: "" });
 
 function setStatus(text) {
 	MHEAD.status = text;

@@ -46,7 +46,10 @@ from tests.browser.ways import Row, still
 # to its end before the look, and the model did not look for that after an initrd pick (a race of the test: seen in
 # one run of three).
 # (25002, A3w: a replay that ends at the kernel entry, where its run's JIT stretch starts, was taken to have run it.)
-SEEDS = [*range(20, 48), 23055, 25002]
+# (29003, A3y: a run to its end under the JIT, stepped back 100,000, replayed: its replay ends in the middle of what the
+# JIT ran, and Continue went on under the JIT to 2,128,807, 488 before the untouched run's stop, and the page said
+# nothing of another run.)
+SEEDS = [*range(20, 48), 23055, 25002, 29003]
 SEEDS_DEBIAN = range(1, 3)
 # Instructions from each row to the end, in every stepped run of the minified
 # Linux on a virtual clock (on real time the timer interrupts between them

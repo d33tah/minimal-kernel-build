@@ -4071,7 +4071,10 @@ with kernels and bookmarks: Kernel menu picks, RAM, initrds and bzImages from
 disk, a rebuild (where the site has its build kits), the speed, clock and
 count controls, bookmarks with and without a snapshot, Restore, Replay,
 Switch, a row's advice followed, a link and an Export opened in a fresh
-browser, a reload and a step back. After each step it checks, from page state
+browser, a link opened in the same tab (only its `#bm=` new), a reload and a
+step back. After a same-tab link that booted nothing, the next step that
+moves the machine (a link, Go, Restore, Switch, Replay or Boot) must take the
+link's status line away. After each step it checks, from page state
 (the bytes running hashed in the page, RAM, initrd, command line), that every
 reason a row or a button gives is true of the machine it names and that a
 Restore reason names all that differs; that what a button or an advice says
@@ -4087,14 +4090,23 @@ Two static checks run before the browser tests. `check-urlparams.mjs` (job
 but `urlparams.js`, whose table gives each parameter one scope (the machine
 that runs, every boot of the tab, the page load, a bookmark jump) and the
 modules that may write it. It reads each script's syntax tree (espree, with
-eslint-scope for which names are the browser's globals), so an alias of
-`window` or `location`, a computed member, `globalThis`, `Reflect`, `eval` or a
-history entry with a query is caught as well (plan A3w: 25 such plants passed
-the old text matching; they are its self-test now). Its header says what it
-guarantees and what is out of scope with the reason (A3x: network URLs,
-strings run as code, attribute writes through a computed name); the
-self-test also runs ordinary code it must pass (a `{ search }` option, a
-`#` link, a fetched response's URL). `check-kernels.py` (job `site`) lists the entries
+eslint-scope for which names are the browser's globals). Its scope (plan A3y)
+is what a syntax tree decides soundly: direct reads and writes of `location`,
+`history`, `document.URL`, `documentURI` and `baseURI`; the same reached
+through `window`, `document`, `globalThis`, `self`, `top`, `parent`, `frames`,
+`opener`, `defaultView`, `ownerDocument`, `contentWindow`, `view` (its
+`.location` only) and their aliases, destructurings and computed keys; and
+page URLs built as strings (`'index.html' + q`, `'?...' + q`) only where they
+are passed to those. Out of scope, because the browser tests cover them and a
+lint cannot decide them without flagging ordinary code: URLs the DOM resolves
+(`a.href = u`, JSX `href={u}`, `a.search` after a relative `href`,
+`form.action`, `img.src`, a meta refresh), network URLs, strings run as code,
+and nodes that are a window only at run time (`el.parentNode`, `ev.target`, a
+`.document` member of a plain object). The header of both scripts lists each
+form, and the self-test runs every in-scope plant of the verifiers (A3u to
+A3y), the ordinary code they gave (`window.top !== window.self`,
+`ed.view.history.undo()`, a `'?mips=10'` help text) and prints the
+out-of-scope plants with their reason. `check-kernels.py` (job `site`) lists the entries
 of `kernels.json` that share a bzImage, an initrd or a command line, and fails
 on two entries that are the same machine and on a shared bzImage or initrd
 without its browser test cases named in `SHARED`.

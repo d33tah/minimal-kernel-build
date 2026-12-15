@@ -42,8 +42,8 @@ import { ffEnabled, ffOnTheWay, setFfNext, ffLost } from "./fastforward.js";
 import { v86ResetHidden } from "./cpustate.js";
 import { rsBefore, rsHold } from "./replayset.js";
 import { urlGet, urlSet } from "./urlparams.js";
-import { wayRecord, wayRestore, wayReplayLeft, wayCountable, wayClock, wayPlanned, wayStopped, stopCount, isWay, wayBox } from "./way.js";
-import { keyIsBytes, rdListed, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdOfRun, rdRunNo } from "./filekey.js";
+import { wayRecord, wayReplayed, wayReplayLeft, wayCountable, wayClock, wayPlanned, wayStopped, isWay, wayBox } from "./way.js";
+import { keyIsBytes, rdListed, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdOfRun, rdRunNo, rdRunRamSay } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { showHeader } from "./header.js";
 import { imageLabel } from "./buildmap.js";
@@ -539,7 +539,7 @@ function replayWhy(run) {
 		return recSay(replayFiles(rec, m), rec, m, kernels.some((k) => k.name === rdFamily(run.kernel)));
 	}
 	else if (!entry)
-		return "“" + run.kernel + "” is not one of the listed kernels; load that bzImage from disk (Machine tab) first";
+		return "“" + run.kernel + "” is not one of the listed kernels; load that bzImage from disk (Machine tab) first" + rdRunRamSay(run);
 	else
 		boot = rdBootOf(entry, "the replay's boot", rec);
 	if (!CLOCKS.some(([v]) => v === run.clock))
@@ -631,7 +631,7 @@ function replayFinish() {
 	setCounting(false);
 	// A3j: the run goes on as the recorded one does.
 	if (rp.ok)
-		wayRestore(st, rp.run.way, rp.run, null, st.steps, { stopAt: stopCount(st) });
+		wayReplayed(st, rp.run);
 	else
 		wayReplayLeft(st, rp.run);
 	// Counted where it was, and the count box says so (the replay's boot

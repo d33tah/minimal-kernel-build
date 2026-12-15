@@ -7,7 +7,7 @@
 import { emulator } from "./page.js";
 import { kib } from "./util.js";
 import { snapshots } from "./snaprecord.js";
-import { rdMachine, rdSwitchCant, rdOfBm, rdListed, rdWithRam, rdRunNo, rdRunKnown } from "./filekey.js";
+import { rdMachine, rdSwitchCant, rdOfBm, rdListed, rdWithRam, rdRunNo, rdRunKnown, rdRunRamSay } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { bmSnapState } from "./bmdata.js";
 
@@ -28,7 +28,7 @@ function bmSwitchCant(b) {
 	const rec = rdOfBm(b), k = rdListed(rdFamily(rec.kernel));
 	if (!k)
 		return bmDead(b) || "“" + rec.kernel + "” is not one of the listed kernels: load that bzImage from disk (Machine tab)" +
-			(rec.initrd ? " with the initrd “" + rec.initrd + "”" : "");
+			(rec.initrd ? " with the initrd “" + rec.initrd + "”" : "") + bmLoadSay(b);
 	return rdSwitchCant(rec, k) || bmDead(b);
 }
 
@@ -53,10 +53,16 @@ function bmDead(b) {
 
 // The record of b where no step gets to it (A3v): true for its row (which
 // says so once under its reasons), the text for a status line.
+// (loadSay: the RAM caveat after "load that bzImage from disk", recdiff.js recTodo.)
 const bmRecDead = (b, text) => {
 	const d = bmDead(b);
-	return { ...rdOfBm(b), ...(d ? { dead: text ? d : true } : {}) };
+	return { ...rdOfBm(b), ...(d ? { dead: text ? d : true } : {}), loadSay: bmLoadSay(b) };
 };
+
+// A3y: a position whose run was made on a bzImage from disk of no listed
+// kernel's bytes: that this page cannot tell before the file is loaded
+// whether it boots it with the run's RAM, or "".
+const bmLoadSay = (b) => (b.kind === "pos" && b.t.run ? rdRunRamSay(b.t.run) : "");
 
 // A row's last words where nothing gets to b, or "".
 const bmDeadSay = (b) => (bmDead(b) ? "Nothing in this page gets to this position." : "");

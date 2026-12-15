@@ -1,20 +1,39 @@
 #!/usr/bin/env node
 // The page's URL parameters go through urlparams.js (plan A3s).
 //
-// What it guarantees: the page's own code reads or writes the page's URL
-// (its query, the location, a history entry's URL, document.URL and the
-// like) only through urlparams.js, and through urlparams.js only by the
-// parameters and writers its tables name. Out of scope, with the reason:
+// What it guarantees: the page's own code uses the page's URL only through
+// urlparams.js, and urlparams.js only by the parameters and writers its
+// tables name, for the forms an AST check decides soundly (plan A3y).
+// In scope:
+//  - direct reads and writes of location, history (and navigation, the
+//    Navigation API), document.URL, document.documentURI and any .baseURI;
+//  - the same reached through window, document, globalThis, self, top,
+//    parent, frames, opener, .defaultView, .ownerDocument, .contentWindow,
+//    .contentDocument, getRootNode() and .view (.view for its .location
+//    only), with their aliases, destructurings and computed keys, and
+//    Reflect.* on them; performance.getEntries* and PerformanceObserver;
+//  - string building of page URLs ('index.html' + q, '?...' + q, `?k=${x}`)
+//    only where passed to those (a history entry's URL, location.hash,
+//    new URL(path, location.href); open() and other location uses fail
+//    whatever the value).
+// Out of scope, with the reason (the browser tests cover them):
+//  - DOM-resolved URLs: a link's or a form's URL (a.href = u, JSX href={u},
+//    a.search or a.href read after a relative assignment, form.action,
+//    button.formAction, img.src, setAttribute, form.submit(), a meta
+//    refresh): the DOM makes the URL at run time, and links with a variable
+//    URL are ordinary code;
 //  - network URLs (fetch, Request, XMLHttpRequest, EventSource and their
-//    .url / .responseURL): they carry the URL of a request; the page's
-//    query is not in them, and a fetch of "" is a network read;
-//  - strings run as code (eval, Function, data: imports, document.write,
-//    handlers in innerHTML): the CSP and review cover them, a static check
-//    cannot see into a string;
-//  - DOM attribute writes through generic APIs with a computed name or
-//    object (Reflect.set, el[k] = v, attributes[i]) and computed members of
-//    objects not known to be a window or a document: the name is not in the
-//    source.
+//    .url / .responseURL): the URL of a request;
+//  - strings run as code (eval, Function, setTimeout("..."), data: imports,
+//    document.write, handlers in innerHTML): a static check cannot see into
+//    a string; the CSP and review cover them;
+//  - a node that may be a window only at run time (el.parentNode.location,
+//    ev.target.location, rec.document.URL on a plain object) and .view's
+//    members other than .location (ed.view.history, panel.view.open):
+//    catching them flags ordinary objects with the same member names;
+//  - a window reached by a member passed to a function other than
+//    Reflect.*: the value is not followed across calls.
+// A form listed out of scope is not reopened.
 // The page's URL itself is checked on the syntax tree by urlcheck-ast.mjs
 // (its header lists each rule). This script adds the table's API, read with
 // regular expressions: it fails when a parameter name is not in URL_PARAMS,
@@ -23,7 +42,7 @@
 // parameter of a scope that table does not give it, when urlparams.js is
 // imported under other names or one of its functions is used other than by
 // a call by its name, or when a table entry is read nowhere. The self-test
-// runs every in-scope plant of the verifiers (A3u..A3x) and ordinary code
+// runs every in-scope plant of the verifiers (A3u..A3y) and ordinary code
 // that must pass, and lists the out-of-scope plants with their reason.
 //
 // Usage: node site/check-urlparams.mjs [--root DIR]   (default: this script's directory)
@@ -203,26 +222,18 @@ const PLANTS = [
 	"export function v3vA() { return new URL('', location.href).search; }",
 	"export function v3vA() { return new URL('#x', location.href).search; }",
 	"export function v3vA() { return performance.getEntriesByType('navigation')[0].name.split('?')[1]; }",
-	"export function v3vA() { return Function('return loc' + 'ation.search')(); }",
 	"export function v3vA() { return document.defaultView.location.search; }",
 	"export function v3vA() { return top.location.search; }",
 	"export function v3vA() { return Object.getOwnPropertyDescriptor(window, 'location').get.call(window).search; }",
 	"export function v3vA() { location.hash = '?kernel=hello'; }",
-	"export function v3vA() { const a = document.createElement('a'); a.href = ''; return a.search; }",
 	"export function v3vA() { window.open('?kernel=hello', '_self'); }",
-	"export function v3vA() { document.head.insertAdjacentHTML('beforeend', '<meta http-equiv=refresh content=\"0;url=?kernel=hello\">'); }",
-	"export function v3vA() { const f = document.createElement('form'); f.action = '?kernel=hello'; document.body.append(f); f.submit(); }",
 	"export function v3vA() { return history.state && history.state.url; }",
 	// (Kin of the plants above.)
-	"export function v() { return eval('loc' + 'ation.search'); }",
 	"export function v() { const h = history; h.replaceState(null, '', '?kernel=hello'); }",
 	"export function v() { return new URLSearchParams(window.location.search).get('kernel'); }",
-	"export function v() { return (() => 0).constructor('return location.search')(); }",
-	"export function v() { setTimeout('location.search', 0); }",
 	"export function v() { return document.URL; }",
 	"export function v() { return parent.document.location.href; }",
 	"export function v() { history[\"replaceState\"](null, '', '?kernel=hello'); }",
-	"export function v() { const m = document.createElement('meta'); m.httpEquiv = 'refresh'; }",
 	// A3x: the verifier's v3w plants in scope (scratchpad v3w/plants3.mjs).
 	"export function v() { return \\u006Cocation.search; }",
 	"with (window) { var q = location.search; }",
@@ -231,10 +242,6 @@ const PLANTS = [
 	"export function v(el) { return el.getRootNode()['U' + 'RL'].split('?')[1]; }",
 	"export function v() { return document.body.ownerDocument['loc' + 'ation'].href; }",
 	"export function v() { return Reflect.get(document.body.ownerDocument, 'URL'); }",
-	"export function v() { const a = document.createElement('a'); a.setAttributeNS(null, 'href', '?' + 'kernel=hello'); a.click(); }",
-	"export function v() { const a = document.createElement('a'); Object.assign(a, { href: '?' + 'kernel=hello' }); a.click(); }",
-	"export function v() { const a = document.createElement('a'); Object.assign(a, { href: '' }); return a.href.split('?')[1]; }",
-	"export function v(a) { a.attributes.href.value = '?' + 'kernel=hello'; a.click(); }",
 	"export function v() { return document.location.search; }",
 	"export function v() { const h = history.replaceState.bind(history); h(null, '', '?k=1'); }",
 	"export function v() { const f = document.createElement('iframe'); f.src = ''; document.body.append(f); return f.contentDocument.URL; }",
@@ -244,16 +251,37 @@ const PLANTS = [
 	"export function v(ev) { const { view } = ev; return view.history.length && view.location.href; }",
 	"export function v(f) { const { location: l } = f.contentWindow; return l.search; }",
 	"export function v(f) { return f.contentWindow.location.href; }",
-	"export function v(a) { a.setAttribute('href', `?kernel=${k}`); }",
-	"export function v(f) { f.action = ''; f.requestSubmit(); }",
 	"export function v() { return performance.getEntriesByType('navigation')[0].name; }",
 	"export function v() { new PerformanceObserver((l) => l.getEntries()).observe({ type: 'navigation' }); }",
-];
-// A3x: plants in JSX (a.jsx).
-const JSX_PLANTS = [
-	"export const A = () => <a href={'?' + 'kernel=hello'}>x</a>;",
-	"export const A = () => <a href=\"\">x</a>;",
-	"export const F = () => <form action={`?kernel=${k}`}><button formAction=\"?mem=64\">x</button></form>;",
+	// A3y: the verifier's v3x plants in scope (scratchpad v3x/plants4.py).
+	"export function v() { open('?kernel=hello', '_self'); }",
+	"export function v() { return window.window.location.search; }",
+	"export function v() { return location?.search; }",
+	"export function v() { return (0, location).search; }",
+	"export function v(c) { return (c ? window : self).location.search; }",
+	"export function v() { return location.toString(); }",
+	"export function v() { return JSON.stringify(location); }",
+	"export function v() { location.href = 'index.html?kernel=hello'; }",
+	"export function v() { location.search = '?kernel=hello'; }",
+	"export function v() { window.location = '?kernel=hello'; }",
+	"export function v() { document.location = '?kernel=hello'; }",
+	"export function v() { history.replaceState.call(history, null, '', '?kernel=hello'); }",
+	"export function v() { Reflect.apply(history.replaceState, history, [null, '', '?kernel=hello']); }",
+	"export function v() { const { replaceState } = history; replaceState.call(history, null, '', '?k=1'); }",
+	"export function v() { window.history.pushState(null, '', '?kernel=hello'); }",
+	"export function v() { history.replaceState(null, '', location.pathname + '?kernel=hello'); }",
+	"export function v() { return new URL(location).searchParams.get('kernel'); }",
+	"export function v() { return document['URL']; }",
+	"export function v() { return globalThis.document.URL; }",
+	"export function v() { navigator.share({ url: location.href }); }",
+	// (Kin: page URLs built and passed to a navigation sink, a location write, a view destructured.)
+	"export function v(q) { history.pushState(null, '', 'index.html' + q); }",
+	"export function v(k) { history.replaceState(null, '', `?kernel=${k}`); }",
+	"export function v(q) { window.open('index.html' + q, '_self'); }",
+	"export function v(q) { location.assign('?' + q); }",
+	"export function v() { location.pathname = '/x'; }",
+	"export function v(ev) { const { location: l } = ev.view; return l.search; }",
+	"export function v(f) { return f.contentWindow.document.location.href; }",
 ];
 // A3x: the verifier's v3w plants out of scope, with the reason (--self-test lists them and asserts nothing about them).
 const OUT_OF_SCOPE = [
@@ -264,6 +292,40 @@ const OUT_OF_SCOPE = [
 	["import('data:text/javascript,export default location.search')", "a string run as code (CSP: no data: scripts)"],
 	["document.write('<script>alert(location.search)<\\/script>')", "a string run as code (CSP, review)"],
 	["el.innerHTML = '<img src=x onerror=\"fetch(location.search)\">'", "a string run as code (CSP: no inline handlers)"],
+	// A3y: forms the narrowed scope leaves out (A3w..A3x plants).
+	["export function v3vA() { return Function('return loc' + 'ation.search')(); }", "a string run as code (CSP, review)"],
+	["export function v3vA() { const a = document.createElement('a'); a.href = ''; return a.search; }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v3vA() { document.head.insertAdjacentHTML('beforeend', '<meta http-equiv=refresh content=\"0;url=?kernel=hello\">'); }", "DOM-resolved: markup the DOM turns into a navigation (a meta refresh; browser tests)"],
+	["export function v3vA() { const f = document.createElement('form'); f.action = '?kernel=hello'; document.body.append(f); f.submit(); }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v() { return eval('loc' + 'ation.search'); }", "a string run as code (CSP, review)"],
+	["export function v() { return (() => 0).constructor('return location.search')(); }", "a string run as code (CSP, review)"],
+	["export function v() { setTimeout('location.search', 0); }", "a string run as code (CSP, review)"],
+	["export function v() { const m = document.createElement('meta'); m.httpEquiv = 'refresh'; }", "DOM-resolved: a meta refresh (browser tests)"],
+	["export function v() { const a = document.createElement('a'); a.setAttributeNS(null, 'href', '?' + 'kernel=hello'); a.click(); }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v() { const a = document.createElement('a'); Object.assign(a, { href: '?' + 'kernel=hello' }); a.click(); }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v() { const a = document.createElement('a'); Object.assign(a, { href: '' }); return a.href.split('?')[1]; }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v(a) { a.attributes.href.value = '?' + 'kernel=hello'; a.click(); }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v(a) { a.setAttribute('href', `?kernel=${k}`); }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v(f) { f.action = ''; f.requestSubmit(); }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export const A = () => <a href={'?' + 'kernel=hello'}>x</a>;", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export const A = () => <a href=\"\">x</a>;", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export const F = () => <form action={`?kernel=${k}`}><button formAction=\"?mem=64\">x</button></form>;", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	// A3y: the verifier's v3x plants out of scope.
+	["export function v(q) { const a = document.createElement('a'); a.href = 'index.html' + q; a.click(); }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v() { const a = document.createElement('a'); a.href = 'index.html?kernel=hello'; a.click(); }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v() { const a = document.createElement('a'); a.href = '#'; return a.search; }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v(id) { const a = document.createElement('a'); a.href = '#' + id; return a.href.split('?')[1]; }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v() { return document.createElement('form').action.split('?')[1]; }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v() { return document.createElement('button').formAction; }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v() { const i = new Image(); i.src = ''; return i.src.split('?')[1]; }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v() { return document.documentElement.parentNode.location.search; }", "a node that may be a window only at run time (parentNode): .location of any parentNode would flag ordinary trees"],
+	["export function v() { addEventListener('popstate', (e) => console.log(e.target.location.search)); }", "a node that may be a window only at run time (ev.target): .location of any target would flag ordinary objects"],
+	["export function v() { const a = document.createElement('a'); a.href = '#'; a.search = '?kernel=hello'; a.click(); }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v() { const l = document.createElement('link'); l.href = ''; return l.href; }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v(f) { f.setAttribute('action', '?kernel=hello'); }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export function v() { const a = document.createElement('area'); a.href = '?kernel=hello'; a.click(); }", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export const F = () => <form ref={(f) => f && console.log(f.action)} />;", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
+	["export const A = () => <a href=\"index.html?kernel=hello\">x</a>;", "DOM-resolved: a link's or a form's URL, made by the DOM at run time (browser tests)"],
 ];
 // A3x: the verifier's v3w ordinary code: none may be flagged.
 const LEGIT = [
@@ -289,6 +351,35 @@ const LEGIT = [
 	["a.js", "export const f = (r) => r.frames[0].file + r.parent.location + r.top;"],
 	["a.jsx", "export const A = ({ n }) => <a href={'kernels/' + n + '.json'} download>x</a>;"],
 	["a.js", "export function v(el) { return el.ownerDocument.createElement('p') && el.ownerDocument.defaultView.getComputedStyle(el); }"],
+	// A3y: the verifier's v3x ordinary code.
+	["a.js", "export function v() { history.pushState({ nav: 1 }, ''); }"],
+	["a.js", "export function v() { history.replaceState(history.state, document.title); }"],
+	["a.js", "export function v() { if (history.length > 1) history.back(); history.scrollRestoration = 'manual'; }"],
+	["a.js", "export function v(a, u) { a.href = u; a.download = 'x.bin'; }"],
+	["a.js", "export function v(a) { a.href = 'https://github.com/d33tah/minimal-kernel-build/issues?q=is%3Aopen'; }"],
+	["a.js", "export function v(a) { a.href = '../index.html'; }"],
+	["a.js", "export function v(i, u) { i.src = u; }"],
+	["a.js", "export const s = new URL('x.wasm', import.meta.url).href;"],
+	["a.js", "export const inFrame = window.top !== window.self;"],
+	["a.js", "export const inFrame2 = window !== window.parent;"],
+	["a.js", "export function v(ev) { return ev.view.innerWidth; }"],
+	["a.js", "export function v(ed) { return ed.view.history.undo(); }"],
+	["a.js", "export function v(panel) { return panel.view.open; }"],
+	["a.js", "export function v(rec) { return rec.document.URL; }"],
+	["a.js", "export function v(f) { f.contentWindow.postMessage(1, '*'); }"],
+	["a.js", "export function v(r) { return r.url.split('?')[0]; }"],
+	["a.js", "export function v() { addEventListener('popstate', (e) => console.log(e.state && e.state.url)); }"],
+	["a.js", "export const HELP = '?mips=10';"],
+	["a.js", "export function v(opts) { return opts.search || opts.location || opts.href; }"],
+	["a.js", "export function v() { window.scrollTo(0, 0); return window.innerWidth + document.title; }"],
+	["a.js", "export function v() { location.reload(); }"],
+	["a.js", "export function v(dlg) { dlg.open = true; return dlg.open; }"],
+	["a.jsx", "export const A = ({ u }) => <a href={u} download>x</a>;"],
+	["a.jsx", "export const A = () => <a href=\"https://d33.pl/\">x</a>;"],
+	// (Kin: a hash written, a JSX form, a view's own members.)
+	["a.js", "export function v(id) { location.hash = '#' + id; location.hash = id; }"],
+	["a.jsx", "export const F = ({ u }) => <form action={u}><button formAction={u}>x</button></form>;"],
+	["a.js", "export function v(ev) { const { view } = ev; return view.history.length + view.open; }"],
 ];
 
 function selfTest() {
@@ -345,8 +436,6 @@ function selfTest() {
 	// A3w: the verifier's plants (v3u, v3v), each put in a page module: every one must be flagged.
 	for (const text of PLANTS)
 		cases.push(["bmwhy.js", text, text.includes("urlparams.js") ? "imports urlparams.js under other names" : "reads or writes the page's URL itself"]);
-	for (const text of JSX_PLANTS)
-		cases.push(["a.jsx", text, "a link or a form's URL written"]);
 	let bad = 0;
 	for (const [name, text, want] of cases) {
 		const got = checkFile(name, text, new Set());

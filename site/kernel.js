@@ -119,7 +119,20 @@ function loadCancel() {
 	loadBusy = 0;
 	if (image)
 		setSettings({ kernel: image.name });
-	setStatus(emulator && image ? "Running " + image.name + " with " + kib(emuRam) + "." : "");
+	setStatus(runningSay());
+}
+
+const runningSay = () => (emulator && image ? "Running " + image.name + " with " + kib(emuRam) + "." : "");
+
+// A3y: the status line of a link that booted nothing (app.js urlBoot: "...
+// Nothing was booted for it"), once a later link, Go or Restore moves the
+// machine without a boot (a boot writes its own): it says what runs. After
+// links L1, E1, L0 and E2 in one tab it still named L0 over a running E2.
+function linkLineDone() {
+	const t = MHEAD.linkLine;
+	MHEAD.linkLine = "";
+	if (t && MHEAD.status === t)
+		setStatus(runningSay());
 }
 
 // entry's own initrd, fetched (step: the load's), as the initrd.
@@ -293,7 +306,7 @@ async function bootFromDiskSteps(f, step) {
 }
 
 // The page API's entries of this module (page.js).
-provide({ loadKernel, loadCancel, bootWithInitrd, useImage, diskName, diskFresh, diskNote });
+provide({ loadKernel, loadCancel, linkLineDone, bootWithInitrd, useImage, diskName, diskFresh, diskNote });
 
-export { LOAD_GONE, DISK_SUFFIX, diskName, diskFresh, diskNote, loadStep, loadKernel, loadCancel, loading, bootWithInitrd, useImage, loadSymbols, loadDisasm,
+export { LOAD_GONE, DISK_SUFFIX, diskName, diskFresh, diskNote, loadStep, loadKernel, loadCancel, linkLineDone, loading, bootWithInitrd, useImage, loadSymbols, loadDisasm,
 	shippedDebugFor, chooseKernel, chooseRam, bootFromDisk, bootPressed };

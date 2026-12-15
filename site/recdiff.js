@@ -180,10 +180,14 @@ function recTodo(parts, rec, m, listed) {
 	// One made without an initrd, on the kernel running: none is booted.
 	if (parts.includes("initrd") && !rec.initrd && !sw)
 		out.push("clear the initrd (Machine tab)");
+	// (A3y: with the RAM caveat where the size is not known before the file is
+	// loaded, unless the Replay step below says it.)
+	const replays = parts.includes("browser") && rec.run && !rec.runNo;
 	if (sw)
 		out.push(rdSwitchSay(parts, rec, m));
 	else if (parts.includes("kernel"))
-		out.push(!listed ? "load that bzImage from disk (Machine tab)" : "pick " + rdFamily(rec.kernel) + " in the Kernel menu (Machine tab), then " + RD_REBUILD);
+		out.push(!listed ? "load that bzImage from disk (Machine tab)" + (replays ? "" : rec.loadSay || "") :
+			"pick " + rdFamily(rec.kernel) + " in the Kernel menu (Machine tab), then " + RD_REBUILD);
 	else if (parts.includes("build"))
 		out.push(rec.rebuilt ? RD_REBUILD : "load that build's bzImage from disk (Machine tab)");
 	// (A kernel's own initrd where no Switch brings it: a build to make
@@ -195,7 +199,7 @@ function recTodo(parts, rec, m, listed) {
 	// (A3v: rec.runNo, a run this page cannot replay at its RAM size. A3x:
 	// rec.runKnown false, its kernel's least RAM not known before the file is
 	// loaded: "its Replay gets there again" was a dead end at a size refused.)
-	if (parts.includes("browser") && rec.run && !rec.runNo)
+	if (replays)
 		out.push(rec.runKnown === false ? "its Replay gets there if this page boots that bzImage with " + kib(rec.run.ram) +
 			" of RAM, which it cannot tell before the file is loaded" : "its Replay gets there again");
 	return out.join(", then ");

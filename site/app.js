@@ -46,7 +46,7 @@ import { listingStale } from "./symview.js";
 import { onVisibility } from "./run.js";
 import { prefetchWasm } from "./boot.js";
 import { initTips } from "./tips.js";
-import { loadKernel, loading } from "./kernel.js";
+import { loadKernel, loading, linkLineDone } from "./kernel.js";
 import { SPEEDS, CLOCKS, setSettings, addRam } from "./machtab.js";
 import { mountShell } from "./shell.jsx";
 import { rsLoad } from "./replayset.js";
@@ -163,8 +163,7 @@ async function init() {
 	// kept after a reload, and the reload booted the first listed kernel
 	// without a word.
 	if (asked && asked !== wanted.name) {
-		MHEAD.urlMiss = { kernel: wanted.name, text: "“" + asked + "” in the URL is not one of the listed kernels (a bzImage from disk is not kept after a reload), so " +
-			wanted.name + " was booted. Load that bzImage from disk (Machine tab) to run it again." };
+		MHEAD.urlMiss = { kernel: wanted.name, asked, text: urlMissSay(asked, wanted.name) };
 		MHEAD.changed();
 	}
 	// A3r: and an initrd from disk named (boot.js urlFollow).
@@ -199,13 +198,30 @@ async function urlBoot(wanted, mem, want) {
 	if (dead) {
 		if (!image)
 			setSettings({ kernel: wanted.name, ram: mem || ramOfEntry(wanted) });
-		setStatus(dead + " Nothing was booted for it" + (image ? "." : ": Boot (Machine tab) starts " + wanted.name + " with the RAM menu's size."));
+		// A3y: and the URL's notes say what was booted for it, that is nothing
+		// (the note under this line said "so hello was booted").
+		if (MHEAD.urlMiss && MHEAD.urlMiss.asked && !image) {
+			MHEAD.urlMiss = { ...MHEAD.urlMiss, text: urlMissSay(MHEAD.urlMiss.asked, "") };
+			MHEAD.changed();
+		}
+		MHEAD.linkLine = dead + " Nothing was booted for it" + (image ? "." : ": Boot (Machine tab) starts " + wanted.name + " with the RAM menu's size.");
+		setStatus(MHEAD.linkLine);
 		return;
 	}
+	// (A link that booted nothing before is not the one the status line is about now.)
+	linkLineDone();
 	// (The machine running the URL's kernel, or the one on its way, is the link's.)
 	if (loading() || (image && image.name === urlGet("kernel")))
 		return;
 	await loadKernel(wanted, mem, want);
+}
+
+// The note on a URL that names a kernel not listed (a bzImage from disk; A3p):
+// booted, the listed kernel booted in its place, or "" where nothing was
+// booted (A3y: a link no step gets to).
+function urlMissSay(asked, booted) {
+	return "“" + asked + "” in the URL is not one of the listed kernels (a bzImage from disk is not kept after a reload)" +
+		(booted ? ", so " + booted + " was booted" : "") + ". Load that bzImage from disk (Machine tab) to run it again.";
 }
 
 // A hash change that was a link's #bm=: its kernel, as at the start (once

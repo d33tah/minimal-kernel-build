@@ -499,10 +499,10 @@ const replayKernelDiffers = (rec, m) => replayFiles(rec, m).some((p) => p === "k
 // The machine's kernel is run's: the replay boots it again (with the machine's initrd, which replayWhy checks, or the
 // kernel's own or none as the run was made). A3o: also one of the same bytes under another name (that build's bzImage
 // loaded from disk, as its reason says to), and the image of the run's name (A3s: the name says which image the replay
-// boots again, not that its bytes are the run's; recdiff.js says that). A3x: not a bzImage from disk that cannot do the
-// run's fast-forward (replayRun's ff; fastforward.js ffLost; bmrnd seed 11011 replayed on "hello (from disk)", differed).
-const replaySame = (run) => !!image && !ffLost(!(run.fastforward === false || replayNoFf(run))) &&
-	(image.name === run.kernel || !replayKernelDiffers(rdOfRun(run), rdMachine()));
+// boots again, not that its bytes are the run's; recdiff.js says that). A3x: not a bzImage from disk of the bytes of the
+// run's listed kernel that cannot do the run's fast-forward (ffLost; seed 11011 replayed on it, differed): that kernel can.
+const replayFfLost = (run) => ffLost(!(run.fastforward === false || replayNoFf(run))) && rdMachine().kKey === "sha256:" + (replayEntry(run) || {}).sha256;
+const replaySame = (run) => !!image && !replayFfLost(run) && (image.name === run.kernel || !replayKernelDiffers(rdOfRun(run), rdMachine()));
 // The listed kernel of run: of its name, or (A3q) of its bytes for a bzImage from disk (filekey.js rdRec).
 const replayEntry = (run) => (rdOfRun(run).rebuilt ? null : rdListed(rdOfRun(run).entry));
 // The kernel run's replay boots (A3p: it said "Boot mini.bin again" and booted minified-linux).

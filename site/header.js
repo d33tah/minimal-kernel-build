@@ -172,5 +172,15 @@ function ramOfLoad(h, entry) {
 	return String(need > DEFAULT_RAM ? opts.find((v) => v >= need) || opts[opts.length - 1] : DEFAULT_RAM);
 }
 
-export { ram, V86_SETUP_ADDR, V86_CMDLINE_ADDR, kernelEnd, decompressorPastRam, bootRamNeed, ramNoText, ramMenuFit, checkImage,
+// The same for a listed entry whose bzImage is not here yet, from its
+// kernels.json "ram" or "min_ram" (A3x: after a link that booted nothing the
+// RAM menu showed 2 MB next to debian-6.1-686, which Boot then booted at 64).
+function ramOfEntry(entry) {
+	if (entry.ram && ramHas(entry.ram))
+		return String(entry.ram);
+	const need = entry.min_ram || 0, opts = ramSizes().sort((a, b) => a - b);
+	return String(need > DEFAULT_RAM ? opts.find((v) => v >= need) || opts[opts.length - 1] : DEFAULT_RAM);
+}
+
+export { ramOfEntry, ram, V86_SETUP_ADDR, V86_CMDLINE_ADDR, kernelEnd, decompressorPastRam, bootRamNeed, ramNoText, ramMenuFit, checkImage,
 	parseHeader, DEFAULT_RAM, showHeader, ramOfLoad };

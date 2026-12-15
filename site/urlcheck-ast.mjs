@@ -1,8 +1,25 @@
-// The page's URL outside urlparams.js, checked on the syntax tree (A3w): a
-// script is parsed with espree and its names resolved with eslint-scope, so
-// a name is a global (window, location, ...) only where no declaration of
-// the script binds it. Outside urlparams.js the page's URL may be used only
-// in these ways:
+// The page's URL outside urlparams.js, checked on the syntax tree (A3w, A3x).
+//
+// What it guarantees: the page's own code reads or writes the page's URL
+// (its query, the location, a history entry's URL, document.URL and the
+// like) only through urlparams.js. Out of scope, with the reason:
+//  - network URLs (fetch, Request, XMLHttpRequest, EventSource and their
+//    .url / .responseURL): they carry the URL of a request; the page's
+//    query is not in them, and a fetch of "" is a network read;
+//  - strings run as code (eval, Function, data: imports, document.write,
+//    handlers in innerHTML): the CSP and review cover them, a static check
+//    cannot see into a string (eval, Function and setTimeout("...") are
+//    still flagged, as a courtesy);
+//  - DOM attribute writes through generic APIs with a computed name or
+//    object (Reflect.set, el[k] = v, attributes[i], an object built
+//    elsewhere and passed to Object.assign) and computed members of objects
+//    that are not known to be a window or a document: the name is not in
+//    the source.
+//
+// How: a script is parsed with espree and its names resolved with
+// eslint-scope, so a name is a global (window, location, ...) only where no
+// declaration of the script binds it. Outside urlparams.js the page's URL
+// may be used only in these ways:
 //  - location (also window.location, self.location, ...): .hash, .origin,
 //    .pathname, .reload(), and new URL("path", location.href) with a path
 //    literal that is not empty and does not start with "#" or "?";
@@ -10,14 +27,24 @@
 //    member of their own (window.addEventListener) other than location,
 //    URL, documentURI, baseURI, defaultView, open; never as a value (given a
 //    name, passed, spread, a computed member) except typeof;
-//  - history.pushState / replaceState: the URL (third argument) a "#..."
-//    literal; history itself by its members only;
-//  - never: navigation, URLSearchParams, Function, eval, .searchParams,
-//    .documentURI, .baseURI, .defaultView, .submit(), .requestSubmit(),
-//    .httpEquiv, performance other than .now / .memory, Reflect on a global,
-//    a string with http-equiv or starting with "?name=", an assignment to
-//    .href or .action, .location of any object, .search of a URL or of the
-//    location, history.state.url;
+//  - a window or document reached otherwise (ev.view, el.ownerDocument,
+//    .defaultView, .contentWindow, .contentDocument, el.getRootNode(), a
+//    name given one of these): never its location, URL, documentURI,
+//    baseURI, open, history, navigation or a computed member, never
+//    destructured to these, never passed to Reflect;
+//  - history.pushState / replaceState: the URL (third argument) starts with
+//    "#"; history itself by its members only;
+//  - a link's or a form's URL (.href, .action, .formAction, the JSX
+//    attribute, setAttribute / setAttributeNS, Object.assign with a literal
+//    object, attributes.href.value): a value that starts with "#", a
+//    scheme (data:, https:, ...) or a relative path without "?", or a blob
+//    URL; never "" or a "?..." query;
+//  - never: navigation, URLSearchParams, Function, eval, PerformanceObserver,
+//    .documentURI, .baseURI, .URL of anything but a window, .submit(),
+//    .requestSubmit(), .httpEquiv, performance.getEntries*, Reflect on a
+//    global, a string with http-equiv, a string starting with "?name=" with
+//    no space in it (a message naming a parameter has spaces),
+//    history.state.url;
 // and the exact texts ALLOW gives a file (each with why). Problems are
 // reported as "FILE:LINE: reads or writes the page's URL itself (TEXT): ...".
 
@@ -27,39 +54,42 @@ import * as eslintScope from "eslint-scope";
 // The names that are the page's window or document.
 const WIN = new Set(["window", "self", "globalThis", "top", "parent", "frames", "opener", "document"]);
 // Globals with rules of their own (window.NAME is the same as NAME).
-const SPECIAL = new Set(["location", "history", "navigation", "URLSearchParams", "Function", "eval", "Reflect", "performance"]);
+const SPECIAL = new Set(["location", "history", "navigation", "URLSearchParams", "Function", "eval", "Reflect", "performance",
+	"PerformanceObserver"]);
 // Members of window or document that are the page's URL or another window's.
 const WIN_BAD = new Set(["location", "URL", "documentURI", "baseURI", "defaultView", "open"]);
 // Globals not allowed at all.
-const BANNED = new Set(["navigation", "URLSearchParams", "Function", "eval"]);
-// Member names not allowed on any object.
-const BAD_PROP = new Set(["searchParams", "documentURI", "baseURI", "defaultView", "submit", "requestSubmit", "httpEquiv"]);
+const BANNED = new Set(["navigation", "URLSearchParams", "Function", "eval", "PerformanceObserver"]);
+// Member names not allowed on any object (every node has a baseURI; a form submits to the page's URL).
+const BAD_PROP = new Set(["documentURI", "baseURI", "submit", "requestSubmit", "httpEquiv"]);
 // The location's members that read no query.
 const LOC_READ = new Set(["hash", "origin", "pathname"]);
-// Names that may not be destructured (a URL's or the location's parts).
-const BAD_KEY = new Set(["location", "search", "searchParams", "href", "URL", "documentURI", "baseURI", "defaultView"]);
+// Members that are a window or a document (ev.view, el.ownerDocument, ...).
+// (Not parent, top, frames, self: common names of the page's own data, r.frames[0]; on a global window judge sees them.)
+const WINISH = new Set(["view", "defaultView", "ownerDocument", "contentWindow", "contentDocument", "document"]);
+// Members of such a window or document that are the page's URL or lead to it.
+const WIN_URL = new Set(["location", "URL", "documentURI", "baseURI", "open", "history", "navigation"]);
+// The performance members that hold the page's URL (its navigation entry).
+const PERF_BAD = new Set(["getEntries", "getEntriesByType", "getEntriesByName"]);
+// Names of a link's or a form's URL.
+const LINK = /^(href|action|formaction)$/i;
 
 // Exact texts allowed in a file (the text of the flagged node or of a node
 // around it), and why.
 export const ALLOW = {
 	"clang.js": { "new URL(url, location.href)": "the URL of clang's own files, resolved against the page" },
-	"kit.js": {
-		"new URL(base, location.href)": "the kit's base URL, resolved against the page",
-		"e.location": "a cpio entry's own field",
-	},
+	"kit.js": { "new URL(base, location.href)": "the kit's base URL, resolved against the page" },
 	"nav.js": { "url = location.href": "the URL as it is, put back unchanged as a history entry (a jump's own entry)" },
 	"snapworker.js": { "self.location.search": "the worker's own URL's ?v= cache-buster, passed on to its wasm (not the page's)" },
-	"util.js": { "new URL(import.meta.url).searchParams": "the module's own import URL (?v=<commit>), not the page's" },
-	"sw.js": {
-		"\"?v=\"": "the deploy stamp of the files the service worker caches",
-		"url.searchParams": "a fetched request's URL (its ?v= stamp), not the page's",
+	"sw.js": { "\"?v=\"": "the deploy stamp of the files the service worker caches" },
+	"machinepanel.jsx": {
+		"href={b.url}": "the deployed build's commit on the repository (debugui.js: repo + \"/commit/\" + sha)",
+		"href={b.runUrl}": "the deployed build's CI run (debugui.js: repo + \"/actions/runs/\" + id)",
 	},
+	"quests.jsx": { "href={q.link[0]}": "a quest's source link (an https: URL in the quest table)" },
 	"livedis.js": {
 		"new Function(\"module\", \"exports\", \"require\", \"__dirname\", body)": "the site's own wasm-bindgen glue file, run as a CommonJS module",
 	},
-	"kitcpio.js": { "e.location": "a cpio entry's own field" },
-	"dwarf.js": { "AT.location": "a DWARF attribute's name" },
-	"dwarffuncs.js": { "AT.location": "a DWARF attribute's name" },
 	"debug.js": {
 		"Object.defineProperty(window, \"MKB\", { value: Object.freeze(mkb), enumerable: false })": "the page's one debug handle (window.MKB)",
 	},
@@ -196,23 +226,61 @@ export function checkUrlAst(name, text, used = new Set()) {
 		const g = globalOf(n.object), k = n.property.name;
 		return WIN.has(g) && (WIN.has(k) || SPECIAL.has(k)) ? k : null;
 	};
-	// A node whose value may be the location or a URL (for .search).
-	const urlish = (n, depth = 0) => {
+	// A node whose value may be a window or a document: a global of WIN, a
+	// WINISH member (ev.view, el.ownerDocument), el.getRootNode(), or a name
+	// given one of these (also by destructuring: const { view } = ev).
+	const windowish = (n, depth = 0) => {
 		if (!n || depth > 4)
 			return false;
-		if (n.type === "NewExpression" && n.callee.type === "Identifier" && n.callee.name === "URL")
-			return true;
-		if (n.type === "CallExpression" && n.callee.type === "MemberExpression" && propName(n.callee) === "createElement")
-			return true;
-		if (n.type === "MemberExpression" && ["location", "href"].includes(propName(n)))
-			return true;
 		if (n.type === "Identifier") {
 			if (globals.has(n))
-				return n.name === "location" || WIN.has(n.name);
+				return WIN.has(n.name);
 			const v = vars.get(n);
-			return !!v && v.references.some((r) => r.writeExpr && r.writeExpr !== n && urlish(r.writeExpr, depth + 1));
+			if (!v)
+				return false;
+			if (v.defs.some((d) => d.name.parent && d.name.parent.type === "Property" && d.name.parent.value === d.name
+				&& WINISH.has(keyName(d.name.parent))))
+				return true;
+			return v.references.some((r) => r.writeExpr && r.writeExpr !== n && windowish(r.writeExpr, depth + 1));
 		}
+		if (n.type === "MemberExpression")
+			return WINISH.has(propName(n));
+		if (n.type === "CallExpression")
+			return n.callee.type === "MemberExpression" && propName(n.callee) === "getRootNode";
 		return false;
+	};
+	// A window or a document not named by a global (judge sees those).
+	const otherWindow = (n) => globalOf(n) === null && windowish(n);
+	// The known start of a string value: { p, full } (full: p is all of it), else null.
+	const prefix = (n) => {
+		if (strLit(n))
+			return { p: n.value, full: true };
+		if (n.type === "TemplateLiteral")
+			return { p: n.quasis[0].value.cooked || "", full: !n.expressions.length };
+		if (n.type === "BinaryExpression" && n.operator === "+") {
+			const l = prefix(n.left);
+			if (!l || !l.full)
+				return l;
+			const r = prefix(n.right);
+			return r ? { p: l.p + r.p, full: r.full } : (l.p ? { p: l.p, full: false } : null);
+		}
+		return null;
+	};
+	// A value that is no URL of this page with a query: "#...", a scheme (data:, https:),
+	// a relative path without "?", or a blob URL.
+	const linkOk = (v) => {
+		if (v && v.type === "CallExpression" && v.callee.type === "MemberExpression" && v.callee.object.type === "Identifier"
+			&& v.callee.object.name === "URL" && propName(v.callee) === "createObjectURL")
+			return true;
+		const x = v ? prefix(v) : { p: "", full: true };
+		if (!x || (x.full && x.p === "") || x.p.startsWith("?"))
+			return false;
+		return x.p.startsWith("#") || /^[a-z][a-z0-9+.-]*:/i.test(x.p) || (x.p !== "" && !x.p.split("#")[0].includes("?"));
+	};
+	const LINK_WHY = "a link or a form's URL written: \"#...\", a scheme or a path here; the query through urlparams.js";
+	const linkWrite = (at, v) => {
+		if (!linkOk(v))
+			bad(at, near(at), LINK_WHY);
 	};
 
 	const judge = (n, g) => {
@@ -251,8 +319,8 @@ export function checkUrlAst(name, text, used = new Set()) {
 			const a = up.parent.arguments;
 			if (a.length < 3)
 				return;
-			const u = a[2], ut = src(u);
-			if (strLit(u) && u.value.startsWith("#"))
+			const u = a[2], ut = src(u), up2 = prefix(u);
+			if (up2 && up2.p.startsWith("#"))
 				return;
 			if (HISTORY_OK[name] && Object.hasOwn(HISTORY_OK[name], ut)) {
 				used.add(`${name}\0history\0${ut}`);
@@ -260,14 +328,14 @@ export function checkUrlAst(name, text, used = new Set()) {
 			}
 			bad(up, `${src(up)}..., ${ut}`, "a hash (\"#...\") only, the query through urlparams.js");
 		} else if (g === "performance") {
-			if (isMember(up, n) && !up.computed && (pn === "now" || pn === "memory"))
+			if (isMember(up, n) && !up.computed && !PERF_BAD.has(pn))
 				return;
-			bad(n, near(n), "performance.now and .memory only (its navigation entries hold the URL)");
+			bad(n, near(n), "performance by its members other than getEntries* (its navigation entry holds the URL)");
 		} else if (g === "Reflect") {
 			const call = isMember(up, n) && isCallee(up) ? up.parent : null;
-			if (call && !call.arguments.some((x) => x.type === "Identifier" && globals.has(x)))
+			if (call && !call.arguments.some((x) => (x.type === "Identifier" && globals.has(x)) || windowish(x)))
 				return;
-			bad(n, near(n), "Reflect on a global");
+			bad(n, near(n), "Reflect on a global, a window or a document");
 		} else if (BANNED.has(g))
 			bad(n, g, "use urlparams.js");
 	};
@@ -282,8 +350,11 @@ export function checkUrlAst(name, text, used = new Set()) {
 				bad(n, near(n), "code in a string (eval)");
 		} else if (n.type === "MemberExpression") {
 			const pn = propName(n);
+			// (A window or a document reached by a member or a call: ev.view.location, el.getRootNode()["U" + "RL"].)
+			const other = otherWindow(n.object);
 			if (pn === null) {
-				if (n.computed && n.object.type === "Identifier" && globals.has(n.object) && (n.object.name === "location" || n.object.name === "history"))
+				if (n.computed && ((n.object.type === "Identifier" && globals.has(n.object) && (n.object.name === "location" || n.object.name === "history"))
+					|| other))
 					bad(n, near(n), QUERY);
 				continue;
 			}
@@ -291,30 +362,41 @@ export function checkUrlAst(name, text, used = new Set()) {
 			const of = globalOf(n.object);
 			if (BAD_PROP.has(pn) || (pn === "URL" && !WIN.has(of)))
 				bad(n, pn, "use urlparams.js");
-			else if (pn === "location" && !WIN.has(of))
-				bad(n, near(n.property), QUERY);
-			else if (pn === "search" && !isCallee(n) && urlish(n.object))
+			else if (other && WIN_URL.has(pn))
 				bad(n, near(n), QUERY);
 			else if ((pn === "pushState" || pn === "replaceState") && of !== "history")
 				bad(n, near(n), "history.pushState / replaceState of the global history only");
 			else if (n.computed && ["location", "href", "search", "URL", "pushState", "replaceState", "assign", "replace"].includes(pn))
 				bad(n, near(n), QUERY);
-			if ((pn === "href" || pn === "action" || pn === "formAction") && n.parent.type === "AssignmentExpression" && n.parent.left === n) {
-				const r = n.parent.right;
-				const blob = r.type === "CallExpression" && r.callee.type === "MemberExpression" && r.callee.object.type === "Identifier"
-					&& r.callee.object.name === "URL" && propName(r.callee) === "createObjectURL";
-				if (!blob)
-					bad(n.parent, src(n.parent), "a link or a form's URL written: the query through urlparams.js");
-			}
+			const asg = n.parent.type === "AssignmentExpression" && n.parent.left === n ? n.parent : null;
+			if (asg && (LINK.test(pn) || (pn === "value" && n.object.type === "MemberExpression" && LINK.test(propName(n.object) || "")
+				&& n.object.object.type === "MemberExpression" && propName(n.object.object) === "attributes")))
+				linkWrite(asg, asg.right);
 			if (pn === "constructor" && isCallee(n))
 				bad(n, near(n), "a constructor called by .constructor (Function)");
 		} else if (n.type === "ObjectPattern") {
-			for (const q of n.properties)
-				if (q.type === "Property" && BAD_KEY.has(keyName(q)))
-					bad(q, src(q), QUERY);
-		} else if (n.type === "CallExpression" && n.callee.type === "MemberExpression" && propName(n.callee) === "setAttribute"
-			&& strLit(n.arguments[0]) && /^(href|action|formaction|http-equiv)$/i.test(n.arguments[0].value)) {
-			bad(n, near(n), "a link or a form's URL written: the query through urlparams.js");
+			// (Destructured from a window or a document: const { location } = ev.view.)
+			const from = n.parent.type === "VariableDeclarator" ? n.parent.init : n.parent.type === "AssignmentExpression" ? n.parent.right : null;
+			if (from && otherWindow(from))
+				for (const q of n.properties)
+					if (q.type === "Property" && (WIN_URL.has(keyName(q)) || keyName(q) === null))
+						bad(q, src(q), QUERY);
+		} else if (n.type === "CallExpression" && n.callee.type === "MemberExpression"
+			&& (propName(n.callee) === "setAttribute" || propName(n.callee) === "setAttributeNS")) {
+			const i = propName(n.callee) === "setAttributeNS" ? 1 : 0, a = n.arguments[i];
+			if (strLit(a) && /^http-equiv$/i.test(a.value))
+				bad(n, near(n), "a meta http-equiv (a refresh to another URL)");
+			else if (strLit(a) && LINK.test(a.value))
+				linkWrite(n, n.arguments[i + 1]);
+		} else if (n.type === "CallExpression" && n.callee.type === "MemberExpression" && n.callee.object.type === "Identifier"
+			&& n.callee.object.name === "Object" && globals.has(n.callee.object) && propName(n.callee) === "assign") {
+			for (const o of n.arguments.slice(1))
+				if (o.type === "ObjectExpression")
+					for (const q of o.properties)
+						if (q.type === "Property" && LINK.test(keyName(q) || ""))
+							linkWrite(n, q.value);
+		} else if (n.type === "JSXAttribute" && n.name.type === "JSXIdentifier" && LINK.test(n.name.name)) {
+			linkWrite(n, n.value && n.value.type === "JSXExpressionContainer" ? n.value.expression : n.value);
 		} else if (n.type === "ImportExpression" && !strLit(n.source)) {
 			bad(n, near(n), "a module imported by a computed name");
 		} else if ((strLit(n) || n.type === "TemplateElement")) {
@@ -322,7 +404,7 @@ export function checkUrlAst(name, text, used = new Set()) {
 			const first = n.type !== "TemplateElement" || n.parent.quasis[0] === n;
 			if (/http-equiv/i.test(v))
 				bad(n, near(n), "a meta http-equiv (a refresh to another URL)");
-			else if (first && /^\?[\w-]+=/.test(v))
+			else if (first && /^\?[\w-]+=/.test(v) && !/\s/.test(v))
 				bad(n, near(n), "a query string written by hand: the query through urlparams.js");
 		}
 	}

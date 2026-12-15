@@ -415,8 +415,11 @@ function bmFromHash() {
 	if (!q)
 		history.replaceState(history.state, "", "#machine");
 	// (A link's jump goes on after a reload too: the URL keeps it.)
-	if (!q && bmValid(b))
+	// (A3x: app.js boots its kernel as for a fresh tab where only the hash is new.)
+	if (!q && bmValid(b)) {
 		bmPendingUrl(b, null, null);
+		BM.linkTab = true;
+	}
 	if (!bmValid(b)) {
 		bmPendingUrl(null);
 		bmNote("The link's bookmark could not be read.");
@@ -445,6 +448,7 @@ function bmFromHash() {
 async function bmLinkDead() {
 	// (The stored snapshots are read from IndexedDB at the start: at most 10 s.)
 	await (BM.pending ? Promise.race([snapsLoaded, new Promise((r) => setTimeout(r, 10000))]) : null);
+	BM.linkDead = "";
 	bmPendingTick();
 	return BM.linkDead || "";
 }

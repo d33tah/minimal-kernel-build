@@ -38,7 +38,7 @@ import { controller } from "./ui.jsx";
 import { emulator, stepper, runState, image, booted, emuRam, prefSpeed, startPaused, kernels, setPrefSpeed,
 	setStartPaused, setCounting, noDebugger, api, provide } from "./page.js";
 import { setCmdlineFromUrl } from "./symimport.js";
-import { ffEnabled, ffOnTheWay, setFfNext } from "./fastforward.js";
+import { ffEnabled, ffOnTheWay, setFfNext, ffLost } from "./fastforward.js";
 import { v86ResetHidden } from "./cpustate.js";
 import { rsBefore, rsHold } from "./replayset.js";
 import { urlGet, urlSet } from "./urlparams.js";
@@ -496,13 +496,13 @@ function replayOff() {
 const replayFiles = (rec, m) => recDiff(rec, m).filter((p) => p === "kernel" || p === "build" || p === "initrd");
 const replayKernelDiffers = (rec, m) => replayFiles(rec, m).some((p) => p === "kernel" || p === "build");
 
-// The machine's kernel is run's: the replay boots it again (with the
-// machine's initrd, which replayWhy checks, or the kernel's own or none
-// as the run was made). A3o: also one of the same bytes under another name
-// (that build's bzImage loaded from disk, as its reason says to), and the
-// image of the run's name (A3s: the name says which image the replay boots
-// again, not that its bytes are the run's; recdiff.js says that).
-const replaySame = (run) => !!image && (image.name === run.kernel || !replayKernelDiffers(rdOfRun(run), rdMachine()));
+// The machine's kernel is run's: the replay boots it again (with the machine's initrd, which replayWhy checks, or the
+// kernel's own or none as the run was made). A3o: also one of the same bytes under another name (that build's bzImage
+// loaded from disk, as its reason says to), and the image of the run's name (A3s: the name says which image the replay
+// boots again, not that its bytes are the run's; recdiff.js says that). A3x: not a bzImage from disk that cannot do the
+// run's fast-forward (replayRun's ff; fastforward.js ffLost; bmrnd seed 11011 replayed on "hello (from disk)", differed).
+const replaySame = (run) => !!image && !ffLost(!(run.fastforward === false || replayNoFf(run))) &&
+	(image.name === run.kernel || !replayKernelDiffers(rdOfRun(run), rdMachine()));
 // The listed kernel of run: of its name, or (A3q) of its bytes for a bzImage from disk (filekey.js rdRec).
 const replayEntry = (run) => (rdOfRun(run).rebuilt ? null : rdListed(rdOfRun(run).entry));
 // The kernel run's replay boots (A3p: it said "Boot mini.bin again" and booted minified-linux).

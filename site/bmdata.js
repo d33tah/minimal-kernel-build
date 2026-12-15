@@ -41,6 +41,8 @@ const BM = {
 	changed: null,      // after any change: bookmarks.js's bmChanged (the list, the marks)
 	browser: null,      // this browser's id (bmBrowser)
 	urlRead: false,     // the URL's ?bm= was read (bookmarks.js bmFromHash)
+	linkTab: false,     // a link's #bm= was read, its kernel not yet asked for (app.js urlBoot)
+	linkDead: "",       // why the link's position is out of reach, or "" (bookmarks.js bmLinkDead)
 	noteAgain: null,    // the note's reason, asked again when the machine changes (bookmarks.js bmNote)
 };
 

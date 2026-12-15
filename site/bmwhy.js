@@ -7,7 +7,7 @@
 import { emulator } from "./page.js";
 import { kib } from "./util.js";
 import { snapshots } from "./snaprecord.js";
-import { rdMachine, rdSwitchCant, rdOfBm, rdListed, rdWithRam, rdRunNo } from "./filekey.js";
+import { rdMachine, rdSwitchCant, rdOfBm, rdListed, rdWithRam, rdRunNo, rdRunKnown } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
 import { bmSnapState } from "./bmdata.js";
 
@@ -96,7 +96,8 @@ function bmSnapWhy(b, held, on) {
 	// The bookmark's files, its snapshot's RAM.
 	// (A3v: without it here, its run as this page can replay it.)
 	const rec = held ? { ...rdWithRam(rdOfBm(b), held.ram), noun: "its snapshot" } :
-		{ ...bmRecDead(b, false), snap: { name: b.t.snapName || b.t.snap, state: bmSnapState(b, null) }, run: b.t.run, runNo: b.t.run ? rdRunNo(b.t.run) : "" };
+		{ ...bmRecDead(b, false), snap: { name: b.t.snapName || b.t.snap, state: bmSnapState(b, null) }, run: b.t.run, runNo: b.t.run ? rdRunNo(b.t.run) : "",
+			runKnown: !b.t.run || rdRunKnown(b.t.run) };
 	const m = rdMachine("this machine", !!held && !!emulator), d = recDiff(rec, m).filter((p) => p !== "debugger");
 	const listed = !!rdListed(rdFamily(rec.kernel));
 	// Another listed kernel: its Switch boots it at the snapshot's RAM (A3u:

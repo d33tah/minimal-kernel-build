@@ -1,0 +1,291 @@
+"""Suite bmapply's cases of plan A3x (bmapply.py runs them, after bmdead.py's):
+links in one tab, the RAM a Boot after a link uses, the bookmarks list at any
+window height, Boot pressed while the first kernel is fetched, and a bzImage
+from disk of no listed kernel's bytes whose least RAM the page cannot know.
+
+The records no step gets to are made as in bmdead.py (an older page's: a
+32 MB boot of debian-6.1-686, which needs 32,816 KiB, with the header
+check's refusal passed by)."""
+
+from tests.browser.bmapply import RAM32, click_row, mark, opened, status, step_n
+from tests.browser.bmdead import HELLO_Q, LINK_SAID_JS, NOTHING, old_mark
+from tests.browser.bmfollow import booted, file_of
+from tests.browser.bmramno import DEB
+from tests.browser.common import BM_NOTE_JS, bm_close_menu, bm_open_list, bm_state, show_tab, wait_for
+
+RUNNING = "(n) => !!(window.MKB && MKB.stepper && MKB.image && MKB.image.name === n && MKB.runState !== 'off' && MKB.emuReady)"
+LINK_JS = "(id) => document.querySelector('#bm_list .bmrow[data-id=\"' + id + '\"] a.bmlink').href"
+MENUS_JS = "() => ({ kernel: document.getElementById('kernel').value, ram: document.getElementById('memory').value })"
+# Each row of the open list scrolled into view: whole in every box that clips it (both axes) and in the window, its
+# name, buttons and link under nothing; which of the menu's boxes scroll sideways; which rows say nothing gets there.
+LAYOUT_JS = """() => { const m = document.getElementById('runbadge_menu'); if (!m || m.hidden) return null;
+  const clips = (e) => { const out = []; for (let p = e.parentElement; p && p !== document.documentElement; p = p.parentElement) {
+    const s = getComputedStyle(p); if (/(auto|scroll|hidden|clip)/.test(s.overflowY + ' ' + s.overflowX)) out.push(p); } return out; };
+  const rows = [...document.querySelectorAll('#bm_list .bmrow')].filter((l) => l.getClientRects().length), bad = [];
+  let whole = 0, dead = 0;
+  for (const l of rows) {
+    l.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const r = l.getBoundingClientRect();
+    const cut = clips(l).filter((p) => { const q = p.getBoundingClientRect();
+      return r.top < q.top - 1 || r.bottom > q.bottom + 1 || r.left < q.left - 1 || r.right > q.right + 1; }).map((p) => p.id || p.className);
+    if (r.top < -1 || r.bottom > innerHeight + 1 || r.left < -1 || r.right > innerWidth + 1) cut.push('window');
+    const under = [...l.querySelectorAll('.bmgo, .bmacts button, .bmacts a')].filter((b) => b.getClientRects().length).filter((b) => {
+      const q = b.getBoundingClientRect(), at = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+      return !at || !(at === b || b.contains(at)); }).map((b) => b.className);
+    if (!cut.length && !under.length) whole++; else bad.push({ name: (l.querySelector('.bmgo') || {}).textContent, h: Math.round(r.height), cut, under });
+    if (/Nothing in this page gets to this position/.test(l.textContent)) dead++;
+  }
+  const side = [document.documentElement, document.body, m, document.getElementById('bm_box'), document.getElementById('bm_list')]
+    .filter((e) => e && e.scrollWidth > e.clientWidth + 1).map((e) => [e.id || e.tagName, e.scrollWidth, e.clientWidth]);
+  return { rows: rows.length, whole, dead, bad: bad.slice(0, 4), sideways: side, h: innerHeight, w: innerWidth }; }"""
+PHONE = dict(device_scale_factor=2, is_mobile=True, has_touch=True)
+# (A3x: the A3w fix was for windows under 600 px tall; 1280x610 then had 6 of 8 rows whole, 2 after a note.)
+SIZES = (("1280x610", "dark", dict(viewport={"width": 1280, "height": 610})),
+         ("1280x700", "light", dict(viewport={"width": 1280, "height": 700})),
+         ("360x640", "light", dict(viewport={"width": 360, "height": 640}, **PHONE)),
+         ("568x320", "dark", dict(viewport={"width": 568, "height": 320}, **PHONE)),
+         ("844x390", "light", dict(viewport={"width": 844, "height": 390}, **PHONE)),
+         ("390x844", "dark", dict(viewport={"width": 390, "height": 844}, **PHONE)),
+         ("1280x900", "light", dict(viewport={"width": 1280, "height": 900})))
+
+
+def link_of(page, b):
+    bm_open_list(page, False)
+    href = page.evaluate(LINK_JS, b["id"])
+    bm_close_menu(page)
+    return href
+
+
+def mod_bin(base):
+    """debian-6.1-686's bzImage with its last byte changed: a bzImage of no listed kernel's bytes."""
+    raw = bytearray(file_of(base, f"kernels/{DEB}/bzImage", "x")["buffer"])
+    raw[-1] ^= 0xFF
+    return {"name": "mod.bin", "mimeType": "application/octet-stream", "buffer": bytes(raw)}
+
+
+def link_said(page):
+    wait_for(lambda: page.evaluate(LINK_SAID_JS), 300, 0.3)
+    page.wait_for_timeout(1500)
+
+
+def why_of(page, name):
+    """The reasons under the row named name, or None."""
+    bm_open_list(page, False)
+    got = page.evaluate("(n) => { const l = [...document.querySelectorAll('#bm_list .bmrow')].find((x) => (x.querySelector('.bmgo') || {}).textContent === n);"
+                        " return l ? (l.querySelector('.bmwhy') || {}).textContent || '' : null; }", name)
+    bm_close_menu(page)
+    return got
+
+
+def dl_links(browser, base, problems, r):
+    """A3x items 1, 2, 3 and 5 (verifier v3w/s/rec linkram-*, hash2-after,
+    mk-ownlink-L0, link-M1-opened). After a link that booted nothing (L1:
+    debian-6.1-686 at 32 MB, its snapshot not in this browser), the RAM menu
+    showed 2 MB next to debian-6.1-686 and Boot booted it at 64 MB whatever
+    was picked (D1, of hello: 2 MB whatever was picked). In the same tab a
+    second link, only its #bm= new (no reload), of a dead record (L0) left
+    the status line naming L1, and of a live one (E1, debian-6.1-686 at
+    64 MB) booted nothing and waited for ever. M1 (mod.bin, a bzImage of no
+    listed kernel's bytes, at 32 MB): its row said "Load that bzImage from
+    disk (Machine tab), then its Replay gets there again", and loaded it
+    says nothing gets there: the page cannot know its least RAM before the
+    file is loaded, and says so."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        page = ctx.new_page()
+        deb, mod = file_of(base, f"kernels/{DEB}/bzImage", "deb.bin"), mod_bin(base)
+        rec = {"L1": old_mark(page, f"{base}/index.html?kernel={DEB}&paused=1&mem={RAM32}", "L1 deb at 32", True),
+               "L0": old_mark(page, f"{base}/index.html?kernel={DEB}&paused=1&mem={RAM32}", "L0 deb at 32", False, n=3000),
+               "D1": old_mark(page, f"{base}/index.html?{HELLO_Q}", "D1 deb.bin at 32", True, n=2500,
+                              load=lambda: booted(page, lambda: page.set_input_files("#file", deb))),
+               "M1": old_mark(page, f"{base}/index.html?{HELLO_Q}", "M1 mod.bin at 32", True, n=2700,
+                              load=lambda: booted(page, lambda: page.set_input_files("#file", mod)))}
+        opened(page, f"{base}/index.html?kernel={DEB}&paused=1", DEB)
+        step_n(page, 1500)
+        rec["E1"] = mark(page, "E1 deb64", False)
+        bm_close_menu(page)
+        links = {t: link_of(page, b) for t, b in rec.items()}
+    finally:
+        ctx.close()
+    # Item 1: the RAM menu after a dead link shows what Boot uses; a size picked is the one Boot uses.
+    for t, k, shown, pick in (("L1", DEB, "67108864", "134217728"), ("D1", "hello", "2097152", "67108864")):
+        c2 = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+        try:
+            p2 = c2.new_page()
+            p2.goto(links[t])
+            link_said(p2)
+            show_tab(p2, "machine")
+            got = r[f"{t} link: Kernel and RAM menus"] = p2.evaluate(MENUS_JS)
+            if got != {"kernel": k, "ram": shown}:
+                problems.append(f"{t}: after its link (nothing booted) the Kernel and RAM menus show {got}, want {k} with {shown} (what Boot boots)")
+            p2.select_option("#memory", pick)
+            p2.click("#boot")
+            if not wait_for(lambda: p2.evaluate(RUNNING, k), 300, 0.3):
+                problems.append(f"{t}: Boot after its link did not boot {k}: {p2.text_content('#status')!r}")
+                continue
+            ram = r[f"{t} link: Boot after {pick} picked"] = p2.evaluate("MKB.emuRam")
+            if str(ram) != pick:
+                problems.append(f"{t}: after its link, {pick} picked in the RAM menu, Boot booted {k} with {ram}")
+        finally:
+            c2.close()
+    # Items 2 and 3: L1's link, then L0's and E1's in the same tab (the same ?kernel=, only #bm= new).
+    c3 = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        p3 = c3.new_page()
+        p3.goto(links["L1"])
+        link_said(p3)
+        p3.goto(links["L0"])
+        wait_for(lambda: "L0 deb at 32" in (p3.text_content("#status") or ""), 30)
+        line = r["L0 link after L1's, status line"] = p3.text_content("#status") or ""
+        if "L0 deb at 32" not in line or "L1 deb at 32" in line or p3.evaluate("!!MKB.emulator"):
+            problems.append(f"L0's link after L1's in the same tab: the status line says {line!r} (want L0's reason, not L1's), "
+                            f"a machine {'booted' if p3.evaluate('!!MKB.emulator') else 'not booted'}")
+        p3.evaluate("document.getElementById('bm_status').textContent = ''")
+        p3.goto(links["E1"])
+        ok = wait_for(lambda: p3.evaluate(RUNNING, DEB) and p3.evaluate("!MKB.BM.pending") and status(p3), 400, 0.5)
+        said = r["E1 link after L0's"] = status(p3)
+        line = r["E1 link after L0's, status line"] = p3.text_content("#status") or ""
+        if not ok or "E1 deb64" not in said or "not opened" in said or "L0 deb at 32" in line:
+            problems.append(f"E1's link (debian-6.1-686 at 64 MB) after L0's in the same tab: {'opened' if ok else 'not opened in 400 s'}, "
+                            f"its note {said!r}, the status line {line!r} (want it opened as in a fresh tab)")
+        # With the machine running the URL's kernel: a dead link's hash boots nothing, a live one's lands on it.
+        p3.evaluate("window.WAS = MKB.stepper; document.getElementById('bm_status').textContent = ''")
+        p3.evaluate("(h) => { location.hash = h; }", links["L1"].split("#", 1)[1])
+        wait_for(lambda: "L1 deb at 32" in (p3.text_content("#status") or ""), 30)
+        p3.wait_for_timeout(1000)
+        line = r["L1 hash while debian-6.1-686 runs, status line"] = p3.text_content("#status") or ""
+        if "L1 deb at 32" not in line or "Nothing was booted" not in line or "Boot (Machine tab) starts" in line or p3.evaluate("MKB.stepper !== window.WAS"):
+            problems.append(f"L1's #bm= while debian-6.1-686 runs: the status line {line!r}, "
+                            f"{'a new boot' if p3.evaluate('MKB.stepper !== window.WAS') else 'no new boot'} (want why, no boot, no Boot advice)")
+        p3.evaluate("document.getElementById('bm_status').textContent = ''")
+        p3.evaluate("(h) => { location.hash = h; }", links["E1"].split("#", 1)[1])
+        ok = wait_for(lambda: p3.evaluate("!MKB.BM.pending") and status(p3), 120, 0.5)
+        said = r["E1 hash while debian-6.1-686 runs"] = status(p3)
+        if not ok or "E1 deb64" not in said or "not opened" in said:
+            problems.append(f"E1's #bm= while debian-6.1-686 runs: {said!r} (want it opened on the machine running)")
+    finally:
+        c3.close()
+    # Item 5: M1's link in a fresh browser, then mod.bin loaded from disk.
+    c4 = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        p4 = c4.new_page()
+        p4.goto(links["M1"])
+        link_said(p4)
+        why = r["M1 row after its link"] = why_of(p4, "M1 mod.bin at 32") or ""
+        if "gets there again" in why or "cannot tell before the file is loaded" not in why:
+            problems.append(f"M1 (mod.bin at 32 MB) after its link: its row says {why!r} (want no promise that its Replay gets there: "
+                            "this page cannot tell before the file is loaded)")
+        show_tab(p4, "machine")
+        booted(p4, lambda: p4.set_input_files("#file", mod))
+        p4.wait_for_timeout(3000)
+        why = r["M1 row with mod.bin loaded"] = why_of(p4, "M1 mod.bin at 32") or ""
+        if NOTHING not in why:
+            problems.append(f"M1 with mod.bin loaded: its row says {why!r} (want why, and that nothing gets there)")
+    finally:
+        c4.close()
+
+
+def dl_bootearly(browser, base, problems, r):
+    """A3x item 7 (verifier v3w sc_bootearly): Boot pressed twice while the
+    first kernel was still being fetched (no kernel loaded yet) started a
+    second load (a second fetch of the bzImage; hello booted twice 106 ms
+    apart). One load, one boot."""
+    for q, k in ((f"kernel={DEB}&paused=1", DEB), ("kernel=hello&paused=1", "hello")):
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+        try:
+            # (Each new machine, from the first script on: MKB.stepper is a new object per boot.)
+            ctx.add_init_script("""window.BOOTS = []; { let last = null; setInterval(() => { const s = window.MKB && MKB.stepper;
+              if (s && s !== last) { last = s; window.BOOTS.push([Math.round(performance.now()), MKB.image && MKB.image.name]); } }, 10); }""")
+            # The bzImage's answer held until Boot was pressed: the fetch is still under way then, whatever the network.
+            held, gate = [], {"open": False}
+            ctx.route(f"**/kernels/{k}/bzImage*", lambda route: route.continue_() if gate["open"] else held.append(route))
+            page = ctx.new_page()
+            page.goto(f"{base}/index.html?{q}#machine")
+            # (The page call first: the sync API runs the route's handler only inside one.)
+            early = wait_for(lambda: page.evaluate("!!(window.MKB && MKB.kernels.length && !MKB.image && document.getElementById('boot'))") and held, 60)
+            pressed = r[f"{k}: pressed while its bzImage was fetched"] = bool(early)
+            if pressed:
+                page.click("#boot")
+                page.click("#boot")
+                page.wait_for_timeout(500)
+            gate["open"] = True
+            # (A second load is a second fetch of the bzImage.)
+            r[f"{k}: bzImage requests held"] = len(held)
+            if len(held) != 1:
+                problems.append(f"{k}: Boot pressed twice while its bzImage was fetched: {len(held)} fetches of it (want the one load)")
+            # And once more as soon as its bytes are in, before the load booted them (the verifier's two boots).
+            page.evaluate("() => { const t = setInterval(() => { if (window.MKB && MKB.image && !MKB.stepper) { clearInterval(t);"
+                          " document.getElementById('boot').click(); } }, 1); }")
+            for route in held:
+                route.continue_()
+            if not wait_for(lambda: page.evaluate(RUNNING, k), 300, 0.3):
+                problems.append(f"{k}: not booted: {page.text_content('#status')!r}")
+                continue
+            page.wait_for_timeout(5000)
+            boots = r[f"{k}: boots"] = page.evaluate("window.BOOTS")
+            if not pressed:
+                problems.append(f"{k}: Boot could not be pressed while its bzImage was fetched (no kernel list, or no fetch held): {boots}")
+            if len(boots) != 1:
+                problems.append(f"{k}: Boot pressed twice while its bzImage was fetched gave {len(boots)} boots: {boots} (want one)")
+        finally:
+            ctx.close()
+
+
+def layout_check(page, problems, r, tag, rows, dead):
+    got = r[tag] = page.evaluate(LAYOUT_JS)
+    if not got or got["rows"] != rows or got["whole"] != rows or got["dead"] != dead or got["sideways"]:
+        problems.append(f"{tag}: want all {rows} rows ({dead} that nothing gets to) whole when scrolled into view and nothing scrolling sideways: {got}")
+
+
+def dl_heights(browser, base, problems, r):
+    """A3x items 4 and 7 (verifier v3w/s/rec/lay-1280x610-dark-8-switchnote):
+    A3w let the menu scroll as a whole only in a window under 600 px tall;
+    at 1280x610 6 of 8 rows were whole, 2 after a refused Switch's note (the
+    one row in view cut mid-text), at 360x640 5 of 8 after it. And the menu
+    scrolled 2 px sideways (its content 352 px in a 350 px box). At each
+    size, with 8 bookmarks of which 3 nothing gets to, before and after the
+    note: every row can be scrolled into view whole, nothing sideways, the
+    note readable and over nothing."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block", accept_downloads=True)
+    try:
+        page = ctx.new_page()
+        deb = file_of(base, f"kernels/{DEB}/bzImage", "deb.bin")
+        l1 = old_mark(page, f"{base}/index.html?kernel={DEB}&paused=1&mem={RAM32}", "L1 deb at 32", True)
+        old_mark(page, f"{base}/index.html?kernel={DEB}&paused=1&mem={RAM32}", "L0 deb at 32", False, n=3000)
+        old_mark(page, f"{base}/index.html?{HELLO_Q}", "D1 deb.bin at 32", True, n=2500, load=lambda: booted(page, lambda: page.set_input_files("#file", deb)))
+        opened(page, f"{base}/index.html?{HELLO_Q}", "hello")
+        for i in range(5):
+            step_n(page, 300)
+            mark(page, f"N{i + 1} hello", False)
+        bm_open_list(page, False)
+        with page.expect_download() as dl:
+            page.click("#bm_export")
+        path = dl.value.path()
+        bm_close_menu(page)
+        for tag, scheme, kw in SIZES:
+            c2 = browser.new_context(**kw, color_scheme=scheme, service_workers="block")
+            try:
+                p2 = c2.new_page()
+                phone = kw.get("is_mobile", False)
+                opened(p2, f"{base}/index.html?{HELLO_Q}", "hello")
+                bm_open_list(p2, phone)
+                p2.set_input_files("#bm_import_file", path)
+                wait_for(lambda: status(p2).startswith("Imported"), 20)
+                bm_open_list(p2, phone)
+                n = len(bm_state(p2)["list"])
+                layout_check(p2, problems, r, f"{tag} imported", n, 3)
+                p2.evaluate("document.getElementById('runbadge_menu').scrollTop = 0")
+                click_row(p2, l1, "bmswitch")
+                wait_for(lambda: "not opened" in status(p2), 30)
+                p2.wait_for_timeout(800)
+                got = r[f"{tag} note"] = p2.evaluate(BM_NOTE_JS)
+                if not got or not got["ok"]:
+                    problems.append(f"{tag}: the note after the refused Switch is not where it can be read: {got}")
+                layout_check(p2, problems, r, f"{tag} after the note", n, 3)
+            finally:
+                c2.close()
+    finally:
+        ctx.close()
+
+
+DEADLINK_CASES = (dl_links, dl_bootearly, dl_heights)

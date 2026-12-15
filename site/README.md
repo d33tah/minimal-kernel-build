@@ -4090,7 +4090,11 @@ modules that may write it. It reads each script's syntax tree (espree, with
 eslint-scope for which names are the browser's globals), so an alias of
 `window` or `location`, a computed member, `globalThis`, `Reflect`, `eval` or a
 history entry with a query is caught as well (plan A3w: 25 such plants passed
-the old text matching; they are its self-test now). `check-kernels.py` (job `site`) lists the entries
+the old text matching; they are its self-test now). Its header says what it
+guarantees and what is out of scope with the reason (A3x: network URLs,
+strings run as code, attribute writes through a computed name); the
+self-test also runs ordinary code it must pass (a `{ search }` option, a
+`#` link, a fetched response's URL). `check-kernels.py` (job `site`) lists the entries
 of `kernels.json` that share a bzImage, an initrd or a command line, and fails
 on two entries that are the same machine and on a shared bzImage or initrd
 without its browser test cases named in `SHARED`.

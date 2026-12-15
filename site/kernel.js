@@ -96,16 +96,27 @@ const loadEnded = (e) => {
 		throw e;
 };
 
+// The load of a listed kernel under way (its loadGen), or 0 (A3x: Boot
+// pressed while the first kernel was fetched started a second load).
+let loadBusy = 0;
+const loading = () => loadBusy !== 0;
+
 // want (filekey.js rdWant): "own", entry's own initrd also where one was
 // picked from disk; "none", no initrd; else the rule below.
 function loadKernel(entry, memFromUrl, want) {
-	return loadKernelSteps(entry, memFromUrl, loadStep(), want).catch(loadEnded);
+	const step = loadStep(), gen = loadGen;
+	loadBusy = gen;
+	return loadKernelSteps(entry, memFromUrl, step, want).catch(loadEnded).finally(() => {
+		if (loadBusy === gen)
+			loadBusy = 0;
+	});
 }
 
 // A3o: a load that is not wanted any more (a bookmark's switch that
 // expired) stops at its next step, and the page says what runs.
 function loadCancel() {
 	loadGen++;
+	loadBusy = 0;
 	if (image)
 		setSettings({ kernel: image.name });
 	setStatus(emulator && image ? "Running " + image.name + " with " + kib(emuRam) + "." : "");
@@ -199,10 +210,14 @@ function chooseKernel(name) {
 
 // The Machine tab's Boot: the kernel loaded, booted again. A3w: with none
 // loaded yet (a link to a position no step gets to booted none), the Kernel
-// menu's (it did nothing).
+// menu's (it did nothing). A3x: at the RAM menu's size (it booted the
+// kernel's own size whatever was picked), and nothing while a kernel is
+// still being fetched (that load boots it).
 function bootPressed() {
+	if (loading())
+		return null;
 	const k = !image && kernels.find((x) => x.name === MSET.kernel);
-	return k ? loadKernel(k) : boot();
+	return k ? loadKernel(k, MSET.ram) : boot();
 }
 
 // The RAM menu: the header check and the memory map again (Boot uses it).
@@ -280,5 +295,5 @@ async function bootFromDiskSteps(f, step) {
 // The page API's entries of this module (page.js).
 provide({ loadKernel, loadCancel, bootWithInitrd, useImage, diskName, diskFresh, diskNote });
 
-export { LOAD_GONE, DISK_SUFFIX, diskName, diskFresh, diskNote, loadStep, loadKernel, loadCancel, bootWithInitrd, useImage, loadSymbols, loadDisasm, shippedDebugFor,
-	chooseKernel, chooseRam, bootFromDisk, bootPressed };
+export { LOAD_GONE, DISK_SUFFIX, diskName, diskFresh, diskNote, loadStep, loadKernel, loadCancel, loading, bootWithInitrd, useImage, loadSymbols, loadDisasm,
+	shippedDebugFor, chooseKernel, chooseRam, bootFromDisk, bootPressed };

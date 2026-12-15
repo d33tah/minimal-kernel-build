@@ -216,6 +216,9 @@ function rdRunNo(run) {
 	return n.need > run.ram ? "the run was made with " + kib(run.ram) + " of RAM, and this page does not boot " + n.kernel + " with that size (it needs " +
 		kib(n.need) + "), so it cannot be replayed here" : "";
 }
+// A3x: whether this page knows the least RAM of run's kernel (not for a
+// bzImage from disk of no listed kernel's bytes until it is loaded).
+const rdRunKnown = (run) => rdNeed(rdOfRun(run)).known;
 
 export { sha256Hex, kernelFiles, snapKernelKey, snapKeyWait, keyIsBytes, rdListed, rdOwn, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdSwitchCant, rdDiskEntry,
-	rdLoads, rdOfBm, rdOfSnap, rdOfRun, rdWithRam, rdRunNo };
+	rdLoads, rdOfBm, rdOfSnap, rdOfRun, rdWithRam, rdRunNo, rdRunKnown };

@@ -48,7 +48,7 @@ def bookmarks_dead(browser, base, shots):
             p2.wait_for_timeout(1000)
             said, line, on = status(p2), p2.text_content("#status") or "", p2.evaluate("!!MKB.emulator")
             r["link"], r["link, status line"] = said, line
-            if on or "not opened" not in said or NOTHING not in said or "Nothing was booted for it: Boot starts hello." not in line:
+            if on or "not opened" not in said or NOTHING not in said or "Nothing was booted for it: Boot (Machine tab) starts hello with the RAM menu's size." not in line:
                 problems.append(f"its link in a fresh browser: {said!r}, status line {line!r}, a machine {'booted' if on else 'not booted'} "
                                 f"(want none booted, and why)")
             show_tab(p2, "machine")

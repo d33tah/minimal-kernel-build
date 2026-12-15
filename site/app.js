@@ -10,7 +10,7 @@
 import * as app from "./app.js";
 
 import { PAGE, $, withV } from "./util.js";
-import { setStartPaused, setPrefSpeed, kernels, tab, selectedPage, setKernels } from "./page.js";
+import { setStartPaused, setPrefSpeed, kernels, tab, selectedPage, setKernels, image } from "./page.js";
 import { exposeMKB } from "./debug.js";
 import { initJumps } from "./jumpview.js";
 import { renderGraphInfo } from "./graph.js";
@@ -30,6 +30,8 @@ import { initStops } from "./stops.js";
 import { initReverse } from "./reverse.js";
 import { initBookmarks } from "./bminit.js";
 import { bmLinkDead } from "./bookmarks.js";
+import { BM } from "./bmdata.js";
+import { ramOfEntry } from "./header.js";
 import { initRebuild } from "./rebuild.jsx";
 import { initHotPatch } from "./hotpatch.jsx";
 import { MHEAD, setStatus } from "./machtab.js";
@@ -44,7 +46,7 @@ import { listingStale } from "./symview.js";
 import { onVisibility } from "./run.js";
 import { prefetchWasm } from "./boot.js";
 import { initTips } from "./tips.js";
-import { loadKernel } from "./kernel.js";
+import { loadKernel, loading } from "./kernel.js";
 import { SPEEDS, CLOCKS, setSettings, addRam } from "./machtab.js";
 import { mountShell } from "./shell.jsx";
 import { rsLoad } from "./replayset.js";
@@ -125,7 +127,10 @@ async function init() {
 	initPhoneLayout();
 	initBookmarks(); // before the menu: its keys in the dialog first
 	initRunBadge();
-	window.addEventListener("hashchange", readHash);
+	window.addEventListener("hashchange", () => {
+		readHash();
+		linkInTab();
+	});
 	readHash();
 	initNav();
 	$("scan").addEventListener("click", () => scan());
@@ -177,13 +182,41 @@ async function init() {
 	// "?initrd=" (empty): the kernel named booted without its own initrd (boot.js urlFollow).
 	// (?mem= too: A3u, the RAM of a bzImage from disk, refused for the first listed kernel.)
 	const named = !asked || asked === wanted.name;
-	// A3w: a link to a position that no step in this page gets to boots nothing (the bookmarks list says why).
+	// (A3x: the RAM menu shows the size the load boots, also before it is here.)
+	setSettings({ ram: (named && memParam) || ramOfEntry(wanted) });
+	BM.linkTab = false;
+	await urlBoot(wanted, named ? memParam : null, urlGet("initrd") === "" && named ? "none" : undefined);
+}
+
+// The URL's kernel booted. A3w: none for a link to a position that no step
+// in this page gets to (the bookmarks list says why); Boot then starts the
+// Kernel menu's kernel at the RAM menu's size. A3x: a link opened in this tab
+// with only its #bm= new (no reload) goes the same way as in a fresh tab
+// (after a link that booted nothing, the next one waited for ever, and the
+// status line still named the first link).
+async function urlBoot(wanted, mem, want) {
 	const dead = await bmLinkDead();
 	if (dead) {
-		setStatus(dead + " Nothing was booted for it: Boot starts " + wanted.name + ".");
+		if (!image)
+			setSettings({ kernel: wanted.name, ram: mem || ramOfEntry(wanted) });
+		setStatus(dead + " Nothing was booted for it" + (image ? "." : ": Boot (Machine tab) starts " + wanted.name + " with the RAM menu's size."));
 		return;
 	}
-	await loadKernel(wanted, named ? memParam : null, urlGet("initrd") === "" && named ? "none" : undefined);
+	// (The machine running the URL's kernel, or the one on its way, is the link's.)
+	if (loading() || (image && image.name === urlGet("kernel")))
+		return;
+	await loadKernel(wanted, mem, want);
+}
+
+// A hash change that was a link's #bm=: its kernel, as at the start (once
+// the kernels are known; before that init() does it).
+function linkInTab() {
+	if (!BM.linkTab || !kernels.length)
+		return;
+	BM.linkTab = false;
+	// (An error is said by kernel.js's unhandledrejection listener.)
+	const asked = urlGet("kernel");
+	urlBoot(kernels.find((k) => k.name === asked) || kernels[0], null);
 }
 
 // window.MKB, the page's one global (debug.js).

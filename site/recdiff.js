@@ -192,9 +192,12 @@ function recTodo(parts, rec, m, listed) {
 	// loaded, its row knows whether this page boots it with that size.)
 	if (parts.includes("ram") && !sw && (rec.ramKnown !== false || !out.length))
 		out.push("boot with that size (Machine tab)");
-	// (A3v: rec.runNo, a run this page cannot replay at its RAM size.)
+	// (A3v: rec.runNo, a run this page cannot replay at its RAM size. A3x:
+	// rec.runKnown false, its kernel's least RAM not known before the file is
+	// loaded: "its Replay gets there again" was a dead end at a size refused.)
 	if (parts.includes("browser") && rec.run && !rec.runNo)
-		out.push("its Replay gets there again");
+		out.push(rec.runKnown === false ? "its Replay gets there if this page boots that bzImage with " + kib(rec.run.ram) +
+			" of RAM, which it cannot tell before the file is loaded" : "its Replay gets there again");
 	return out.join(", then ");
 }
 

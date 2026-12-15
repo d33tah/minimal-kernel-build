@@ -43,4 +43,8 @@ FIXED = (
     # "made on hello (from disk), not in this build: made before builds were tracked" without the listed kernel of
     # its bytes, and its Switch "Load the shipped hello (from disk)" (page fixed).
     (5, "disk mark oldrec rebuild"),
+    # A3x, a random seed: a run made on hello (fast-forwarded to its entry), then hello's bzImage from disk, then the
+    # run's Replay: it replayed on "hello (from disk)", which has no symbols to name the entry, and differed at its end
+    # (v86's counter, EIP, RAM, screen). It replays on the listed hello now (page fixed).
+    (11011, ""),
 )

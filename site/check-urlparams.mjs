@@ -1,17 +1,30 @@
 #!/usr/bin/env node
-// The page's URL parameters go through urlparams.js (plan A3s). Fails when a
-// page script outside urlparams.js reads or writes the page's query
-// (location.search, URLSearchParams, a "?" written with history), when a
-// parameter name is not in URL_PARAMS, when a module writes a parameter the
-// table does not let it write, when a bulk write comes from a module not in
-// URL_BULK_WRITERS or writes a parameter of a scope that table does not give
-// it, when urlparams.js is imported under other names or one of its functions
-// is used other than by a call by its name, or when a table entry is read
-// nowhere. The table's API is read with regular expressions; the page's URL
-// itself is checked on the syntax tree by urlcheck-ast.mjs (A3w: the regular
-// expressions and the small lexer of A3t..A3v found only the ways tried so
-// far; the verifier's next 25 plants went through). The self-test holds
-// every way past it found so far.
+// The page's URL parameters go through urlparams.js (plan A3s).
+//
+// What it guarantees: the page's own code reads or writes the page's URL
+// (its query, the location, a history entry's URL, document.URL and the
+// like) only through urlparams.js, and through urlparams.js only by the
+// parameters and writers its tables name. Out of scope, with the reason:
+//  - network URLs (fetch, Request, XMLHttpRequest, EventSource and their
+//    .url / .responseURL): they carry the URL of a request; the page's
+//    query is not in them, and a fetch of "" is a network read;
+//  - strings run as code (eval, Function, data: imports, document.write,
+//    handlers in innerHTML): the CSP and review cover them, a static check
+//    cannot see into a string;
+//  - DOM attribute writes through generic APIs with a computed name or
+//    object (Reflect.set, el[k] = v, attributes[i]) and computed members of
+//    objects not known to be a window or a document: the name is not in the
+//    source.
+// The page's URL itself is checked on the syntax tree by urlcheck-ast.mjs
+// (its header lists each rule). This script adds the table's API, read with
+// regular expressions: it fails when a parameter name is not in URL_PARAMS,
+// when a module writes a parameter the table does not let it write, when a
+// bulk write comes from a module not in URL_BULK_WRITERS or writes a
+// parameter of a scope that table does not give it, when urlparams.js is
+// imported under other names or one of its functions is used other than by
+// a call by its name, or when a table entry is read nowhere. The self-test
+// runs every in-scope plant of the verifiers (A3u..A3x) and ordinary code
+// that must pass, and lists the out-of-scope plants with their reason.
 //
 // Usage: node site/check-urlparams.mjs [--root DIR]   (default: this script's directory)
 //        node site/check-urlparams.mjs --self-test    (each kind of breach fails, the site passes)
@@ -210,6 +223,72 @@ const PLANTS = [
 	"export function v() { return parent.document.location.href; }",
 	"export function v() { history[\"replaceState\"](null, '', '?kernel=hello'); }",
 	"export function v() { const m = document.createElement('meta'); m.httpEquiv = 'refresh'; }",
+	// A3x: the verifier's v3w plants in scope (scratchpad v3w/plants3.mjs).
+	"export function v() { return \\u006Cocation.search; }",
+	"with (window) { var q = location.search; }",
+	"export function v(ev) { return ev.view.location.search; }",
+	"export function v() { const k = 'search'; return location[k]; }",
+	"export function v(el) { return el.getRootNode()['U' + 'RL'].split('?')[1]; }",
+	"export function v() { return document.body.ownerDocument['loc' + 'ation'].href; }",
+	"export function v() { return Reflect.get(document.body.ownerDocument, 'URL'); }",
+	"export function v() { const a = document.createElement('a'); a.setAttributeNS(null, 'href', '?' + 'kernel=hello'); a.click(); }",
+	"export function v() { const a = document.createElement('a'); Object.assign(a, { href: '?' + 'kernel=hello' }); a.click(); }",
+	"export function v() { const a = document.createElement('a'); Object.assign(a, { href: '' }); return a.href.split('?')[1]; }",
+	"export function v(a) { a.attributes.href.value = '?' + 'kernel=hello'; a.click(); }",
+	"export function v() { return document.location.search; }",
+	"export function v() { const h = history.replaceState.bind(history); h(null, '', '?k=1'); }",
+	"export function v() { const f = document.createElement('iframe'); f.src = ''; document.body.append(f); return f.contentDocument.URL; }",
+	"export function v(el) { return el.ownerDocument.defaultView.location.search; }",
+	// (Kin: a name given the window, a destructured view, a JSX attribute, a form's action.)
+	"export function v(el) { const d = el.ownerDocument; return d.location.search; }",
+	"export function v(ev) { const { view } = ev; return view.history.length && view.location.href; }",
+	"export function v(f) { const { location: l } = f.contentWindow; return l.search; }",
+	"export function v(f) { return f.contentWindow.location.href; }",
+	"export function v(a) { a.setAttribute('href', `?kernel=${k}`); }",
+	"export function v(f) { f.action = ''; f.requestSubmit(); }",
+	"export function v() { return performance.getEntriesByType('navigation')[0].name; }",
+	"export function v() { new PerformanceObserver((l) => l.getEntries()).observe({ type: 'navigation' }); }",
+];
+// A3x: plants in JSX (a.jsx).
+const JSX_PLANTS = [
+	"export const A = () => <a href={'?' + 'kernel=hello'}>x</a>;",
+	"export const A = () => <a href=\"\">x</a>;",
+	"export const F = () => <form action={`?kernel=${k}`}><button formAction=\"?mem=64\">x</button></form>;",
+];
+// A3x: the verifier's v3w plants out of scope, with the reason (--self-test lists them and asserts nothing about them).
+const OUT_OF_SCOPE = [
+	["new Request('').url.split('?')[1]", "network: a request's URL"],
+	["(await fetch('')).url.split('?')[1]", "network: a response's URL (a fetch of \"\" is a network read)"],
+	["new EventSource('').url", "network: a stream's URL"],
+	["x.open('GET', '', false); x.send(); x.responseURL", "network: a response's URL"],
+	["import('data:text/javascript,export default location.search')", "a string run as code (CSP: no data: scripts)"],
+	["document.write('<script>alert(location.search)<\\/script>')", "a string run as code (CSP, review)"],
+	["el.innerHTML = '<img src=x onerror=\"fetch(location.search)\">'", "a string run as code (CSP: no inline handlers)"],
+];
+// A3x: the verifier's v3w ordinary code: none may be flagged.
+const LEGIT = [
+	["a.js", "export function v({ search, limit }) { return search + limit; }"],
+	["a.js", "export function v(link) { const { href } = link; return href; }"],
+	["a.js", "export function v(el, id) { el.href = '#' + id; }"],
+	["a.js", "export function v() { performance.mark('x'); return performance.timeOrigin; }"],
+	["a.js", "export async function v(u) { const r = await fetch(u); return new URL(r.url).search; }"],
+	["a.js", "export function v(r) { return new URL(r.url).searchParams.get('v'); }"],
+	["a.js", "export const T = '?speed=full in the URL runs at full speed';"],
+	["a.js", "export function v(entry) { return entry.location; }"],
+	["a.js", "export function v() { return window.location.hash + location.origin; }"],
+	["a.js", "export const u = new URL('kernels.json', location.href).href;"],
+	["a.js", "export const has = typeof location !== 'undefined' && typeof window !== 'undefined';"],
+	["a.js", "export function v(id) { history.replaceState(history.state, '', '#' + id); }"],
+	["a.jsx", "export const A = ({ id }) => <a href={'#' + id}>x</a>;"],
+	["a.js", "export const dark = window.matchMedia('(prefers-color-scheme: dark)').matches && document.title;"],
+	["a.js", "export function v(b) { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'x'; a.click(); }"],
+	["a.js", "export function v(s) { const a = document.createElement('a'); a.href = 'data:text/plain,' + s; a.click(); }"],
+	["a.js", "export function v(f) { setTimeout(f, 0); setInterval(() => f(), 10); }"],
+	["a.js", "export const m = () => import('./x.js');"],
+	// (Kin: the page's own data named like a window's members, links to other paths.)
+	["a.js", "export const f = (r) => r.frames[0].file + r.parent.location + r.top;"],
+	["a.jsx", "export const A = ({ n }) => <a href={'kernels/' + n + '.json'} download>x</a>;"],
+	["a.js", "export function v(el) { return el.ownerDocument.createElement('p') && el.ownerDocument.defaultView.getComputedStyle(el); }"],
 ];
 
 function selfTest() {
@@ -254,7 +333,7 @@ function selfTest() {
 		["a.js", "export function v() { const [l] = [location]; return l.search; }", "(location]"],
 		["a.js", "export function v() { return { ...location }.search; }", "(location }"],
 		["a.js", "export function v() { return navigation.currentEntry.url.split('?')[1]; }", "(navigation)"],
-		["a.js", "export function v() { const w = window; return w.location.search; }", "(location.search"],
+		["a.js", "export function v() { const w = window; return w.location.search; }", "(w.location.search"],
 		["a.js", "const s = window.document.documentURI;", "documentURI)"],
 		["a.js", "const h = location.host + location.port;", "(location.host"],
 		["a.js", "const q = `x${location.host}`;", "(location.host"],
@@ -266,6 +345,8 @@ function selfTest() {
 	// A3w: the verifier's plants (v3u, v3v), each put in a page module: every one must be flagged.
 	for (const text of PLANTS)
 		cases.push(["bmwhy.js", text, text.includes("urlparams.js") ? "imports urlparams.js under other names" : "reads or writes the page's URL itself"]);
+	for (const text of JSX_PLANTS)
+		cases.push(["a.jsx", text, "a link or a form's URL written"]);
 	let bad = 0;
 	for (const [name, text, want] of cases) {
 		const got = checkFile(name, text, new Set());
@@ -295,6 +376,9 @@ function selfTest() {
 		["a.jsx", "export const A = () => <a href=\"#machine\" className=\"x\">{location.hash}</a>;"],
 		["a.js", "a.href = URL.createObjectURL(blob);\na.download = name;"],
 	];
+	fines.push(...LEGIT);
+	for (const [text, why] of OUT_OF_SCOPE)
+		console.log(`self-test: out of scope (${why}): ${text}`);
 	for (const [name, text] of fines) {
 		const fine = checkFile(name, text, new Set());
 		if (fine.length) {

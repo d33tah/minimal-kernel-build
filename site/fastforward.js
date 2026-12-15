@@ -18,7 +18,7 @@
 
 import { CLOCK, realNow, GUEST } from "./clock.js";
 import { V86_KERNEL_ADDR, PAGE } from "./util.js";
-import { symbols, stepper, emulator, disasm, booted, api } from "./page.js";
+import { symbols, stepper, emulator, disasm, booted, image, api } from "./page.js";
 import { STEP_CONST } from "./stepper.js";
 import { MEV } from "./memevents.js";
 import { urlGet } from "./urlparams.js";
@@ -49,6 +49,11 @@ function ffNextBoot() {
 	ffNext = null;
 	return on;
 }
+
+// A3x: whether a boot with the fast-forward (ff) cannot do it on the image
+// loaded: a bzImage from disk with no symbols to name the kernel's entry
+// (replay.js then replays on the listed kernel of its bytes).
+const ffLost = (ff) => ff && !!image && !!image.disk && !ffTarget();
 
 // The kernel's link entry from the symbols (startup_32, else _text).
 function ffTarget() {
@@ -569,6 +574,6 @@ async function fastRunTo(targets, label) {
 	return hit >= 0;
 }
 
-export { ffActive, ffAbort, ffInfo, setFfActive, setFfAbort, setFfInfo, ffBreaks, ffEnabled, setFfNext, ffNextBoot, ffTarget,
+export { ffActive, ffAbort, ffInfo, setFfActive, setFfAbort, setFfInfo, ffBreaks, ffEnabled, setFfNext, ffNextBoot, ffTarget, ffLost,
 	codeRange, ffCounter, JIT, jitDetInstall, jitPending, jitFlush, jitChunk, setJitChunk, jitStep, ffYield,
 	ffToEntry, ffWaits, ffRun, ffResume, ffStop, ffUnsaved, ffOnTheWay, fastRunTo };

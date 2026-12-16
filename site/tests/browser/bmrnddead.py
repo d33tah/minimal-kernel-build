@@ -33,6 +33,11 @@ def link_dead(s, p, rec, tag):
 
 # The ops that boot, restore, replay or open a position: each that moved the machine replaces the line a link that
 # booted nothing left (A3y).
+# The machine a link left, and a count of the snapshots restored into it since (emulator.restore_state, which a
+# Restore calls; cpustate.js).
+LINKED_JS = """() => { window.LINKED = MKB.stepper; window.RESTORES = 0; const em = MKB.emulator;
+  if (em && !em.mkbCounted) { const f = em.restore_state.bind(em); em.restore_state = (...a) => { window.RESTORES++; return f(...a); };
+    em.mkbCounted = true; } }"""
 CHANGERS = {"go", "pick", "ram", "initrd", "disk", "restore", "replay", "switch", "snapsw", "snaprestore", "follow", "reload", "rebuild", "linktab",
             "oldrec"}
 
@@ -60,8 +65,7 @@ def op_linktab(s, tag):
                           f"the machine {'moved' if s.page.evaluate('MKB.stepper !== window.WAS') else 'as it was'} (want why, nothing booted)")
     check_dead_said(said, rec, s.problems, tag + " the link's note")
     # (What the next op does to the machine: a new machine, another count, a position gone to, a snapshot restored.)
-    s.page.evaluate("window.LINKED = MKB.stepper; window.LINKAT = MKB.stepper.steps; const e = document.getElementById('snap_status');"
-                    " if (e) e.removeAttribute('data-restored');")
+    s.page.evaluate(LINKED_JS)
     s.linkline = rec["label"]
     return rec["label"] + " (in this tab, no step gets to it): " + line[:80]
 
@@ -76,20 +80,22 @@ def line_check(s, op, tag):
     page = s.page
     if op not in CHANGERS:
         # (A step or Continue moves the machine and leaves the line: what is checked is the next op that changes it.)
-        page.evaluate("window.LINKED = MKB.stepper; window.LINKAT = MKB.stepper && MKB.stepper.steps")
+        page.evaluate(LINKED_JS)
         return
     if op == "linktab" and f"“{label}” was not opened" in (page.text_content("#status") or "") and \
-            page.evaluate("MKB.stepper === window.LINKED && MKB.stepper.steps === window.LINKAT"):
+            page.evaluate("MKB.stepper === window.LINKED && !window.RESTORES"):
         return  # (the same link again, or another one that booted nothing and named this one: op_linktab checked it)
-    moved = page.evaluate("!MKB.stepper || MKB.stepper !== window.LINKED || MKB.stepper.steps !== window.LINKAT || "
-                          "!!(document.getElementById('snap_status') || { hasAttribute: () => false }).hasAttribute('data-restored')") or \
-        status(page).startswith("At “")
-    if not moved:
+    # (A new machine, a snapshot restored or "At" a position. Not the count: a running machine moves without an op.
+    # Not the Snapshots tab's data-restored either: it names the last snapshot restored, and a Restore that is off
+    # moved nothing (seed 14163).)
+    how = page.evaluate("[!MKB.stepper || MKB.stepper !== window.LINKED, window.RESTORES || 0]")
+    how.append(status(page)[:60])
+    if not (how[0] or how[1] or how[2].startswith("At “")):
         return
     s.linkline = None
     line = page.text_content("#status") or ""
     if f"“{label}” was not opened" in line or "Nothing was booted for it" in line:
-        s.problems.append(f"{tag}: the status line still says {line!r} after {op} moved the machine (want it replaced)")
+        s.problems.append(f"{tag}: the status line still says {line!r} after {op} moved the machine ({how}) (want it replaced)")
 
 
 def op_go(s, tag):

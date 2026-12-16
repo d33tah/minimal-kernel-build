@@ -213,6 +213,10 @@ async function urlBoot(wanted, mem, want) {
 	// (The machine running the URL's kernel, or the one on its way, is the link's.)
 	if (loading() || (image && image.name === urlGet("kernel")))
 		return;
+	// A3y (bmrnd seed 14156): the Kernel and RAM menus show what this boots,
+	// as at the start (a link in this tab over a rebuilt hello booted the
+	// listed one and the menu still said "hello (rebuilt here)").
+	setSettings({ kernel: wanted.name, ram: mem || ramOfEntry(wanted) });
 	await loadKernel(wanted, mem, want);
 }
 

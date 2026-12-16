@@ -47,4 +47,8 @@ FIXED = (
     # run's Replay: it replayed on "hello (from disk)", which has no symbols to name the entry, and differed at its end
     # (v86's counter, EIP, RAM, screen). It replays on the listed hello now (page fixed).
     (11011, ""),
+    # A3y, seed 14156: hello rebuilt, then a bookmark's link opened in this tab (only its #bm= new, the tab's
+    # ?kernel=hello): the link booted the listed hello and the Kernel menu still said "hello (rebuilt here)" (page
+    # fixed). Where the site has no build kits (CI) the rebuild is skipped.
+    (14156, "count mark reload snaprestore pick link mark reload speed follow replay rebuild linktab linktab"),
 )

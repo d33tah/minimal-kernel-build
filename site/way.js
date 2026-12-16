@@ -502,7 +502,13 @@ function wayPending(st) {
 	if (replaying() || runState !== "paused")
 		return null;
 	const plan = wayPlan(st), run = plan.run, w = run.way, next = plan.kind, last = wayLast(run), undo = clockUndo(run);
-	const keys = api.step.inputsWaiting() && !wayPast(run) ? { why: "keys", entry: false, text: "the typed keys go in" } : null;
+	// A3y (rndway seed 30092): keys typed, stepped past and stepped back
+	// over go in again where they were typed (INPUT.redo); Continue that does
+	// not go along the recorded run (aheadNote) said nothing of them.
+	const redo = !plan.again && api.step.inputsAhead().find((e) => e.at < stopCount(run));
+	const keys = (api.step.inputsWaiting() || redo) && !wayPast(run) ? { why: "keys", entry: false,
+		text: api.step.inputsWaiting() ? "the typed keys go in" : redo.why === "patch" ? "the hot patch at " + num(redo.at) + " is made again" :
+			"the keys typed at " + num(redo.at) + " go in again" } : null;
 	if (!last.kind)
 		return keys || (next === wayBootNext(run) || plan.ff ? null :
 			{ why: next, entry: false, text: next === "step" ? "it is stepped" : "the JIT runs it" });

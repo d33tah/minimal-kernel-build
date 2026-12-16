@@ -49,7 +49,9 @@ from tests.browser.ways import Row, still
 # (29003, A3y: a run to its end under the JIT, stepped back 100,000, replayed: its replay ends in the middle of what the
 # JIT ran, and Continue went on under the JIT to 2,128,807, 488 before the untouched run's stop, and the page said
 # nothing of another run.)
-SEEDS = [*range(20, 48), 23055, 25002, 29003]
+# (30092, A3y: keys typed after a step back, one step, a step back over it: the keys go in again where they were typed,
+# and the page foretold nothing until the run stopped "although it went another way: keys typed at 2,128,295".)
+SEEDS = [*range(20, 48), 23055, 25002, 29003, 30092]
 SEEDS_DEBIAN = range(1, 3)
 # Instructions from each row to the end, in every stepped run of the minified
 # Linux on a virtual clock (on real time the timer interrupts between them

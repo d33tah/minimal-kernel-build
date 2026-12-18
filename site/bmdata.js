@@ -32,7 +32,7 @@ const BM = {
 	why: "",            // why not
 	q: "",              // the list's filter
 	draft: null,        // the add dialog's bookmark
-	pending: null,      // { b, until }: jump there once its kernel runs (a link, a switch)
+	pending: null,      // { b, until, from, over }: jump there once its kernel runs (a link, a switch; bookmarks.js, app.js)
 	hover: null,        // the element under the mouse (the B key's target)
 	longAt: -Infinity,  // realNow() of the long press that opened the dialog, until the next press
 	marks: null,        // this kernel's targets: see bmMarks

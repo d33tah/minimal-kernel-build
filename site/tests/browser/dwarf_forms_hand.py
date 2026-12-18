@@ -362,15 +362,29 @@ gv:
 """
 
 
+# A3z: the stack operations, which no location the suites read uses for sure: DW_OP_dup, over, pick, swap, rot, a bra
+# taken and one not, skip (dwexpr.js ran them only in the CI runs where some suite stopped at a frame with such a
+# local, so the jscov list failed by chance). Worked out by hand from DWARF 5 section 2.5.1.3 (index 0 of pick is the
+# top; rot makes the top the third entry and the second the top) and 2.5.1.5, stack bottom first:
+# lit1 lit2 lit3 [1 2 3], over [1 2 3 2], pick 3 [1 2 3 2 1], swap [1 2 3 1 2], rot [1 2 2 3 1], dup [1 2 2 3 1 1],
+# plus [1 2 2 3 2], bra +1 pops 2 and jumps over lit0 [1 2 2 3], skip +1 over lit15, mul [1 2 6], plus [1 8],
+# plus [9], lit0 [9 0], bra +1 pops 0 and does not jump, lit1 [9 1], plus [10], stack_value: the value 10.
+STACK_OPS = [0x31, 0x32, 0x33, 0x14, 0x15, 3, 0x16, 0x17, 0x12, 0x22, 0x28, 1, 0, 0x30, 0x2f, 1, 0, 0x3f, 0x1e, 0x22, 0x22,
+             0x30, 0x28, 1, 0, 0x31, 0x22, 0x9f]
+
+
 def dwf_hand_checks(page, tmp, symbolize, gdb_scopes):
     problems, r = [], {}
+    got = r["stack operations"] = page.evaluate("(b) => MKB.dwExpr(new Uint8Array(b), {})", STACK_OPS)
+    if got != {"value": 10, "stackValue": True}:
+        problems.append(f"DW_OP_dup, over, pick, swap, rot, bra and skip: {got} (want the value 10, worked out by hand)")
     (tmp / "h.s").write_text(DWF_HAND_S)
     elf = tmp / "h.elf"
     try:
         subprocess.run(["llvm-mc", "-triple=i386-linux-gnu", "-filetype=obj", "h.s", "-o", "h.o"], cwd=tmp, check=True, capture_output=True)
         subprocess.run(["ld.lld", "-m", "elf_i386", "-e", "f", f"-Ttext=0x{CFI_BASE:x}", "h.o", "-o", str(elf)], cwd=tmp, check=True, capture_output=True)
     except (OSError, subprocess.CalledProcessError) as e:
-        return [f"hand-written DWARF: did not build: {getattr(e, 'stderr', '') or e}"[:300]], r
+        return problems + [f"hand-written DWARF: did not build: {getattr(e, 'stderr', '') or e}"[:300]], r
     nm = {l.split()[2]: int(l.split()[0], 16) for l in
           subprocess.run(["llvm-nm", str(elf)], capture_output=True, text=True).stdout.splitlines() if len(l.split()) == 3}
     lo, hi = nm["f"], nm["g"] + 4
@@ -380,7 +394,7 @@ def dwf_hand_checks(page, tmp, symbolize, gdb_scopes):
     probe = [nm["g"] + 1 - CFI_OFFSET, {"0": regs["eax"], "1": regs["ecx"], "4": regs["esp"]}, {}]
     got = page.evaluate(DWF_JS, [base64.b64encode(elf.read_bytes()).decode(), CFI_OFFSET, lo - CFI_OFFSET, hi - CFI_OFFSET, "h.c", probe])
     if got.get("open") != "ok" or got.get("error"):
-        return [f"hand-written DWARF: did not open: {str(got)[:300]}"], r
+        return problems + [f"hand-written DWARF: did not open: {str(got)[:300]}"], r
     r["versions"] = got["versions"]
     if got["versions"] != [4, 5]:
         problems.append(f"hand-written DWARF: versions {got['versions']}")

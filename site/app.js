@@ -10,7 +10,7 @@
 import * as app from "./app.js";
 
 import { PAGE, $, withV } from "./util.js";
-import { setStartPaused, setPrefSpeed, kernels, tab, selectedPage, setKernels, image } from "./page.js";
+import { setStartPaused, setPrefSpeed, kernels, tab, selectedPage, setKernels, image, emulator } from "./page.js";
 import { exposeMKB } from "./debug.js";
 import { initJumps } from "./jumpview.js";
 import { renderGraphInfo } from "./graph.js";
@@ -194,6 +194,11 @@ async function init() {
 // (after a link that booted nothing, the next one waited for ever, and the
 // status line still named the first link).
 async function urlBoot(wanted, mem, want) {
+	// A3z: a link's jump waits for the machine booted or on its way below where
+	// the one running is not the URL's kernel, such as hello rebuilt here (it
+	// was judged against that one: "not in this one", and never opened).
+	if (BM.pending && BM.pending.from === null && emulator && (loading() || !(image && image.name === urlGet("kernel"))))
+		BM.pending.over = emulator;
 	const dead = await bmLinkDead();
 	if (dead) {
 		if (!image)

@@ -683,6 +683,14 @@ def rebuildmap_hotpatch(browser, base, shots, width, scheme):
     return problems, r
 
 
+def link_over_rebuilt(browser, base):
+    """A3z: a bookmark's link opened in this tab over hello rebuilt here (bmdeadlink.py dl_rebuilt)."""
+    from tests.browser.bmdeadlink import dl_rebuilt
+    problems, r = [], {}
+    dl_rebuilt(browser, base, problems, r)
+    return problems, r
+
+
 def suite_rebuildmap(ctx):
     if not ctx.base.startswith("http") and not (SITE / "kits" / "index.json").exists():
         return report("rebuildmap", ["no site/kits: nothing to rebuild"], {})
@@ -693,6 +701,7 @@ def suite_rebuildmap(ctx):
                      ("shipped bookmark", lambda: rebuildmap_shipped(ctx.browser, ctx.base, ctx.shots)),
                      ("from disk", lambda: rebuildmap_fromdisk(ctx.browser, ctx.base, ctx.shots)),
                      ("rebuilt menu", lambda: rebuildmap_menu(ctx.browser, ctx.base, ctx.shots)),
+                     ("link over rebuilt", lambda: link_over_rebuilt(ctx.browser, ctx.base)),
                      ("hot patch 1280", lambda: rebuildmap_hotpatch(ctx.browser, ctx.base, ctx.shots, 1280, "dark")),
                      ("hot patch 390", lambda: rebuildmap_hotpatch(ctx.browser, ctx.base, ctx.shots, 390, "light"))):
         if only and name not in only:

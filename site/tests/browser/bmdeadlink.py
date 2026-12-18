@@ -38,6 +38,8 @@ LAYOUT_JS = """() => { const m = document.getElementById('runbadge_menu'); if (!
   const side = [document.documentElement, document.body, m, document.getElementById('bm_box'), document.getElementById('bm_list')]
     .filter((e) => e && e.scrollWidth > e.clientWidth + 1).map((e) => [e.id || e.tagName, e.scrollWidth, e.clientWidth]);
   return { rows: rows.length, whole, dead, bad: bad.slice(0, 4), sideways: side, h: innerHeight, w: innerWidth }; }"""
+M_TITLES_JS = """() => [...document.querySelectorAll('#bm_list .bmrow')].flatMap((l) => { const n = (l.querySelector('.bmgo') || {}).textContent || '';
+  return /^M[01] /.test(n) ? ['.bmgo', '.bmswitch'].filter((c) => l.querySelector(c)).map((c) => [n + ' ' + c, l.querySelector(c).title || '']) : []; })"""
 PHONE = dict(device_scale_factor=2, is_mobile=True, has_touch=True)
 # (A3x: the A3w fix was for windows under 600 px tall; 1280x610 then had 6 of 8 rows whole, 2 after a note.)
 SIZES = (("1280x610", "dark", dict(viewport={"width": 1280, "height": 610})),
@@ -246,6 +248,14 @@ def dl_links(browser, base, problems, r):
             if "oad that bzImage from disk" not in text or "cannot tell before the file is loaded" not in text:
                 problems.append(f"{what}: {text!r} (want the RAM caveat: this page cannot tell before the file is loaded whether it boots it with "
                                 "the run's 32,768 KiB)")
+        # A3z item 3 (verifier v3y): "Load that bzImage from disk (Machine tab) (its run was made with ...)" in the mod.bin
+        # rows' Go and Switch titles and the M0 notes.
+        bm_open_list(p4, False)
+        titles = r["M0 and M1 rows' Go and Switch titles"] = p4.evaluate(M_TITLES_JS)
+        bm_close_menu(p4)
+        for what, text in (("M0's link note", said), ("M0's row", why), ("M0's Replay", replay), ("M1's link note", said1), *titles):
+            if ") (" in text:
+                problems.append(f"{what}: {text!r} (doubled brackets)")
         why = r["M1 row after its link"] = why_of(p4, "M1 mod.bin at 32") or ""
         if "gets there again" in why or "cannot tell before the file is loaded" not in why:
             problems.append(f"M1 (mod.bin at 32 MB) after its link: its row says {why!r} (want no promise that its Replay gets there: "
@@ -359,6 +369,44 @@ def dl_heights(browser, base, problems, r):
                 layout_check(p2, problems, r, f"{tag} after the note", n, 3)
             finally:
                 c2.close()
+    finally:
+        ctx.close()
+
+
+def dl_rebuilt(browser, base, problems, r):
+    """A3z item 1 (verifier v3y/s/h8/rebuilt2-1-link, logs/h8.log): hello
+    edited and rebuilt in the page, then a bookmark of the shipped hello
+    opened by its link in this tab (only its #bm= new, the tab's
+    ?kernel=hello). The link boots the shipped hello, as in a fresh tab,
+    but its jump was judged against the rebuilt hello still running before
+    that boot: "“N2 hello” was made with another build of hello: it is not
+    in this one", and N2 was not opened. Suite rebuildmap runs it (it needs
+    the build kits: CI's kit job)."""
+    from tests.browser.common import srcedit_ready
+    from tests.browser.rebuildmap import RBM_AFTER, edit_text, rebuild, shipped_text
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        page = ctx.new_page()
+        opened(page, f"{base}/index.html?{HELLO_Q}", "hello")
+        step_n(page, 600)
+        n2 = mark(page, "N2 hello", False)
+        href = link_of(page, n2)
+        show_tab(page, "source")
+        srcedit_ready(page, "hello")
+        text = shipped_text(base).replace(RBM_AFTER, RBM_AFTER + "int a3z_extra(void);\n\nint a3z_extra(void)\n{\n\treturn 7;\n}\n\n")
+        if not (edit_text(page, text, problems, "dl_rebuilt") and rebuild(page, 1, problems, "dl_rebuilt", r)):
+            return
+        show_tab(page, "machine")
+        page.evaluate("window.WAS = MKB.stepper; document.getElementById('bm_status').textContent = ''")
+        page.evaluate("(h) => { location.hash = h; }", href.split("#", 1)[1])
+        ok = wait_for(lambda: page.evaluate(RUNNING, "hello") and page.evaluate("!MKB.BM.pending && MKB.stepper !== window.WAS") and status(page), 300, 0.3)
+        page.wait_for_timeout(1500)
+        said = r["N2's #bm= in this tab over the rebuilt hello"] = status(page)
+        now = r["N2's #bm=: the machine"] = page.evaluate("({ name: MKB.image && MKB.image.name, build: !!(MKB.image && MKB.image.build), "
+                                                          "steps: MKB.stepper && MKB.stepper.steps })")
+        if not ok or now["build"] or not said.startswith("At “N2 hello”"):
+            problems.append(f"N2's link (shipped hello) in this tab over a rebuilt hello: {'booted' if ok else 'not booted in 300 s'}, "
+                            f"the machine {now}, its note {said!r} (want the shipped hello booted and N2 opened on it, as in a fresh tab)")
     finally:
         ctx.close()
 

@@ -222,8 +222,10 @@ const rdRunKnown = (run) => rdNeed(rdOfRun(run)).known;
 // A3y: after "load that bzImage from disk", the RAM caveat where that size is
 // not known before the file is loaded (what: "its run", "it"), or "" (the M0
 // row and the M0 and M1 link notes said only "Load that bzImage from disk").
-const rdRamUnknownSay = (what, ram) => " (" + what + " was made with " + kib(ram) +
-	" of RAM, and this page cannot tell before the file is loaded whether it boots that bzImage with that size)";
+// A3z: after a semicolon, not in brackets: it follows "(Machine tab)" (the
+// mod.bin row's titles read "(Machine tab) (its run was made ...)").
+const rdRamUnknownSay = (what, ram) => "; " + what + " was made with " + kib(ram) +
+	" of RAM, and this page cannot tell before the file is loaded whether it boots that bzImage with that size";
 const rdRunRamSay = (run) => (run && !rdRunKnown(run) ? rdRamUnknownSay("its run", run.ram) : "");
 
 export { sha256Hex, kernelFiles, snapKernelKey, snapKeyWait, keyIsBytes, rdListed, rdOwn, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdSwitchCant, rdDiskEntry,

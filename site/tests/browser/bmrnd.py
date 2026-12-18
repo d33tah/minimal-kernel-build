@@ -45,7 +45,12 @@ from tests.browser.common import PHONE, bm_close_menu, bm_open_list, bm_state, r
 from tests.browser.bmrndfixed import FIXED
 from tests.browser.rndops import initrd_file
 
-SEEDS = range(1, 4)
+# A3z, 15010 (a random seed as it runs, at 844x390; its ops as a fixed case draw other choices and pass): hello
+# rebuilt, a record of debian-6.1-686 at 32 MB with a snapshot, then its refused Go as the last op. The note stays in
+# the open menu over the tab bar, and the check after it clicked the Machine tab under the menu for 30 s (test fixed:
+# the check closes the menu first, as a person does after reading the note; a refused Switch keeps its note so too).
+# Where the site has no build kits (CI) its rebuild is another op.
+SEEDS = (1, 2, 3, 15010)
 SMALL = ("hello", "hello-os", "minified-linux")
 DEB_I = "debian-6.1-686-initrd"
 VIEWS = (("390x844", PHONE), ("844x390", dict(viewport={"width": 844, "height": 390}, device_scale_factor=2, is_mobile=True, has_touch=True)),
@@ -110,6 +115,9 @@ class Seed:
 
     def check(self, tag):
         """The invariants after a step: the Kernel menu, every row."""
+        # A3z, seed 15010: a refused Go, Switch or Restore keeps its note in the open menu, which at 844x390 lies over
+        # the tab bar; as a person who has read it, close it first (the click on the Machine tab hit the menu's rows).
+        bm_close_menu(self.page)
         cur = self.cur()
         if cur["menu"] != cur["name"]:
             self.problems.append(f"{tag}: the Kernel menu shows {cur['menu']!r}, and {cur['name']!r} runs")

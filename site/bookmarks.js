@@ -359,6 +359,9 @@ function bmPendingTick() {
 	}
 	if (!emulator || !emuReady || !emuRam || !image || !stepper || runState === "off")
 		return;
+	// A3z: a link in this tab over hello rebuilt here waits for app.js's boot (it said "not in this one").
+	if (p.over && emulator === p.over)
+		return;
 	const key = bmKey();
 	if (!key)
 		return;

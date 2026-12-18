@@ -4081,7 +4081,8 @@ Restore reason names all that differs; that what a button or an advice says
 works when done; that a reload gives the same machine and a Kernel menu pick
 boots that kernel with its own settings; that the Kernel menu shows the kernel
 that runs; and that each status line is in view at the seed's size (390x844,
-844x390 or 1280x900). CI runs a few seeds and the fixed cases of what it found
+844x390 or 1280x900). CI runs a few seeds (`SEEDS`, among them found ones that
+only their own random draws repeat) and the fixed cases of what it found
 (`FIXED`); run about a hundred with `--fuzz-from N --fuzz-seeds 100` before a
 push. `MKB_BMRND_OPS="SEED:op op ..."` runs one seed with those steps.
 

@@ -106,9 +106,9 @@ const loading = () => loadBusy !== 0;
 function loadKernel(entry, memFromUrl, want) {
 	const step = loadStep(), gen = loadGen;
 	loadBusy = gen;
-	return loadKernelSteps(entry, memFromUrl, step, want).catch((e) => {
+	return loadKernelSteps(entry, memFromUrl, step, want).catch(loadEnded).catch((e) => {
 		// (One overtaken by another pick says nothing, however it ended.)
-		if (gen === loadGen && e !== LOAD_GONE)
+		if (gen === loadGen)
 			loadFailed(entry, e);
 	}).finally(() => {
 		if (loadBusy === gen)

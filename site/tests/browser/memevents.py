@@ -2,6 +2,7 @@
 
 import time
 
+from tests.browser.bmapply import opened, step_n
 from tests.browser.common import (
     dbg_shown_once, debian_names, JITDET_CAP, JITDET_WATCH_JS, machine_do, mev_page, replay_wait, report, show_tab, wait_for,
 )
@@ -44,10 +45,20 @@ def mev_to_end(page, base, name, q, timeout=600):
 
 
 def mev_check_case(browser, base, shots, name, every, problems, r):
-    """Checking mode to the end: no page changed without an author."""
+    """Checking mode to the end: no page changed without an author. A check comes between two slices, and the BIOS is
+    stepped in slices of 100 ms: a fast machine ran hello in two (CI run 50541387194: "the check ran 2 times"). Where
+    the checks are that close, the first three stretches are stepped one by one."""
     ctx, page, errs = mev_page(browser)
     try:
-        if not mev_to_end(page, base, name, f"memcheck={every}"):
+        if every <= 200000:
+            opened(page, f"{base}/index.html?kernel={name}&speed=full&count=0&mips=10&memcheck={every}&paused=1", name)
+            for _ in range(3):
+                step_n(page, every)
+            machine_do(page, "click", "#dbg_continue")
+            ended = wait_for(lambda: page.get_attribute("#end_banner", "data-kind"), 600, 0.5)
+        else:
+            ended = mev_to_end(page, base, name, f"memcheck={every}")
+        if not ended:
             problems.append(f"{name}: no end with ?memcheck")
             return
         time.sleep(0.5)

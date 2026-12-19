@@ -24,9 +24,12 @@ from the machine itself (rndway.py calls them):
 # recorded 10/us run again to 2,129,385 under a menu of 1000/us; a boot at 1000/us ends at 5,818,615.)
 SEEDS = [*range(20, 48), 23055, 25002, 29003, 30092, 33076, 34008]
 
-TIE_JS = """async () => { const st = MKB.stepper, c = st.cpu, C = MKB.CLOCK, sha = await crypto.subtle.digest('SHA-256', c.mem8.slice());
+# (The RAM's hash is two word-wise ones of its own: suite willrun runs these steps with WebCrypto gone, or slow.)
+TIE_JS = """() => { const st = MKB.stepper, c = st.cpu, C = MKB.CLOCK, w = new Int32Array(c.mem8.buffer, c.mem8.byteOffset, c.mem8.length >> 2);
+  let a = 0x811c9dc5 | 0, b = 0x9e3779b9 | 0;
+  for (let i = 0; i < w.length; i++) { a = Math.imul(a ^ w[i], 0x01000193); b = Math.imul((b << 13 | b >>> 19) ^ w[i], 0x5bd1e995); }
   return { steps: st.steps, icount: c.instruction_counter[0] >>> 0, eip: c.instruction_pointer[0] >>> 0, eflags: c.get_eflags() >>> 0,
-    regs: Array.from(c.reg32, (x) => x >>> 0).join(','), ram: Array.from(new Uint8Array(sha), (b) => b.toString(16).padStart(2, '0')).join(''),
+    regs: Array.from(c.reg32, (x) => x >>> 0).join(','), ram: [a >>> 0, b >>> 0].join(),
     clock: C.virtual ? C.now() + ' at ' + C.mips : 'real', guest: C.virtual ? JSON.stringify(MKB.GUEST.state()) : 'real',
     put: JSON.stringify(MKB.INPUT.log.filter((e) => (e.keys || e.patch) && e.at <= st.steps).map((e) => [e.at, e.keys || e.patch.writes])) }; }"""
 

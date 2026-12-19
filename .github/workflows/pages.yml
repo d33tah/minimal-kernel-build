@@ -1183,7 +1183,7 @@ jobs:
         - stops,stops_debian
         - rndway
         - rndway_debian
-        - narrow
+        - narrow,bmtie
         - bmrnd
     name: browser-test (${{ matrix.suites }})${{ matrix.coverage && ' coverage' || '' }}
     steps:

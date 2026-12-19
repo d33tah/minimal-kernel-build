@@ -346,6 +346,7 @@ async function restoreSnapshot(s) {
 	if (why)
 		return snapSay(why);
 	SNAP.restored = "";
+	api.show.placeFree();
 	snapSay("Restoring “" + s.name + "”...");
 	// A3j: a running machine is paused meanwhile (its next slice ran between
 	// the new count and the new state) and goes on as the restored run does.

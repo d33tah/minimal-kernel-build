@@ -38,20 +38,9 @@ from tests.browser.restored import SAME, STATE_JS
 from tests.browser.rndnodbg import run_no_debugger
 from tests.browser.rndops import (CONTINUE_RE, CUT_JS, NO_DEBUGGER_EVERY, PAIRS, PATCH_JS, RAN_INIT_JS, RAN_TAKE_JS, STOPS_JS,
                                   TIME_RE, WENT_RE, debian_boot, debian_ops, initrd_file, mini_boot, mini_ops)
+from tests.browser.rndtie import SEEDS, clock_kept, tie_digest, tie_judge
 from tests.browser.ways import Row, still
 
-# 23055: v86's own loop ran a machine to its end on real time, then the run file was replayed: the replay is a new
-# machine at instruction 0, which the test still took for the one v86's own loop had run (A3u2: the model kept "own"
-# across a replay; a bookmark's Replay did not). Then initrd:A booted a machine on real time that v86's own loop ran
-# to its end before the look, and the model did not look for that after an initrd pick (a race of the test: seen in
-# one run of three).
-# (25002, A3w: a replay that ends at the kernel entry, where its run's JIT stretch starts, was taken to have run it.)
-# (29003, A3y: a run to its end under the JIT, stepped back 100,000, replayed: its replay ends in the middle of what the
-# JIT ran, and Continue went on under the JIT to 2,128,807, 488 before the untouched run's stop, and the page said
-# nothing of another run.)
-# (30092, A3y: keys typed after a step back, one step, a step back over it: the keys go in again where they were typed,
-# and the page foretold nothing until the run stopped "although it went another way: keys typed at 2,128,295".)
-SEEDS = [*range(20, 48), 23055, 25002, 29003, 30092, 33076]
 SEEDS_DEBIAN = range(1, 3)
 # Instructions from each row to the end, in every stepped run of the minified
 # Linux on a virtual clock (on real time the timer interrupts between them
@@ -147,6 +136,7 @@ class Rnd(Row):
         self.initrd = ""  # the initrd file picked
         self.shown_at = {}  # snapshot or bookmark -> its count box and stepping time, where it was paused
         self.cut_model = None  # the run whose replay is paused
+        self.digests, self.fresh = {}, None  # snapshot -> the machine it is of; the one just saved, nothing done since
 
     def view(self):
         show_tab(self.page, "machine")
@@ -255,7 +245,7 @@ class Rnd(Row):
         page = self.page
         before, picks = self.page.evaluate("[MKB.stepper.steps, MKB.runState]"), self.picks()
         paused = before[1] == "paused" and not page.evaluate("MKB.ffActive")
-        stopped = page.evaluate(STOPPED_JS)
+        stopped, replaying = page.evaluate(STOPPED_JS), page.evaluate("MKB.replayActive()")
         page.evaluate(OWN_HOOK_JS)
         page.evaluate(OWN_TAKE_JS)
         if k in ("stepn", "backn"):
@@ -313,6 +303,8 @@ class Rnd(Row):
                 self.saved += new
                 self.models.append((self.m.copy(), self.own))
                 self.shown_at[new[0]] = self.box_time() if paused else None
+                self.digests[new[0]] = tie_digest(page)
+                self.fresh = new[0] if paused else None
             elif "fast-forward" not in page.inner_text("#snap_status"):
                 self.bad(f"not saved: {page.inner_text('#snap_status')[:300]!r}")
         elif k == "restore":
@@ -395,6 +387,8 @@ class Rnd(Row):
         else:
             super().do(op, secs)
         after = page.evaluate("[MKB.stepper.steps, MKB.runState]")
+        self.fresh = self.fresh if k in ("save", "mark") else None
+        clock_kept(self, op, k, picks, paused and not replaying, before, after)
         self.moved(k, picks, before, after, stopped)
 
     def moved(self, k, picks, before, after, stopped):
@@ -534,8 +528,10 @@ class Rnd(Row):
         snap = page.locator("#bm_snap").count() and page.is_visible("#bm_snap") and page.is_enabled("#bm_snap")
         if snap and not page.is_checked("#bm_snap"):
             page.click("#bm_snap")
+        now = tie_digest(page) if paused else None
         page.click("#bm_save")
         page.wait_for_timeout(2000)
+        tie_judge(self, now, bool(snap))
         self.marks.append((name, self.m.copy(), self.own))
         self.menu(False)
         # (A running machine went on after saving it: seed 4003 of A3l. One tied to a snapshot at its count has its time: 33076, A3z.)

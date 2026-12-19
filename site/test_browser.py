@@ -70,6 +70,7 @@ from tests.browser.snapdiff import suite_snapdiff
 from tests.browser.deltasnap import suite_deltasnap
 from tests.browser.bookmarks import suite_bookmarks
 from tests.browser.bmapply import suite_bmapply
+from tests.browser.bmtie import suite_bmtie
 from tests.browser.tabs import suite_tabs
 from tests.browser.pwa import suite_pwa
 from tests.browser.followeip import suite_followeip
@@ -180,6 +181,7 @@ SUITES = {
     "deltasnap": (suite_deltasnap, False),
     "bookmarks": (suite_bookmarks, False),
     "bmapply": (suite_bmapply, False),
+    "bmtie": (suite_bmtie, True),
     "tabs": (suite_tabs, False),
     "pwa": (suite_pwa, False),
     "followeip": (suite_followeip, False),

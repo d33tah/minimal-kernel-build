@@ -164,11 +164,14 @@ function wayPlan(st, speed = MSET.speed) {
 		return { ...plan, kind: api.step.replayKind() || plan.kind };
 	if (plan.ff || !st.behind())
 		return !plan.ff && plan.kind === "jit" && stopNear(st) ? { ...plan, again: "stop" } : plan;
+	// A3za (rndway seed 34008): before what the JIT ran ahead, which had gone
+	// first: Continue ran the recorded 10/µs run again under a menu of 1000/µs.
+	// Back at the reset vector the clock picked is the boot's own.
+	if (clockPicked() || api.step.inputsWaiting())
+		return st.way.hist.length || !clockPicked() ? plan : { ...plan, kind: wayBootNext(st, speed) };
 	const stop = st.stopAhead(), ahead = { to: Math.min(st.ahead, stop), stops: stop <= st.ahead, run: runAhead(st) };
 	if (api.step.revNeedsJit(st, Infinity))
 		return { ...plan, ...ahead, again: "jit", kind: ahead.stops ? "jit" : wayNext(ahead.run, speed) };
-	if (clockPicked() || api.step.inputsWaiting())
-		return plan;
 	return plan.kind === "step" ? { ...plan, ...ahead, again: "step" } : stopNear(st) ? { ...plan, ...ahead, again: "stop" } : plan;
 }
 

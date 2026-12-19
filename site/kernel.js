@@ -106,10 +106,26 @@ const loading = () => loadBusy !== 0;
 function loadKernel(entry, memFromUrl, want) {
 	const step = loadStep(), gen = loadGen;
 	loadBusy = gen;
-	return loadKernelSteps(entry, memFromUrl, step, want).catch(loadEnded).finally(() => {
+	return loadKernelSteps(entry, memFromUrl, step, want).catch((e) => {
+		// (One overtaken by another pick says nothing, however it ended.)
+		if (gen === loadGen && e !== LOAD_GONE)
+			loadFailed(entry, e);
+	}).finally(() => {
 		if (loadBusy === gen)
 			loadBusy = 0;
 	});
+}
+
+// A3za: a load that failed (the kernel could not be fetched): the Kernel
+// menu shows the one running again, and a link's jump that waits for it
+// ends at once (bookmarks.js bmPendingTick; it said so after 290 s).
+let loadFail = { n: 0, why: "" };
+const loadFails = () => loadFail;
+function loadFailed(entry, e) {
+	loadFail = { n: loadFail.n + 1, why: "loading " + entry.name + " failed: " + ((e && e.message) || e) };
+	if (image)
+		setSettings({ kernel: image.name });
+	throw e;
 }
 
 // A3o: a load that is not wanted any more (a bookmark's switch that
@@ -133,6 +149,15 @@ function linkLineDone() {
 	MHEAD.linkLine = "";
 	if (t && MHEAD.status === t)
 		setStatus(runningSay());
+}
+
+// The URL's kernel (a link's, the first one) that could not be loaded: why,
+// and what runs on. The RAM menu had the size it would have booted with.
+function urlLoadFailed(e) {
+	const runs = runningSay();
+	if (runs)
+		setSettings({ ram: String(emuRam) });
+	setStatus(runs ? "L" + loadFail.why.slice(1) + ". " + runs : String(e));
 }
 
 // entry's own initrd, fetched (step: the load's), as the initrd.
@@ -177,7 +202,9 @@ async function loadKernelSteps(entry, memFromUrl, step, want) {
 	// The bzImage, its disassembly and its symbols are fetched at once (each
 	// one alone was a round trip on the way to the boot); they are used in
 	// the same order as before.
-	const respP = fetch(withV(entry.path)), disasmP = loadDisasm(entry), symbolsP = loadSymbols(entry);
+	const respP = fetch(withV(entry.path)).catch((e) => {
+		throw new Error(entry.path + ": " + e.message); // (no answer: "Failed to fetch")
+	}), disasmP = loadDisasm(entry), symbolsP = loadSymbols(entry);
 	const resp = await step(respP);
 	if (!resp.ok)
 		throw new Error(entry.path + ": " + httpWhy(resp));
@@ -306,7 +333,7 @@ async function bootFromDiskSteps(f, step) {
 }
 
 // The page API's entries of this module (page.js).
-provide({ loadKernel, loadCancel, linkLineDone, bootWithInitrd, useImage, diskName, diskFresh, diskNote });
+provide({ loadKernel, loadCancel, loadFails, linkLineDone, bootWithInitrd, useImage, diskName, diskFresh, diskNote });
 
-export { LOAD_GONE, DISK_SUFFIX, diskName, diskFresh, diskNote, loadStep, loadKernel, loadCancel, linkLineDone, loading, bootWithInitrd, useImage, loadSymbols, loadDisasm,
+export { LOAD_GONE, DISK_SUFFIX, diskName, diskFresh, diskNote, loadStep, loadKernel, loadCancel, urlLoadFailed, linkLineDone, loading, bootWithInitrd, useImage, loadSymbols, loadDisasm,
 	shippedDebugFor, chooseKernel, chooseRam, bootFromDisk, bootPressed };

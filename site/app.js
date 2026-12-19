@@ -46,7 +46,7 @@ import { listingStale } from "./symview.js";
 import { onVisibility } from "./run.js";
 import { prefetchWasm } from "./boot.js";
 import { initTips } from "./tips.js";
-import { loadKernel, loading, linkLineDone } from "./kernel.js";
+import { loadKernel, loading, linkLineDone, urlLoadFailed } from "./kernel.js";
 import { SPEEDS, CLOCKS, setSettings, addRam } from "./machtab.js";
 import { mountShell } from "./shell.jsx";
 import { rsLoad } from "./replayset.js";
@@ -222,7 +222,7 @@ async function urlBoot(wanted, mem, want) {
 	// as at the start (a link in this tab over a rebuilt hello booted the
 	// listed one and the menu still said "hello (rebuilt here)").
 	setSettings({ kernel: wanted.name, ram: mem || ramOfEntry(wanted) });
-	await loadKernel(wanted, mem, want);
+	await loadKernel(wanted, mem, want).catch(urlLoadFailed);
 }
 
 // The note on a URL that names a kernel not listed (a bzImage from disk; A3p):
@@ -239,7 +239,6 @@ function linkInTab() {
 	if (!BM.linkTab || !kernels.length)
 		return;
 	BM.linkTab = false;
-	// (An error is said by kernel.js's unhandledrejection listener.)
 	const asked = urlGet("kernel");
 	urlBoot(kernels.find((k) => k.name === asked) || kernels[0], null);
 }

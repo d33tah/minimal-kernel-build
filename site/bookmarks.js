@@ -14,7 +14,8 @@
 //         EIP's physical and virtual address, the stepper's count (the one
 //         the Machine tab and snapshot names show), v86's instruction counter
 //         (to find the snapshot of the same state) and the snapshot saved with
-//         it, if any;
+//         it, or one of this run taken here before, if any (own: this page
+//         compared the runs, A3za; bmdata.js bmSnap);
 //         run: the run up to there (J4, replay.js), so Replay gets there again.
 // kernelKey is S1's identity (SHA-256 of the bzImage and initrd): a
 // bookmark is this kernel's when it matches, else another kernel's (listed
@@ -52,8 +53,8 @@ import { srcOpen } from "./srcview.js";
 import { setSettings, setStatus, addRam } from "./machtab.js";
 import { rdFamily } from "./recdiff.js";
 import { urlGet, urlHas, urlSet, urlDelete, urlSaved, urlRestore } from "./urlparams.js";
-import { BM_KINDS, BM, bmSave, bmValid, bmKey, bmGroup, bmDiff, bmBrowser, bmPlace, bmTargetText } from "./bmdata.js";
-import { bmSwitchCant, bmSwitchWhy, bmBuildSwitch, bmNotHere, bmSnapWhy, bmRowFilesWhy, bmDeadSay, bmGoDead, bmDead, bmSnapNo } from "./bmwhy.js";
+import { BM_KINDS, BM, bmB64, bmUnB64, bmLinkData, bmLink, bmSave, bmValid, bmKey, bmGroup, bmDiff, bmBrowser, bmSnap, bmPlace, bmTargetText } from "./bmdata.js";
+import { bmSwitchCant, bmSwitchWhy, bmBuildSwitch, bmNotHere, bmSnapWhy, bmRowFilesWhy, bmDeadSay, bmGoDead, bmDead, bmSnapNo, bmSnapMay } from "./bmwhy.js";
 
 // ---- marks --------------------------------------------------------------------
 
@@ -204,6 +205,7 @@ async function bmDialogSave() {
 		if (s && s !== before) {
 			b.t.snap = s.id;
 			b.t.snapName = s.name;
+			b.t.own = true;
 			bmSave();
 		}
 	}
@@ -253,6 +255,8 @@ function bmGo(b) {
 		api.show.openFunction(t.pa, t.name, true);
 		break;
 	}
+	if (b.kind !== "line" && b.kind !== "file")
+		api.show.placeHold();
 	// A3y: a link that booted nothing before is not what the status line is about now.
 	api.machine.linkLineDone();
 	bmNote("At “" + b.name + "” (" + bmTargetText({ ...b, t }) + ")" + (p.how ? ", made on " + (b.build || "another build of " + recFamily(b)) +
@@ -272,7 +276,7 @@ function bmSwitch(b) {
 	const rec = rdOfBm(b), k = rdListed(rdFamily(rec.kernel));
 	// Its snapshot is restored at the RAM size it was taken with (A3u: one this page
 	// refuses for that kernel has no Switch, bmwhy.js bmRamNo).
-	const s = b.kind === "pos" && b.t.snap ? snapshots.find((x) => x.id === b.t.snap) : null;
+	const s = bmSnap(b).held;
 	if (s)
 		addRam(s.ram);
 	// A3o: with the initrd it was made with where that is the kernel's own
@@ -352,6 +356,12 @@ function bmPendingTick() {
 		bmShow("“" + p.b.name + "” was not opened: " + bootRefused.why + ".");
 		return;
 	}
+	// A3za: its kernel could not be loaded (a switch says so itself).
+	if (p.from === null && api.machine.loadFails().n !== p.fails) {
+		bmPendingDone();
+		bmShow("“" + p.b.name + "” was not opened: " + api.machine.loadFails().why + ".");
+		return;
+	}
 	if (noDebugger() && emulator !== p.from) {
 		bmPendingDone();
 		bmShow("“" + p.b.name + "” was not opened: " + noDebugger().replace(/^T/, "t") + ".");
@@ -389,16 +399,6 @@ function bmPendingTick() {
 }
 
 // ---- links --------------------------------------------------------------------
-
-const bmB64 = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const bmUnB64 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
-
-// A link's data (mb: the browser it was made in, A3n).
-const bmLinkData = (b) => ({ n: b.name, k: b.kind, t: b.t, kn: b.kernel, kk: b.kernelKey, bd: b.build, ...(b.made ? { mb: b.made } : {}) });
-
-function bmLink(b) {
-	return location.origin + location.pathname + "?kernel=" + encodeURIComponent(b.kernel.split(" + ")[0]) + "#bm=" + bmB64(JSON.stringify(bmLinkData(b)));
-}
 
 // A link's #bm=...: add the bookmark (once) and go there when its kernel
 // runs. The hash becomes the Machine tab's. True when the hash was one.
@@ -439,7 +439,7 @@ function bmFromHash() {
 	}
 	// (No machine to wait out: the one running, or the URL's first boot, is the link's.)
 	// (A refused boot with no machine since, as at a reload: that one is the link's.)
-	BM.pending = { b, until: realNow() + (q ? 120000 : 300000), from: null, refused: bootRefused ? bootRefused.n - (emulator ? 0 : 1) : 0 };
+	BM.pending = { b, until: realNow() + (q ? 120000 : 300000), from: null, fails: api.machine.loadFails().n, refused: bootRefused ? bootRefused.n - (emulator ? 0 : 1) : 0 };
 	bmNote(q ? "After the reload, “" + b.name + "” opens when its kernel runs." :
 		"Opened “" + b.name + "” from a link" + (same ? "" : "; it is in your bookmarks now") + ".");
 	return true;
@@ -590,7 +590,7 @@ function bmRowEl(b, group) {
 		acts.append(sw);
 	}
 	// A3e: a position whose snapshot cannot replay offers neither.
-	const held = b.kind === "pos" && b.t.snap ? snapshots.find((x) => x.id === b.t.snap) : null;
+	const { held, unsure } = bmSnap(b);
 	const refused = held ? snapRefused(held) : "";
 	// A3f: and a run no replay can repeat (one that ends on the fast-forward
 	// to the kernel entry) offers no Replay; the row says why.
@@ -676,10 +676,11 @@ function bmRowEl(b, group) {
 	acts.append(link, ren, del);
 	li.append(go, what, acts);
 	// A3v: where no step gets to it, the row says so once, last.
-	if (runWhy || refused || snapWhy || filesWhy || runHere || dead) {
+	const may = unsure && group === "this" && !refused && !snapWhy ? bmSnapMay(held) : "";
+	if (runWhy || refused || snapWhy || may || filesWhy || runHere || dead) {
 		const why = document.createElement("span");
 		why.className = "bmwhy";
-		why.textContent = [refused || (runWhy ? "Replay is off: " + runWhy + "." : ""), snapWhy, filesWhy, runHere ? "Replay cannot run here: " + runHere + "." : "", bmDeadSay(b)]
+		why.textContent = [refused || (runWhy ? "Replay is off: " + runWhy + "." : ""), snapWhy, may, filesWhy, runHere ? "Replay cannot run here: " + runHere + "." : "", bmDeadSay(b)]
 			.filter(Boolean).join(" ");
 		li.append(why);
 	}

@@ -684,10 +684,12 @@ def rebuildmap_hotpatch(browser, base, shots, width, scheme):
 
 
 def link_over_rebuilt(browser, base):
-    """A3z: a bookmark's link opened in this tab over hello rebuilt here (bmdeadlink.py dl_rebuilt)."""
-    from tests.browser.bmdeadlink import dl_rebuilt
+    """A3z, A3za: a bookmark's link opened in this tab over hello rebuilt here, also where the shipped one cannot be fetched
+    (bmdeadlink.py dl_rebuilt, dl_rebuilt_nofetch)."""
+    from tests.browser.bmdeadlink import dl_rebuilt, dl_rebuilt_nofetch
     problems, r = [], {}
     dl_rebuilt(browser, base, problems, r)
+    dl_rebuilt_nofetch(browser, base, problems, r)
     return problems, r
 
 

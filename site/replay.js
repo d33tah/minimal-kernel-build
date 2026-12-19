@@ -796,5 +796,5 @@ const initReplay = () => renderRunInfo();
 provide({ runInputs, inputsAhead, inputsWaiting, replayActive, replayKind });
 
 export { INPUT, replayActive, inputRedo, inputRewind, inputFlush, inputRoom, inputMark, inputClock, runStopped,
-	inputTaint, inputReset, inputRestore, inputBoot, inputPatch, inputPatchHere, runScreenHash, runNow, runCheck, replayWhy, replayRun, replayBoots, replayFinish,
+	inputTaint, inputReset, inputRestore, inputBoot, inputPatch, inputPatchHere, runScreenHash, runNow, runEnd, runCheck, replayWhy, replayRun, replayBoots, replayFinish,
 	replayEndsBeforeEntry, replayStop, replayAfterStop, runStatus, runLabel, initReplay, RUN, downloadRun, replayNow, replayFile };

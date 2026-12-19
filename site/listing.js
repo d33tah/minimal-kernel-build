@@ -351,7 +351,7 @@ function renderPage(p, bytes, base, how, curAt) {
 	else if (hit) {
 		setJumpHitScroll(false);
 		scrollListingTo(hit);
-	} else if (r.curLine >= 0) {
+	} else if (r.curLine >= 0 && !api.show.placeHeld()) {
 		const line = box.querySelector(".cur");
 		if (line)
 			scrollListingTo(line);

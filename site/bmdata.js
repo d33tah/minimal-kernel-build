@@ -16,6 +16,7 @@ import { snapKernelName, snapshots } from "./snaprecord.js";
 import { snapKernelKey, snapKeyWait, kernelFiles, rdMachine, rdOfBm } from "./filekey.js";
 import { recDiff } from "./recdiff.js";
 import { runNow } from "./replay.js";
+import { runHere, runDiffers } from "./runsame.js";
 import { DBG, dbgFrames, dbgLineCode } from "./dbginfo.js";
 import { srcFile } from "./srctext.js";
 import { textKeep, mapLine } from "./buildmap.js";
@@ -125,9 +126,27 @@ function bmBrowser() {
 
 // Where b's snapshot is, for recdiff.js: "here", "gone" (made in this
 // browser and deleted since), "elsewhere" (made in another one: an import,
-// a link) or "unknown" (made before A3n kept the browser).
+// a link), "unknown" (made before A3n kept the browser) or "other" (A3za:
+// the one here is another run's).
 function bmSnapState(b, held) {
-	return held ? "here" : !b.made ? "unknown" : b.made === bmBrowser() ? "gone" : "elsewhere";
+	return held ? "here" : bmSnap(b).other ? "other" : !b.made ? "unknown" : b.made === bmBrowser() ? "gone" : "elsewhere";
+}
+
+// b's snapshot in this browser: { held, other, unsure }. A3za: pages before
+// tied a position to any snapshot of its kernel, RAM size and count, also
+// one of another run (another command line, patch, clock...), and Restore
+// gave that machine. t.own: tied by this page, which compares the runs
+// (bmDraftPos), or saved with the bookmark. An older page's is compared
+// here, where the bookmark has its count (else it was saved with it, a
+// little later): other, what that run differs in (held is null then);
+// unsure, the bookmark or the snapshot does not have its run.
+const runOfSnap = (s) => s.meta && (s.meta.run || s.meta.here);
+function bmSnap(b) {
+	const t = b.t, s = b.kind === "pos" && t.snap ? snapshots.find((x) => x.id === t.snap) : null;
+	if (!s || t.own || !s.meta || s.meta.icount !== t.icount)
+		return { held: s || null, other: null, unsure: false };
+	const d = runDiffers(runOfSnap(s), t.run, false);
+	return d && d.length ? { held: null, other: d, unsure: false } : { held: s, other: null, unsure: !d };
 }
 
 // ---- across builds (E8) ---------------------------------------------------------
@@ -229,6 +248,18 @@ function bmPlaceNow(b) {
 	return { t, how: "" };
 }
 
+// ---- a bookmark in a URL (bookmarks.js: its link, a jump under way) ------------
+
+const bmB64 = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const bmUnB64 = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
+
+// A link's data (mb: the browser it was made in, A3n).
+const bmLinkData = (b) => ({ n: b.name, k: b.kind, t: b.t, kn: b.kernel, kk: b.kernelKey, bd: b.build, ...(b.made ? { mb: b.made } : {}) });
+
+function bmLink(b) {
+	return location.origin + location.pathname + "?kernel=" + encodeURIComponent(b.kernel.split(" + ")[0]) + "#bm=" + bmB64(JSON.stringify(bmLinkData(b)));
+}
+
 // ---- what a bookmark points at -----------------------------------------------
 
 const bmSymName = (pa) => (symbols ? asmTargetName(pa, kernelSymLookup()) : "");
@@ -250,7 +281,7 @@ function bmTargetText(b) {
 	case "fn":
 		return t.name + "() at " + hex(t.pa);
 	case "pos":
-		return "EIP " + (t.sym || hex(t.eip >>> 0)) + " after " + num(typeof t.steps === "number" ? t.steps : t.icount) + " instructions" + (t.snapName ? ", snapshot " + t.snapName : "");
+		return "EIP " + (t.sym || hex(t.eip >>> 0)) + " after " + num(typeof t.steps === "number" ? t.steps : t.icount) + " instructions" + (t.snapName && !bmSnap(b).other ? ", snapshot " + t.snapName : "");
 	}
 	return "";
 }
@@ -276,8 +307,10 @@ function bmDraftLine(path, line) {
 
 // The machine's position: EIP and the stepper's count, the one the Machine
 // tab shows (X2; bookmarks from before X2 have only v86's counter, icount,
-// and show that). A snapshot of this kernel taken at the same v86 counter
-// with this machine's RAM is tied to it (A3s: one of another RAM size, such
+// and show that). A snapshot of this kernel and this run, taken at the same
+// v86 counter with this machine's RAM, is tied to it (A3za: one of another
+// run at that count was tied, runsame.js; without one of this run the dialog
+// offers to save it. A3s: one of another RAM size, such
 // as a halted end reached at 2 MiB and again at 4 MiB, was tied, and the new
 // bookmark's Restore said its RAM differs on the machine it was made on).
 function bmDraftPos() {
@@ -288,11 +321,12 @@ function bmDraftPos() {
 	const i = pa >= 0 ? stepper.symbolOf(pa) : -1;
 	const sym = i >= 0 ? stepper.symName[i] + (pa > stepper.symStart[i] ? "+" + hex(pa - stepper.symStart[i]) : "") : "";
 	const key = bmKey();
-	const snap = snapshots.find((s) => s.meta && s.meta.icount === icount && key && s.kernelKey === key && s.ram === emuRam);
 	// The run up to here (J4): Replay boots again and replays it to here.
 	const run = runNow();
+	const at = snapshots.filter((s) => s.meta && s.meta.icount === icount && key && s.kernelKey === key && s.ram === emuRam);
+	const here = at.length ? runHere() : null, snap = at.find((s) => (runDiffers(runOfSnap(s), here) || [""]).length === 0);
 	const steps = stepper.steps;
-	return { kind: "pos", t: { pa, eip, steps, icount, sym, snap: snap ? snap.id : null, snapName: snap ? snap.name : "", ...(run ? { run } : {}), ...bmAnchor(pa) },
+	return { kind: "pos", t: { pa, eip, steps, icount, sym, snap: snap ? snap.id : null, snapName: snap ? snap.name : "", ...(snap ? { own: true } : {}), ...(run ? { run } : {}), ...bmAnchor(pa) },
 		name: snapKernelName() + " @" + steps.toLocaleString("en") + (sym ? " " + sym : " " + hex(eip)) };
 }
 
@@ -382,5 +416,5 @@ function bmDraftHere(where) {
 	return bmDraftPos();
 }
 
-export { BM_KEY, BM_LONG_MS, BM_KINDS, BM, bmLoad, bmSave, bmValid, bmKey, bmGroup, bmDiff, bmBrowser, bmSnapState, bmPlace, bmTargetText, bmDraftFn,
+export { BM_KEY, BM_LONG_MS, BM_KINDS, BM, bmB64, bmUnB64, bmLinkData, bmLink, bmLoad, bmSave, bmValid, bmKey, bmGroup, bmDiff, bmBrowser, bmSnapState, bmSnap, bmPlace, bmTargetText, bmDraftFn,
 	bmDraftLine, bmDraftPos, bmDraftAt, bmPressTarget, bmDraftHere };

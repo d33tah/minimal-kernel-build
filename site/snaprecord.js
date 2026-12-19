@@ -9,6 +9,7 @@ import { image, initrd, stepper, counting, provide } from "./page.js";
 import { kernelFiles, snapKernelKey, snapKeyWait } from "./filekey.js";
 import { pageWalk } from "./cpustate.js";
 import { INPUT, runNow } from "./replay.js";
+import { runHere } from "./runsame.js";
 import { ffTarget } from "./fastforward.js";
 import { wayRecord, isWay } from "./way.js";
 import { RUN_NEW } from "./stepbase.js";
@@ -73,7 +74,14 @@ function snapMeta(em, withRun = false) {
 		// a run without a log (real time). stepped: for older pages.
 		...(stepper ? { stop: { ...stepper.runRecord(wayRecord(stepper)), stepped: counting,
 			patches: INPUT.log.filter((e) => e.patch).map((e) => ({ ...e })) } } : {}),
-		screen: snapScreen(), ...(CLOCK.virtual ? GUEST.state() : {}), ...(withRun ? { run: runNow() } : {}) };
+		screen: snapScreen(), ...(CLOCK.virtual ? GUEST.state() : {}), ...(withRun ? snapRunOf() : {}) };
+}
+
+// The run up to here; on real time, where there is none to replay, what it
+// is known by (A3za: a bookmark made here is tied to this snapshot by it).
+function snapRunOf() {
+	const run = runNow();
+	return run ? { run } : { run, here: runHere() };
 }
 
 function snapScreen() {

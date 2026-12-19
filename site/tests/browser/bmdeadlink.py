@@ -411,4 +411,40 @@ def dl_rebuilt(browser, base, problems, r):
         ctx.close()
 
 
+
+def dl_rebuilt_nofetch(browser, base, problems, r):
+    """A3za item 4 (verifier v3z/s/h2/lnk2-fail-fetch-fails): the same link, but the shipped hello cannot be fetched (the
+    network is gone). The note stayed at "Opened ... from a link" for about 290 s, and the Kernel menu showed hello while
+    the rebuilt one ran. Said at once, the menu on the rebuilt one, which runs on. Suite rebuildmap runs it."""
+    from tests.browser.common import srcedit_ready
+    from tests.browser.rebuildmap import RBM_AFTER, edit_text, rebuild, shipped_text
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        page = ctx.new_page()
+        opened(page, f"{base}/index.html?{HELLO_Q}", "hello")
+        step_n(page, 600)
+        href = link_of(page, mark(page, "N2 hello", False))
+        show_tab(page, "source")
+        srcedit_ready(page, "hello")
+        text = shipped_text(base).replace(RBM_AFTER, RBM_AFTER + "int a3za_extra(void);\n\nint a3za_extra(void)\n{\n\treturn 7;\n}\n\n")
+        if not (edit_text(page, text, problems, "dl_rebuilt_nofetch") and rebuild(page, 1, problems, "dl_rebuilt_nofetch", r)):
+            return
+        show_tab(page, "machine")
+        name = page.evaluate("MKB.image.name")
+        ctx.route("**/kernels/hello/bzImage*", lambda route: route.abort())
+        page.evaluate("window.WAS = MKB.stepper; document.getElementById('bm_status').textContent = ''")
+        page.evaluate("(h) => { location.hash = h; }", href.split("#", 1)[1])
+        ok = wait_for(lambda: page.evaluate("!MKB.BM.pending") and "was not opened" in status(page), 20, 0.2)
+        got = r["N2's link over the rebuilt hello, its bzImage not fetched"] = page.evaluate(
+            "({ note: document.getElementById('bm_status').textContent, shown: document.getElementById('bm_status').getClientRects().length > 0,"
+            " status: document.getElementById('status').textContent, menu: document.getElementById('kernel').value, runs: MKB.image.name,"
+            " same: MKB.stepper === window.WAS })")
+        if not ok or not got["shown"] or "failed" not in got["note"] or got["menu"] != name or got["runs"] != name or not got["same"] or \
+                f"Running {name}" not in got["status"]:
+            problems.append(f"N2's link (shipped hello) over {name}, its bzImage not fetched, 20 s later: {got} (want the list to say at once "
+                            "that it was not opened and why, the Kernel menu and the status line on the kernel that runs)")
+    finally:
+        ctx.close()
+
+
 DEADLINK_CASES = (dl_links, dl_bootearly, dl_heights)

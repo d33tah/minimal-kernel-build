@@ -21,7 +21,8 @@
 //   runNo: its run cannot be replayed at its RAM size; dead: no step gets
 //   to it here (bmwhy.js bmDead: a text, or true where the row says it);
 //   snap: its snapshot { name, state: "here", "gone" (deleted from this
-//   browser), "elsewhere" (made in another one) or "unknown" }, or null;
+//   browser), "elsewhere" (made in another one), "unknown", or "other" (it
+//   is here, but of another run: other, what that differs in) }, or null;
 //   run: its recorded run, if any; noun: what the texts call it ("it");
 //   entry: the listed kernel it was made on (its family), or null.
 // A machine: { kernel, initrd, own, kKey, iKey, build, rebuilt, ram, dbg, where, entry }
@@ -131,7 +132,8 @@ const RD_WHY = {
 	debugger: (rec, m) => m.dbg.replace(/^T/, "t"),
 	browser: (rec) => rdIts(rec) + " snapshot “" + rec.snap.name + "” " + (rec.snap.state === "gone" ? "was deleted from this browser" :
 		rec.snap.state === "elsewhere" ? "was taken in another browser (snapshots stay in the browser that took them)" :
-			"is not in this browser (deleted, or taken in another one)"),
+			rec.snap.state === "other" ? "is of another run that had the same instruction count (" + rec.snap.other.join(", ") + ")" :
+				"is not in this browser (deleted, or taken in another one)"),
 };
 
 // What to do. A3o: each step is one a user can do here and that does it

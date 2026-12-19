@@ -138,7 +138,7 @@ const noDebugger = () => (emulator && emuReady && !stepper ? "The debugger is of
 // stand-in is provided the same way. An entry is undefined until provided.
 const API_ENTRIES = {
 	// The emulated machine: boot, load a kernel, CPU and clock, snapshots.
-	machine: ["boot", "loadKernel", "loadCancel", "linkLineDone", "bootWithInitrd", "useImage", "diskName", "diskFresh", "diskNote", "currentPhys", "clockMips", "flushScreen", "FLAG_BITS",
+	machine: ["boot", "loadKernel", "loadCancel", "loadFails", "linkLineDone", "bootWithInitrd", "useImage", "diskName", "diskFresh", "diskNote", "currentPhys", "clockMips", "flushScreen", "FLAG_BITS",
 		"v86Restore", "snapKernelKey", "snapKeyDone", "snapWorker"],
 	// Guest memory and the Memory tab's map and grid.
 	memory: ["drawMaps", "drawGrid", "pageAt", "pageLabel", "symbolsInPage", "memCellStyle", "MMAP"],
@@ -156,7 +156,7 @@ const API_ENTRIES = {
 	// What the page shows: tabs, the page listing, jumps, the status line,
 	// bookmarks, popovers.
 	show: ["showTab", "selectPage", "inspect", "renderPage", "renderContext", "renderSymbols",
-		"updateDebugUi", "navJump", "jumpTo", "openFunction", "writeHash", "listingHold", "listingKeep",
+		"updateDebugUi", "navJump", "jumpTo", "openFunction", "placeHold", "placeFree", "placeHeld", "writeHash", "listingHold", "listingKeep",
 		"navListingAnchor", "setLive", "runBadgeOpen",
 		"renderRunBadgePwa", "bmLineStar", "bmFnNames", "bmTip"],
 };

@@ -514,6 +514,7 @@ async function revRun(what, fn) {
 	// machine was being paused here ran at the same time (and the step back
 	// then moved the restored machine).
 	REV.busy = true;
+	api.show.placeFree();
 	await api.step.pauseAll();
 	const st = stepper;
 	if (!st || REV.st !== st || !REV.cps.length) {

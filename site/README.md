@@ -1263,7 +1263,7 @@ as a colour emoji (also checked once in Firefox and WebKit):
   tab, a box of the Calls tab, a frame of the call stack, or the
   machine's position (EIP and the instruction count the Machine tab
   shows, with a snapshot saved alongside if you tick it, or the snapshot
-  of the same state if one exists). Each place has a ☆ button; a right click (Shift+right
+  of this run at this point if one exists). Each place has a ☆ button; a right click (Shift+right
   click keeps the browser's menu) or a long press on a line, square, box
   or frame, and the B key over it (or on the tab's place) do the same.
   A small dialog asks for the name, with a default: symbol+offset,
@@ -1338,6 +1338,23 @@ as a colour emoji (also checked once in Firefox and WebKit):
   machine says a step back is running (it ran at the same time, and the
   step back then moved the restored machine), and no step back starts
   while a snapshot is being restored.
+  A position is tied to a snapshot only where `runsame.js` finds both to be
+  of one run at one point (A3za): the same settings (command line, clock,
+  `?rtc=`, `?seed=`), the same keys, hot patches and clock changes put in, the
+  same stretches stepped or run by the JIT, and the same RAM, screen, EIP and
+  time. Another run can have the same count: its snapshot was tied, and
+  Restore gave its machine under "Restored". With no snapshot of this run the
+  dialog offers to save one. On real time a snapshot keeps the same record
+  (`meta.here`) without a run to replay. A bookmark of an older page (no
+  `t.own`) at the count of its snapshot is compared when the list is drawn:
+  where the runs differ, Restore is off and the row says in what, and that its
+  Replay gets there; where one of them does not have its run, Restore stays and
+  the row says that the snapshot may be of another run. Suite `bmtie`.
+  A link also boots its kernel, and the Page tab stays at the link's place
+  while that machine runs on by itself (A3za: it followed EIP), until Pause,
+  Step, Continue, Run to, a step back or a Restore, or another page or tab. A
+  link whose kernel cannot be fetched says so at once, and the Kernel and RAM
+  menus and the status line show the machine that runs on.
 - **Line to address.** Clicking a line in the Source panel (or a C line
   of a listing, which opens the panel at that line) lists the addresses
   of its code above the source: every range whose line table row is that
@@ -4021,7 +4038,11 @@ recording, and then the machine is stepped or the JIT runs it. `resume`
 (run.js) does it, and the notice, the speed menu and "stays the same run"
 are read from it. So they know what is recorded ahead of a run stepped back:
 a hot patch that Continue makes again is named with its instruction, and
-back from the JIT's end nothing is foretold. A recorded prompt or end stops
+back from the JIT's end nothing is foretold. Another clock picked there, or
+keys typed, go in where the machine stands, also where the JIT ran the part
+ahead (A3za: there Continue and Step went along the recorded run first, at its
+old clock, under the menu's new one). Back at the reset vector the clock
+picked is the boot's. A recorded prompt or end stops
 Continue and Step there. (Debian's prompt did not where the JIT had run up to
 it: Debian+initrd 1,000 instructions back, Debian clang 200,000 back.) A
 replay paused before the kernel entry goes on with the fast-forward.
@@ -4063,7 +4084,10 @@ back and that no key has two stops. Half the seeds start in a browser that
 has seen the untouched run; every 25th has no debugger. The test keeps its
 own record of which boot and initrd each machine, snapshot, bookmark and run
 file is of. `--fuzz-from` and
-`--fuzz-seeds` run other seeds, `MKB_RND_OPS` other steps. On real time there
+`--fuzz-seeds` run other seeds, `MKB_RND_OPS` other steps. Which snapshot a
+bookmark may be tied to comes from the test's own digest of both machines, and
+a machine that moved from a pause must have run at the clock picked
+(rndtie.py, A3za). On real time there
 is no untouched run, so only the texts are checked.
 
 Suite `bmrnd` (plan A3s) runs seeded random sequences of what a person does

@@ -6,10 +6,9 @@
 
 import { emulator } from "./page.js";
 import { kib } from "./util.js";
-import { snapshots } from "./snaprecord.js";
 import { rdMachine, rdSwitchCant, rdOfBm, rdListed, rdWithRam, rdRunNo, rdRunKnown, rdRunRamSay } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
-import { bmSnapState } from "./bmdata.js";
+import { bmSnap, bmSnapState } from "./bmdata.js";
 
 // The files that differ (kernel, build, initrd), and why b was not opened
 // on machine m with what to do.
@@ -43,12 +42,13 @@ function bmSwitchCant(b) {
 function bmDead(b) {
 	if (b.kind !== "pos")
 		return "";
-	const rec = rdOfBm(b), s = b.t.snap ? snapshots.find((x) => x.id === b.t.snap) : null;
+	const rec = rdOfBm(b), { held: s, other } = bmSnap(b);
 	const sNo = s ? rdWithRam(rec, s.ram).ramNo : null, runNo = b.t.run ? rdRunNo(b.t.run) : "";
 	if (sNo && (!b.t.run || runNo))
 		return "its snapshot was taken with " + kib(s.ram) + " of RAM, and this page does not boot " + sNo.kernel + " with that size (it needs " +
 			kib(sNo.need) + "), so it cannot be restored here" + (b.t.run ? ", nor its run replayed" : "");
-	return s || !runNo ? "" : runNo + (b.t.snap ? ", and its snapshot “" + (b.t.snapName || b.t.snap) + "” is not in this browser" : "");
+	return s || !runNo ? "" : runNo + (b.t.snap ? ", and its snapshot “" + (b.t.snapName || b.t.snap) + "” is " +
+		(other ? "of another run" : "not in this browser") : "");
 }
 
 // The record of b where no step gets to it (A3v): true for its row (which
@@ -77,6 +77,11 @@ const bmGoDead = (b) => (bmDead(b) ? "“" + b.name + "” was not opened: " + b
 // Restore said "the machine goes back to this position").
 const bmSnapNo = (b, held) => !!rdWithRam(rdOfBm(b), held.ram).ramNo;
 
+// A3za: a snapshot of the same count that an older page tied to a bookmark,
+// where one of them does not have its run to compare (bmdata.js bmSnap).
+const bmSnapMay = (held) => "Its snapshot “" + held.name + "” may be of another run that had the same instruction count " +
+	"(an older page saved one of them without its run).";
+
 function bmSwitchWhy(b) {
 	const c = bmSwitchCant(b);
 	return !c ? "" : rdListed(rdFamily(rdOfBm(b).kernel)) ? "“" + b.name + "” was not opened: " + c + "." : c + " to use “" + b.name + "”.";
@@ -102,7 +107,7 @@ function bmSnapWhy(b, held, on) {
 	// The bookmark's files, its snapshot's RAM.
 	// (A3v: without it here, its run as this page can replay it.)
 	const rec = held ? { ...rdWithRam(rdOfBm(b), held.ram), noun: "its snapshot" } :
-		{ ...bmRecDead(b, false), snap: { name: b.t.snapName || b.t.snap, state: bmSnapState(b, null) }, run: b.t.run, runNo: b.t.run ? rdRunNo(b.t.run) : "",
+		{ ...bmRecDead(b, false), snap: { name: b.t.snapName || b.t.snap, state: bmSnapState(b, null), other: bmSnap(b).other }, run: b.t.run, runNo: b.t.run ? rdRunNo(b.t.run) : "",
 			runKnown: !b.t.run || rdRunKnown(b.t.run) };
 	const m = rdMachine("this machine", !!held && !!emulator), d = recDiff(rec, m).filter((p) => p !== "debugger");
 	const listed = !!rdListed(rdFamily(rec.kernel));
@@ -120,4 +125,4 @@ function bmRowFilesWhy(b) {
 	return d.length === 1 && d[0] === "kernel" && listed && !bmSwitchCant(b) ? "" : "Not for this machine: " + recSay(d, rec, m, listed) + ".";
 }
 
-export { bmSwitchCant, bmSwitchWhy, bmBuildSwitch, bmNotHere, bmSnapWhy, bmRowFilesWhy, bmDeadSay, bmGoDead, bmDead, bmSnapNo };
+export { bmSwitchCant, bmSwitchWhy, bmBuildSwitch, bmNotHere, bmSnapWhy, bmRowFilesWhy, bmDeadSay, bmGoDead, bmDead, bmSnapNo, bmSnapMay };

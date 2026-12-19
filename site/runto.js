@@ -6,7 +6,7 @@
 import { realNow } from "./clock.js";
 import { num, hex, V86_KERNEL_ADDR } from "./util.js";
 import { runState, stepper, symbols, disasm, runToFrom, setRunToFrom, setRunToMoved, setRunTo, setRunToLabel,
-	setPrefSpeed, prefSpeed, counting, setCounting, setCountNote, provide } from "./page.js";
+	setPrefSpeed, prefSpeed, counting, setCounting, setCountNote, api, provide } from "./page.js";
 import { dbgFrames, dbgLineCodeWait } from "./dbginfo.js";
 import { srcLinkEl } from "./srclinks.js";
 import { ffActive, ffYield, ffEnabled, ffTarget, codeRange, setFfInfo, ffToEntry, ffWaits, ffAbort, fastRunTo } from "./fastforward.js";
@@ -20,7 +20,7 @@ import { showTab } from "./tabs.jsx";
 import { navJump } from "./nav.js";
 import { afterStop } from "./symview.js";
 import { pause, resume, clockGo } from "./run.js";
-import { wayCountOff, wayCountable, wayJitRan } from "./way.js";
+import { wayCountOff, wayCountable, wayJitRan, clockPicked } from "./way.js";
 import { snapEntrySeen } from "./snaprecord.js";
 import { dbgStatus, runToText, setRunToText } from "./dbgtab.js";
 import { setSettings } from "./machtab.js";
@@ -44,6 +44,7 @@ async function doStep(n) {
 	await pauseAll();
 	if (!stepper)
 		return;
+	api.show.placeFree();
 	if (stepper.dead()) {
 		dbgStatus("The CPU executed hlt with interrupts off: nothing to step.");
 		return;
@@ -53,8 +54,9 @@ async function doStep(n) {
 		replayStop("stopped by Step");
 	inputFlush(stepper);
 	// Stepped back where the JIT ran (R5): forward on the recorded run from
-	// a checkpoint, the JIT stopping at the very instruction.
-	if (revNeedsJit(stepper, stepper.steps + n)) {
+	// a checkpoint, the JIT stopping at the very instruction. (A3za: another
+	// clock picked makes another run from here, as where it was stepped.)
+	if (!clockPicked() && revNeedsJit(stepper, stepper.steps + n)) {
 		await revStepTo(stepper.steps + n, "Step");
 		return;
 	}
@@ -209,6 +211,7 @@ async function doRunTo() {
 		return;
 	}
 	const { targets, label } = want;
+	api.show.placeFree();
 	const at = new Set(targets);
 	await pauseAll();
 	if (!stepper)
@@ -273,9 +276,13 @@ async function doRunTo() {
 
 // The Machine tab's run controls (machinepanel.jsx; the menu toggle's
 // Pause and Continue and the Settings tab use them too).
-const machPause = () => pause("Paused.");
+const machPause = () => {
+	api.show.placeFree();
+	return pause("Paused.");
+};
 
 function machContinue() {
+	api.show.placeFree();
 	dbgStatus("");
 	resume(true);
 }
@@ -315,8 +322,8 @@ function chooseClock(v) {
 	}
 	if (runState === "stepped" || runState === "jit")
 		resume(true); // stepping, the JIT from the page (virtual) or v86's own loop (real)
-	else if (!stepper || !stepper.way.hist.length)
-		clockGo(stepper); // nothing has run
+	else if (!stepper || (!stepper.way.hist.length && !stepper.behind()))
+		clockGo(stepper); // nothing has run (A3za: nor is a recorded run ahead)
 	updateDebugUi();
 	renderClock();
 }

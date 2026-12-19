@@ -56,6 +56,13 @@ function clockGo(st) {
 	const mips = clockMips();
 	if (st && !st.way.hist.length && mips && CLOCK.virtual && INPUT.settings) {
 		INPUT.settings.clock = String(mips);
+		// A3za: stepped back to there, the recorded run was another boot's
+		// (its checkpoints brought its clock back).
+		if (st.behind()) {
+			revBranch(st, "the clock was changed");
+			st.stepToEnd = false;
+			revReset("the clock was changed at the reset vector");
+		}
 	} else if (st) {
 		revBranch(st, "the clock was changed");
 		inputClock(st, mips, wayClock(st, mips));

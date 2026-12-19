@@ -37,7 +37,7 @@ import { srcOpen } from "./srcview.js";
 // fast as possible (Run to, counting): every FAST_VIEW_GAP_MS, or after
 // twice the drawing's time, so the drawing takes a third of the time at
 // most.
-const VIEW_GAP_MS = 200, FAST_VIEW_GAP_MS = 300;
+const VIEW_GAP_MS = 200, FAST_VIEW_GAP_MS = 300, PLACE_REFRESH_MS = 4000;
 let viewStepper = null, viewSteps = -1, viewAt = 0, viewCost = 0;
 let lastFrameScan = 0;
 function frameUpdate(fast = false) {
@@ -91,12 +91,34 @@ function afterStop() {
 	followEip();
 }
 
+// A3za: the place a bookmark was opened at stays in the Page tab while its
+// machine goes on by itself: a link boots its kernel too, which ran on to
+// its entry, and the tab followed EIP to 0x100000 under a note that said
+// "At N2 hello (EIP 0xf0fcc...)". Until the next run control (Pause, Step,
+// Continue, Run to, a step back, a Restore), another page or another tab.
+let place = null, placeDrawn = 0; // { st, page }; when the moving machine last drew it
+const placeHold = () => { place = { st: stepper, page: selectedPage }; };
+const placeFree = () => { place = null; };
+function placeHeld() {
+	if (place && (place.st !== stepper || place.page !== selectedPage || tab !== "page"))
+		place = null;
+	return !!place;
+}
+
 // While paused or stepping, the Page tab shows the page holding EIP.
 // moving: in slow motion (listingFollow may only move the mark).
 function followEip(moving = false) {
 	if (!stepper || runState === "jit")
 		return;
 	const phys = stepper.nextPhys();
+	if (placeHeld()) {
+		if (!moving || realNow() - placeDrawn >= PLACE_REFRESH_MS) {
+			placeDrawn = realNow();
+			inspect(); // the memory there changes
+		}
+		renderContext();
+		return;
+	}
 	if (phys >= 0 && phys < emuRam) {
 		const p = Math.floor(phys / PAGE);
 		if (p !== selectedPage) {
@@ -485,7 +507,7 @@ function renderCallStack(box, phys) {
 }
 
 // The page API's entries of this module (page.js).
-provide({ jumpTo, renderSymbols, unwindHere, insnStart, symButton, FRAME_METHODS, openFunction, afterStop });
+provide({ placeHold, placeFree, placeHeld, jumpTo, renderSymbols, unwindHere, insnStart, symButton, FRAME_METHODS, openFunction, afterStop });
 
 // For the tests: a stand-in for openFunction, which graph.js and
 // bookmarks.js call too (through the page API).

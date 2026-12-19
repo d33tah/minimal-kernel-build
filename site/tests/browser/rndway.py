@@ -51,7 +51,7 @@ from tests.browser.ways import Row, still
 # nothing of another run.)
 # (30092, A3y: keys typed after a step back, one step, a step back over it: the keys go in again where they were typed,
 # and the page foretold nothing until the run stopped "although it went another way: keys typed at 2,128,295".)
-SEEDS = [*range(20, 48), 23055, 25002, 29003, 30092]
+SEEDS = [*range(20, 48), 23055, 25002, 29003, 30092, 33076]
 SEEDS_DEBIAN = range(1, 3)
 # Instructions from each row to the end, in every stepped run of the minified
 # Linux on a virtual clock (on real time the timer interrupts between them
@@ -538,8 +538,8 @@ class Rnd(Row):
         page.wait_for_timeout(2000)
         self.marks.append((name, self.m.copy(), self.own))
         self.menu(False)
-        # (A running machine went on after the bookmark was saved: seed 4003 of A3l.)
-        self.shown_at[name] = self.box_time() if paused else None
+        # (A running machine went on after saving it: seed 4003 of A3l. One tied to a snapshot at its count has its time: 33076, A3z.)
+        self.shown_at[name] = self.shown_at.get(t) if not snap and (t := page.evaluate("MKB.BM.list.at(-1)?.t.snap")) else self.box_time() if paused else None
 
     def use_mark(self, k, secs):
         page = self.page

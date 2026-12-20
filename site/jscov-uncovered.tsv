@@ -310,7 +310,6 @@ replay.js	657-664	b51d8d03	sometimes: ran in runs 45328458253 and 45332459845, n
 replay.js	672	2e745bf3	replayStop with no replay running: its callers check replayActive() first
 replay.js	761	27bb20a4	Download run with no run: the button is disabled whenever runNow() would be null (runNowable)
 replay.js	781	98bdf0a1	the file input's change event with no file: Chromium fires change only when a file was picked
-replayset.js	77-82	fe5a5079	the settings of a replay whose boot this page refuses, put back: bmapply's ra_oldrec does it (a record of debian-6.1-686 at 32 MB made as an older page made it, and kernels.json's min_ram taken away so that only the boot itself refuses), and bmapply runs without coverage (Debian's boots under coverage are about 20 times slower)
 reverse.js	171	5ba9ecfb	a checkpoint due at the count of the last one: revTick runs before each slice and a slice runs at least one instruction
 reverse.js	192-195	f6423b37	v86's save_state() throwing while stepping: no device of the shipped machines throws
 reverse.js	216-218	89958298	the previous checkpoint's pack failing: the worker packs every state v86 writes

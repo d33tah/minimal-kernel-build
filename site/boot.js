@@ -12,16 +12,16 @@ import { wasmPatchError, setWasmPatchError, image, setStepper, setEmuReady, setR
 import { patchV86Wasm } from "./v86patch.js";
 import { Stepper } from "./stepper.js";
 import { graphReset } from "./graph.js";
-import { initrdNote, cmdlineForUrl } from "./symimport.js";
+import { initrdNote, cmdlineNow } from "./symimport.js";
 import { setFfActive, ffEnabled, ffNextBoot, ffTarget, jitDetInstall, ffRun, ffAbort, ffInfo } from "./fastforward.js";
 import { MEV } from "./memevents.js";
 import { varsTaskNow } from "./vartasks.js";
 import { setPageSnapView, setSnapDiff, renderSnapDiff } from "./snapdiff.js";
 import { snapReady, renderSnapshots } from "./snapshots.js";
 import { snapEntrySeen } from "./snaprecord.js";
-import { INPUT, inputBoot, replayActive, replayEndsBeforeEntry, runStatus, runLabel } from "./replay.js";
+import { INPUT, inputBoot, replayActive, replayLost, replayEndsBeforeEntry, runStatus, runLabel } from "./replay.js";
 import { rsBoot, rsRefused } from "./replayset.js";
-import { urlGet, urlSet, urlDelete, urlValues } from "./urlparams.js";
+import { urlGet, urlSet, urlValues } from "./urlparams.js";
 import { ram, checkImage, kernelEnd, decompressorPastRam, bootRamNeed, ramNoText, ramMenuFit, ramOfLoad } from "./header.js";
 import { setScanCopy, setAutoscan } from "./scan.js";
 import { computePageClasses, drawGrid } from "./memview.js";
@@ -96,13 +96,15 @@ function urlFollow() {
 		MHEAD.urlInitrd = null;
 		MHEAD.changed();
 	}
-	if (same && memSame && urlGet("initrd") === ird)
+	// A3za (bmrnd seed 19016): asked at every boot: a bookmark's Switch has
+	// named its kernel in the URL already, and a replay's ?cmdline= of the
+	// kernel before stayed next to it, for a reload to boot that one with.
+	const line = cmdlineNow(name, !!image.disk, booted.cmdline);
+	if (same && memSame && urlGet("initrd") === ird && urlGet("cmdline") === line)
 		return;
-	if (!same) {
+	if (!same)
 		urlSet("kernel", name);
-		if (!cmdlineForUrl(name, !!image.disk))
-			urlDelete("cmdline");
-	}
+	urlSet("cmdline", line);
 	if (!same || !memSame)
 		urlSet("mem", mem);
 	urlSet("initrd", ird);
@@ -131,6 +133,7 @@ function bootRefusal() {
 async function boot() {
 	if (!image)
 		return;
+	replayLost(image.from || image.name); // A3za: a replay this boot is not of (another kernel picked while its own was fetched)
 	rsBoot(); // a replay's settings: its own boot's only
 	const gen = ++bootGen;
 	stopDriver();

@@ -447,4 +447,249 @@ def dl_rebuilt_nofetch(browser, base, problems, r):
         ctx.close()
 
 
-DEADLINK_CASES = (dl_links, dl_bootearly, dl_heights)
+URL_JS = """() => ({ ...Object.fromEntries(new URLSearchParams(location.search)), hash: location.hash })"""
+BOOT_JS = """() => ({ name: MKB.image.name, initrd: MKB.booted.initrd ? MKB.booted.initrd.name : null, ram: MKB.emuRam, cmdline: MKB.booted.cmdline,
+  clock: document.getElementById('clock_mips').value, speed: MKB.prefSpeed, count: document.getElementById('count').checked,
+  rtc: new Date(MKB.GUEST.rtcStart).toISOString().slice(0, 10), seed: MKB.GUEST.seed, ff: MKB.booted.ff })"""
+TAB_Q = "kernel=hello&paused=1&mips=10&speed=1000"
+RUN_LINE = "nokaslr cryptomgr.notests a3za=run"
+DEF_LINE = "nokaslr cryptomgr.notests"
+OTHER = "minified-linux"
+
+
+def dl_urlline(browser, base, problems, r):
+    """A3za (bmrnd seed 19016): the URL names the machine that runs, so a
+    reload boots it again. A replay puts its run's ?cmdline= there; a Switch
+    (a bookmark's, or of the Snapshots tab), a link in the same tab or a
+    Kernel menu pick then boots another kernel with that kernel's own line.
+    After a bookmark's Switch the replay's ?cmdline= stayed next to the new
+    ?kernel=, and the reload booted debian-6.1-686-initrd without its "break".
+    Each way here, after a replay of a run with every setting changed (RAM,
+    clock, speed, count, ?rtc=, ?seed=, the command line): the machine has the
+    tab's settings and the kernel's own RAM, initrd and line, and a reload
+    gives the same one. Also the symbol "offset" field, a line typed over
+    ?cmdline=, the replay's kernel picked again, a line typed and carried to
+    another kernel, and the browser's Back, which brought back the URL of the
+    machine before."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        page = ctx.new_page()
+        ks = page.request.get(f"{base}/kernels.json").json()["kernels"]
+        own = {k["name"]: k for k in ks}
+        deb = "debian-6.1-686-initrd" if "debian-6.1-686-initrd" in own else None
+        marks = {}
+        for k in (OTHER, *([deb] if deb else [])):
+            opened(page, f"{base}/index.html?kernel={k}&paused=1&mips=10", k)
+            step_n(page, 700)
+            marks[k] = mark(page, "there " + k, k == OTHER)
+            bm_close_menu(page)
+        opened(page, f"{base}/index.html?kernel=hello&paused=1&mips=100&speed=100000&count=0&mem=4194304&rtc=2001-02-03T04:05:06Z&seed=9&cmdline="
+                     + RUN_LINE.replace(" ", "%20"), "hello")
+        step_n(page, 600)
+        run = mark(page, "A run", False)
+        href = {k: link_of(page, b) for k, b in marks.items()}
+
+        def state():
+            return page.evaluate(BOOT_JS)
+
+        def reload_same(what, url_line=None):
+            """The machine, then a reload: the same machine."""
+            page.wait_for_timeout(300)
+            was, q = state(), page.evaluate(URL_JS)
+            page.reload()
+            wait_for(lambda: page.evaluate("!!(window.MKB && MKB.stepper && MKB.emuReady && MKB.image && MKB.runState !== 'off')"), 300, 0.3)
+            now = state()
+            r[what] = {"machine": was, "url": q}
+            bad = {x: [was[x], now[x]] for x in was if was[x] != now[x]}
+            if bad:
+                problems.append(f"{what}: a reload of {q} changed {bad}")
+            if url_line is not None and q.get("cmdline") not in (None, url_line):
+                problems.append(f"{what}: the URL has ?cmdline={q['cmdline']!r}, the machine booted with {url_line!r}")
+
+        def replay():
+            """The tab at hello with its own settings, then the run replayed."""
+            opened(page, f"{base}/index.html?{TAB_Q}", "hello")
+            booted(page, lambda: click_row(page, run, "bmreplay"))
+            show_tab(page, "snapshots")
+            if not wait_for(lambda: page.inner_text("#run_status").startswith("Replay matched"), 120, 0.2):
+                problems.append(f"the replay: {page.inner_text('#run_status')[:200]!r}")
+
+        def expect(what, k):
+            """After the way: kernel k as a fresh boot in this tab has it."""
+            e, got = own[k], state()
+            want = {"name": k, "initrd": e["initrd"].split("/")[-1] if e.get("initrd") else None, "ram": e.get("ram", 2097152),
+                    "cmdline": e.get("cmdline", DEF_LINE), "clock": "10", "speed": "1000", "count": True, "rtc": "2026-01-01", "seed": 1}
+            bad = {x: [got[x], v] for x, v in want.items() if got[x] != v}
+            if bad:
+                problems.append(f"{what}: booted with {bad} (got, want)")
+            off = page.input_value("#sym_offset")
+            if off != "auto":
+                problems.append(f"{what}: the symbol offset field says {off!r} (want auto, nothing was typed there)")
+
+        # The replay itself, and a reload of it: the run's settings.
+        replay()
+        got = state()
+        want = {"cmdline": RUN_LINE, "ram": 4194304, "clock": "100", "speed": "100000", "count": False, "rtc": "2001-02-03", "seed": 9}
+        if any(got[x] != v for x, v in want.items()):
+            problems.append(f"the replay booted with {got} (want {want})")
+        reload_same("the replay")
+
+        def hash_link(k):
+            page.evaluate("(h) => { location.hash = h; }", href[k].split("#", 1)[1])
+
+        def snap_switch(k):
+            show_tab(page, "snapshots")
+            sel = f"#snapshots tr[data-id='{marks[k]['t']['snap']}'] button.snapswitch"
+            page.wait_for_selector(sel, timeout=20000)
+            page.click(sel)
+
+        ways = {"Switch": lambda k: click_row(page, marks[k], "bmswitch"),
+                "link opened": lambda k: page.goto(href[k].replace("#", "&paused=1&mips=10&speed=1000#", 1)),
+                "Kernel menu": lambda k: (show_tab(page, "machine"), page.select_option("#kernel", k)),
+                "snapshot's Switch": snap_switch}
+        todo = [(w, OTHER) for w in ways] + ([("Switch", deb), ("link opened", deb)] if deb else [])
+        for w, k in todo:
+            replay()
+            bm_close_menu(page)
+            page.evaluate("window.WAS = MKB.stepper")
+            ways[w](k)
+            page.wait_for_function("(n) => !!(window.MKB && MKB.stepper && MKB.stepper !== window.WAS && MKB.emuReady && MKB.image.name === n && "
+                                   "MKB.runState !== 'off' && !MKB.BM.pending)", arg=k, timeout=300000)
+            bm_close_menu(page)
+            expect(f"{w} to {k} after the replay", k)
+            reload_same(f"{w} to {k} after the replay", own[k].get("cmdline", DEF_LINE))
+            if (w, k) == ("Switch", OTHER):
+                # The replay's kernel again: its line, in the URL too.
+                show_tab(page, "machine")
+                booted(page, lambda: page.select_option("#kernel", "hello"))
+                reload_same("hello picked after that")
+        # The same tab without a reload between: there, and back to the replay's kernel.
+        replay()
+        show_tab(page, "machine")
+        booted(page, lambda: page.select_option("#kernel", OTHER))
+        booted(page, lambda: page.select_option("#kernel", "hello"))
+        reload_same(f"{OTHER}, then hello picked after the replay")
+        # The run's link by its hash only, over the replayed machine of the other kernel: the URL's kernel is the one that runs.
+        replay()
+        booted(page, lambda: click_row(page, marks[OTHER], "bmswitch"))
+        wait_for(lambda: page.evaluate("!MKB.BM.pending"), 60)
+        bm_close_menu(page)
+        page.evaluate("window.WAS = MKB.stepper")
+        hash_link(OTHER)
+        page.wait_for_timeout(2000)
+        if page.evaluate("MKB.stepper !== window.WAS"):
+            problems.append(f"the #bm= of a bookmark of {OTHER}, which runs, booted again")
+        reload_same("a link's #bm= after the Switch", DEF_LINE)
+        # Another line typed over the replay's, and Boot.
+        replay()
+        show_tab(page, "machine")
+        page.fill("#cmdline", "nokaslr typed=1")
+        booted(page, lambda: page.click("#boot"))
+        if state()["cmdline"] != "nokaslr typed=1":
+            problems.append(f"a line typed and Boot: the machine has {state()['cmdline']!r}")
+        reload_same("a line typed after the replay, Boot", "nokaslr typed=1")
+        # (It is remembered for hello in this browser: the next checks are in another one.)
+    finally:
+        ctx.close()
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        page = ctx.new_page()
+        # A line typed, then another kernel picked: that one boots with it (nothing remembered for it), and so does its reload.
+        opened(page, f"{base}/index.html?{TAB_Q}", "hello")
+        show_tab(page, "machine")
+        page.fill("#cmdline", "nokaslr typed=2")
+        booted(page, lambda: page.select_option("#kernel", OTHER))
+        reload_same("a line typed, another kernel picked")
+        # Its own line typed there, and the kernel picked again without a Boot between: the last one typed.
+        show_tab(page, "machine")
+        page.fill("#cmdline", "nokaslr typed=4")
+        booted(page, lambda: page.select_option("#kernel", "hello"))
+        booted(page, lambda: page.select_option("#kernel", OTHER))
+        if state()["cmdline"] != "nokaslr typed=4":
+            problems.append(f"{OTHER} picked again after its line was typed: booted with {state()['cmdline']!r} (want 'nokaslr typed=4')")
+        reload_same("picked again with its typed line")
+    finally:
+        ctx.close()
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        # Back: the page's earlier views, the same machine. Its URL is the machine's, not that of the view's time.
+        page = ctx.new_page()
+        opened(page, f"{base}/index.html?{TAB_Q}", "hello")
+        step_n(page, 600)
+        at = mark(page, "here", False)
+        n0 = page.evaluate("history.length")
+        click_row(page, at, "bmgo")
+        wait_for(lambda: page.evaluate("MKB.tab") == "page", 20)
+        bm_close_menu(page)
+        r["Back: entries added"] = page.evaluate("history.length") - n0
+        show_tab(page, "machine")
+        page.select_option("#memory", "4194304")
+        page.fill("#cmdline", "nokaslr typed=3")
+        booted(page, lambda: page.select_option("#kernel", OTHER))
+        show_tab(page, "machine")
+        page.select_option("#clock_mips", "1000")
+        page.wait_for_timeout(300)
+        q = page.evaluate(URL_JS)
+        for way in ("Back", "Forward", "Back, the button"):
+            # (The button is in the menu.)
+            page.go_back() if way == "Back" else page.go_forward() if way == "Forward" else page.evaluate("document.getElementById('nav_back').click()")
+            page.wait_for_timeout(800)
+            now = page.evaluate(URL_JS)
+            bad = {x: [q.get(x), now.get(x)] for x in {*q, *now} - {"hash"} if q.get(x) != now.get(x)}
+            if bad:
+                problems.append(f"{way}: the URL's {bad} changed (before, after), and {state()['name']} runs on")
+        reload_same("a reload after Back")
+    finally:
+        ctx.close()
+
+
+def dl_replaylost(browser, base, problems, r):
+    """A3za: a Replay that boots nothing. Over the minified Linux, the Replay of a run of hello whose bzImage cannot be
+    fetched left the URL naming hello with the run's settings (a reload booted it), the status line at "Fetching ...",
+    the controls at the run's, and the run waiting for the next boot of any kernel. And one whose fetch is overtaken by
+    another kernel picked: that kernel was booted with the run's settings, as its replay."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        page = ctx.new_page()
+        opened(page, f"{base}/index.html?kernel=hello&paused=1&mips=100&speed=100000&count=0&mem=4194304&seed=9&cmdline=nokaslr%20a3za=run", "hello")
+        step_n(page, 600)
+        run = mark(page, "A run", False)
+        held = []
+        for what in ("not fetched", "overtaken"):
+            opened(page, f"{base}/index.html?kernel={OTHER}&paused=1&mips=10&speed=1000", OTHER)
+            was, q = page.evaluate(BOOT_JS), page.evaluate(URL_JS)
+            ctx.route("**/kernels/hello/bzImage*", lambda route: route.abort() if what == "not fetched" else held.append(route))
+            click_row(page, run, "bmreplay")
+            want = was
+            if what == "not fetched":
+                wait_for(lambda: "failed" in status(page), 30)
+                page.wait_for_timeout(300)
+                now, line = page.evaluate(URL_JS), page.text_content("#status") or ""
+                bad = {x: [q.get(x), now.get(x)] for x in {*q, *now} - {"hash"} if q.get(x) != now.get(x)}
+                r[what] = [status(page), line, now]
+                if bad or "failed" not in line or f"Running {OTHER}" not in line:
+                    problems.append(f"a Replay whose kernel was not fetched: the URL's {bad} changed, the status line says {line!r}")
+                if page.evaluate(BOOT_JS) != was or page.input_value("#cmdline") != was["cmdline"]:
+                    problems.append(f"a Replay whose kernel was not fetched: the controls {page.evaluate(BOOT_JS)}, before {was}")
+            bm_close_menu(page)
+            show_tab(page, "machine")
+            booted(page, lambda: page.select_option("#kernel", "hello-os"))
+            page.wait_for_timeout(1000)
+            now, said = page.evaluate(BOOT_JS), page.evaluate("MKB.INPUT.replay ? 'a replay' : 'no replay'")
+            want = {**was, "name": "hello-os"}
+            r[what + ", then hello-os"] = [now, said]
+            if now != want or said != "no replay":
+                problems.append(f"{what}: hello-os picked after that booted as {now}, {said} (want {want}, no replay)")
+            show_tab(page, "snapshots")
+            if "running" in (page.get_attribute("#run_status", "class") or "") or "to replay it" in page.inner_text("#run_status"):
+                problems.append(f"{what}: hello-os runs, and the replay's status says {page.inner_text('#run_status')!r}")
+            ctx.unroute("**/kernels/hello/bzImage*")  # (it lets a held fetch go)
+            page.reload()
+            wait_for(lambda: page.evaluate("!!(window.MKB && MKB.stepper && MKB.emuReady && MKB.runState !== 'off')"), 60, 0.3)
+            if page.evaluate(BOOT_JS) != now:
+                problems.append(f"{what}: hello-os, then a reload: {page.evaluate(BOOT_JS)} (want {now})")
+    finally:
+        ctx.close()
+
+
+DEADLINK_CASES = (dl_links, dl_bootearly, dl_heights, dl_urlline, dl_replaylost)

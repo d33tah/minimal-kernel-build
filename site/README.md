@@ -716,7 +716,12 @@ as a colour emoji (also checked once in Firefox and WebKit):
   follows the kernel that boots (a Kernel menu pick, a Switch, a replay:
   `?kernel=` and `?mem=`), so a reload boots it again; a bzImage from disk
   is not kept after a reload, and the page then says which kernel it
-  booted instead (A3p).
+  booted instead (A3p). `?cmdline=` is there only while it is the line of the
+  kernel that runs (a replay's, the URL's own, or one typed for another
+  kernel and carried along), and Back keeps the query of the machine that
+  runs (A3za, suite bmapply's dl_urlline). A Replay whose kernel cannot be
+  fetched, or is overtaken by another kernel picked, puts back the URL and
+  the controls it had set, and no later boot replays it (dl_replaylost).
 
 - **Memory.** The region bars and one square per 4 KiB page of guest RAM,
   coloured by region (IVT/BDA/EBDA, real-mode setup and command line, VGA
@@ -4042,7 +4047,10 @@ back from the JIT's end nothing is foretold. Another clock picked there, or
 keys typed, go in where the machine stands, also where the JIT ran the part
 ahead (A3za: there Continue and Step went along the recorded run first, at its
 old clock, under the menu's new one). Back at the reset vector the clock
-picked is the boot's. A recorded prompt or end stops
+picked is the boot's. Behind a recorded end the machine is then stepped,
+also with the count off, because the JIT does not see the stages up to an
+end: the menu says "full (stepped)" and the notice "and it is stepped"
+(bmtie's bt_jitclock compares both with what Continue ran). A recorded prompt or end stops
 Continue and Step there. (Debian's prompt did not where the JIT had run up to
 it: Debian+initrd 1,000 instructions back, Debian clang 200,000 back.) A
 replay paused before the kernel entry goes on with the fast-forward.

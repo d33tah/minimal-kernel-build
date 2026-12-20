@@ -407,6 +407,30 @@ const CMDLINE_KEY = "mkb-cmdline-";
 let cmdlineFromUrl = null;
 const setCmdlineFromUrl = (line, kernel, disk = false) => { cmdlineFromUrl = line === null ? null : { kernel, line, disk }; };
 const cmdlineForUrl = (kernel, disk = false) => !!cmdlineFromUrl && (cmdlineFromUrl.kernel === kernel || (disk && cmdlineFromUrl.disk));
+// A3za: line is kernel's now (typed, or booted): the ?cmdline= for the URL, or
+// null where a reload gives that line by itself (remembered, or the kernel's
+// own). Typed over the URL's line, it is that kernel's from here.
+function cmdlineNow(kernel, disk, line) {
+	if (!cmdlineForUrl(kernel, disk))
+		return null;
+	if (cmdlineFromUrl.kernel === kernel)
+		cmdlineFromUrl.line = line;
+	return line;
+}
+// A3za: a replay's line for its kernel, in the field and for the URL. Returns
+// what takes it back where the replay does not start (field: the field too).
+function cmdlineLend(line, kernel) {
+	const was = cmdlineFromUrl, shown = cmdline();
+	setCmdlineFromUrl(line, kernel);
+	setCmdline(line);
+	const lent = cmdlineFromUrl;
+	return (field) => {
+		if (cmdlineFromUrl === lent)
+			cmdlineFromUrl = was;
+		if (field)
+			setCmdline(shown);
+	};
+}
 
 async function restoreCmdline() {
 	if (image && cmdlineForUrl(image.from || image.name, !!image.disk)) {
@@ -426,6 +450,8 @@ async function restoreCmdline() {
 		setCmdline(v);
 	else if (!MSET.cmdlineTyped)
 		setCmdline(defaultCmdline());
+	else if (image && !image.disk) // A3za: kept for this kernel, and said in the URL (a reload booted its own line)
+		setCmdlineFromUrl(cmdline(), image.from || image.name);
 }
 
 // The command line a kernel starts with when nothing is remembered and
@@ -439,6 +465,8 @@ function defaultCmdline() {
 }
 
 async function saveCmdline() {
+	if (image)
+		cmdlineNow(image.from || image.name, !!image.disk, cmdline());
 	try {
 		const key = await imageKey();
 		if (key)
@@ -661,5 +689,5 @@ function initImport() {
 }
 
 export { MAP_KEY, parseSymbolFile, applySymbols, showImported, restoreImported, forgetImported, CMDLINE_KEY,
-	setCmdlineFromUrl, cmdlineForUrl, restoreCmdline, defaultCmdline, initrdNote, gunzip, analyzeInitrd,
+	setCmdlineFromUrl, cmdlineForUrl, cmdlineNow, cmdlineLend, restoreCmdline, defaultCmdline, initrdNote, gunzip, analyzeInitrd,
 	ramForInitrd, initImport, initrdPicked, initrdClear, cmdlineInput, cmdlineKey, saveCmdline, symfilePicked };

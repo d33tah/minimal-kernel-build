@@ -57,7 +57,7 @@ import { checkUrlAst, unusedAllow } from "./urlcheck-ast.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const OWN = "urlparams.js";
-const API = ["urlGet", "urlHas", "urlSet", "urlDelete", "urlValues", "urlSetMany", "urlSaved", "urlRestore"];
+const API = ["urlGet", "urlHas", "urlSet", "urlDelete", "urlValues", "urlSetMany", "urlSaved", "urlRestore", "urlPin", "urlKeep"];
 const CALL = /\b(urlGet|urlHas|urlSet|urlDelete)\(\s*([^,)\s]+)/g;
 const VALUES = /\burlValues\(/g;
 const BULK = /\b(urlSetMany|urlRestore)\(/g;

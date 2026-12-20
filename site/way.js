@@ -519,7 +519,9 @@ function wayPending(st) {
 		return null;
 	const entry = last.kind === "ff" && (ffActive || plan.ff);
 	if (clockPicked() && !wayPast(run) && !(undo && undo.was.mips === api.machine.clockMips()))
-		return { why: "clock", entry, text: "the clock changes to " + clockName(MSET.clock) };
+		return { why: "clock", entry, text: "the clock changes to " + clockName(MSET.clock) +
+			// A3za: after the JIT, for an end recorded ahead (wayFull, also with the count off) or at a slower speed.
+			(next === "step" && last.kind === "jit" ? ", and it is stepped" : "") };
 	if (keys)
 		return keys;
 	const t = entry ? (next === w.boot ? null : { why: next }) : plan.again === "stop" ? null :

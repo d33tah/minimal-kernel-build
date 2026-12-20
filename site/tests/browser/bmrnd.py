@@ -50,7 +50,9 @@ from tests.browser.rndops import initrd_file
 # the open menu over the tab bar, and the check after it clicked the Machine tab under the menu for 30 s (test fixed:
 # the check closes the menu first, as a person does after reading the note; a refused Switch keeps its note so too).
 # Where the site has no build kits (CI) its rebuild is another op.
-SEEDS = (1, 2, 3, 15010)
+# A3za, 19016: a replay, then a bookmark's Switch to debian-6.1-686-initrd, then a reload: the replay's ?cmdline= had
+# stayed in the URL and the reload booted with it (page fixed; by hand: bmdeadlink.py dl_urlline).
+SEEDS = (1, 2, 3, 15010, 19016)
 SMALL = ("hello", "hello-os", "minified-linux")
 DEB_I = "debian-6.1-686-initrd"
 VIEWS = (("390x844", PHONE), ("844x390", dict(viewport={"width": 844, "height": 390}, device_scale_factor=2, is_mobile=True, has_touch=True)),

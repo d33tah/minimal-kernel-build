@@ -125,6 +125,9 @@ function loadFailed(entry, e) {
 	loadFail = { n: loadFail.n + 1, why: "loading " + entry.name + " failed: " + ((e && e.message) || e) };
 	if (image)
 		setSettings({ kernel: image.name });
+	// (A Replay's, whose reason is in the Snapshots tab, left "Fetching ..." here; a pick and a Switch write theirs over it.)
+	const runs = runningSay();
+	setStatus(runs ? "L" + loadFail.why.slice(1) + ". " + runs : String(e));
 	throw e;
 }
 
@@ -151,13 +154,11 @@ function linkLineDone() {
 		setStatus(runningSay());
 }
 
-// The URL's kernel (a link's, the first one) that could not be loaded: why,
-// and what runs on. The RAM menu had the size it would have booted with.
-function urlLoadFailed(e) {
-	const runs = runningSay();
-	if (runs)
+// The URL's kernel (a link's, the first one) that could not be loaded
+// (loadFailed says why). The RAM menu had the size it would have booted with.
+function urlLoadFailed() {
+	if (runningSay())
 		setSettings({ ram: String(emuRam) });
-	setStatus(runs ? "L" + loadFail.why.slice(1) + ". " + runs : String(e));
 }
 
 // entry's own initrd, fetched (step: the load's), as the initrd.

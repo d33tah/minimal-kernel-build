@@ -328,9 +328,17 @@ def bt_jitclock(browser, base, problems, r):
                 got = page.evaluate(CLOCK_JS)
                 if got[0] != at + 100 or got[1] != 1000:
                     problems.append(f"{what}: at {at:,} with 1000/µs picked, Step 100 went to {got[0]:,} at {got[1]}/µs (want {at + 100:,} at 1000/µs)")
+            # What the speed menu says full speed does, and what Continue then ran (the way's stretches from there).
+            label = page.evaluate("document.querySelector('#dbg_speed option[value=full]').textContent")
             to_end(page)
             end, mips, said = page.evaluate(CLOCK_JS)
-            r[what] = {"back at": at, "told": told[:160], "end": end, "mips": mips, "said": said[:160]}
+            ran = page.evaluate("(n) => MKB.stepper.way.hist.filter((e) => e.at >= n && e.kind !== 'stop').map((e) => e.kind)", at)
+            r[what] = {"back at": at, "told": told[:160], "end": end, "mips": mips, "said": said[:160], "menu": label, "ran": ran}
+            want = ["jit"] if not at else [] if "no pick" in what else ["step"]
+            if ran != want or label != ("full (JIT)" if want != ["step"] else "full (stepped)"):
+                problems.append(f"{what}: the speed menu says {label!r}, and the machine ran {ran} from {at:,} (want {want})")
+            if what in ("back 1,000", "back to 0") and (", and it is stepped." in told) != (want == ["step"]):
+                problems.append(f"{what}: the notice says {told[:300]!r} (want it to say whether it is stepped)")
             if "no pick" in what:
                 if end != slow or mips != 10:
                     problems.append(f"{what}: the recorded run ended at {slow:,}, again at {end:,} ({mips}/µs)")
@@ -459,11 +467,13 @@ def bt_nofetch(browser, base, problems, r):
                 f = file_of(base, f"kernels/{MINI}/bzImage", "mini.bin")
                 booted(page, lambda: page.set_input_files("#file", f))
                 pause(page)
-                page.evaluate("history.replaceState(history.state, '', location.pathname + '?kernel=hello&paused=1&mips=10')")
             ctx.route("**/kernels/hello/bzImage*", lambda route: route.abort())
             if over:
                 before = page.evaluate("[MKB.image.name, MKB.emuRam]")
-                page.evaluate("(h) => { location.hash = h; }", href.split("#", 1)[1])
+                # (A URL of hello with the link's #bm= over mini.bin, in one write: the page itself names the machine that runs,
+                # also after a query written behind its back or a Back, nav.js navOnPop.)
+                page.evaluate("(h) => { history.replaceState(history.state, '', location.pathname + '?kernel=hello&paused=1&mips=10#' + h); "
+                              "window.dispatchEvent(new HashChangeEvent('hashchange')); }", href.split("#", 1)[1])
             else:
                 page.goto(href)
             ok = wait_for(lambda: page.evaluate("!!(window.MKB && MKB.kernels.length && !MKB.BM.pending)") and "was not opened" in status(page), 20, 0.2)

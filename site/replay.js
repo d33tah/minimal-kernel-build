@@ -37,17 +37,16 @@ import { VERSION, statusInView } from "./util.js";
 import { controller } from "./ui.jsx";
 import { emulator, stepper, runState, image, booted, emuRam, prefSpeed, startPaused, kernels, setPrefSpeed,
 	setStartPaused, setCounting, noDebugger, api, provide } from "./page.js";
-import { setCmdlineFromUrl } from "./symimport.js";
+import { cmdlineLend } from "./symimport.js";
 import { ffEnabled, ffOnTheWay, setFfNext, ffLost } from "./fastforward.js";
 import { v86ResetHidden } from "./cpustate.js";
-import { rsBefore, rsHold } from "./replayset.js";
-import { urlGet, urlSet } from "./urlparams.js";
+import { rsBefore, rsHold, rsRefused } from "./replayset.js";
+import { urlGet, urlSetMany, urlSaved, urlRestore } from "./urlparams.js";
 import { wayRecord, wayReplayed, wayReplayLeft, wayCountable, wayClock, wayPlanned, wayStopped, isWay, wayBox } from "./way.js";
 import { keyIsBytes, rdListed, rdMachine, rdWant, rdBootOf, rdSwitchBoot, rdOfRun, rdRunNo, rdRunRamSay } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
-import { showHeader } from "./header.js";
 import { imageLabel } from "./buildmap.js";
-import { MSET, CLOCKS, SPEEDS, setSettings, setCmdline, addRam, setGuestKeys } from "./machtab.js";
+import { MSET, CLOCKS, SPEEDS, setSettings, addRam, setGuestKeys } from "./machtab.js";
 
 const RUN_FORMAT = "mkb-run";
 // 2: the gen-v86.sh build of v86 (R4) and its resets in the log. Its JIT
@@ -63,7 +62,7 @@ const INPUT = {
 	settings: null,  // the boot settings of this run
 	send: null,      // the PS/2 controller's own kbd_send_code
 	replay: null,    // { run, i, mode, late: [], ignored, done, ok, why }
-	next: null,      // a run to replay on the next boot
+	next: null,      // a run to replay on the next boot, if that is nextOf.kernel's (replayLost)
 	redo: [],        // R2: entries after the count stepped back to, going in again at their counts
 };
 
@@ -558,49 +557,50 @@ async function replayRun(run) {
 			runStatus("Cannot replay: " + why + ".", "error");
 		return RUN.status;
 	}
-	const entry = replayEntry(run);
-	const same = replaySame(run);
+	const entry = replayEntry(run), same = replaySame(run);
 	// The settings go into the URL (?rtc=, ?seed=, ?panicbudget= are read at boot) and the controls, for its
 	// boot and a reload of it only (replayset.js; A3q: its fast-forward and command line).
-	const was = rsBefore();
+	const was = rsBefore(), url = urlSaved();
 	// A3p: the kernel it boots (?kernel=mini.bin while minified-linux ran).
 	const boots = same ? image.from || image.name : entry.name;
-	urlSet("kernel", boots);
-	urlSet("mem", run.ram);
-	urlSet("mips", run.clock);
-	urlSet("speed", run.speed);
-	urlSet("count", run.count ? "1" : "0");
-	urlSet("rtc", run.rtc);
-	urlSet("seed", run.seed);
-	urlSet("paused", run.paused ? "1" : null);
-	urlSet("panicbudget", run.panicbudget);
-	urlSet("cmdline", run.cmdline);
+	urlSetMany({ kernel: boots, mem: run.ram, mips: run.clock, speed: run.speed, count: run.count ? "1" : "0", rtc: run.rtc, seed: run.seed,
+		paused: run.paused ? "1" : null, panicbudget: run.panicbudget, cmdline: run.cmdline });
 	const ff = !(run.fastforward === false || replayNoFf(run));
 	setFfNext(ff);
 	setSettings({ clock: run.clock, count: !!run.count });
 	setPrefSpeed(SPEEDS.some(([v]) => v === run.speed) ? run.speed : prefSpeed);
 	setStartPaused(!!run.paused);
-	setCmdlineFromUrl(run.cmdline, boots);
-	setCmdline(run.cmdline);
-	const mem = String(run.ram);
+	// A3o: with the kernel's own initrd or none, as the run was made.
+	const mem = String(run.ram), want = entry ? rdWant(rdOfRun(run), entry) : "keep";
 	addRam(mem);
 	rsHold(was, ff);
-	INPUT.next = run;
+	Object.assign(INPUT, { next: run, nextOf: { kernel: boots, unlend: cmdlineLend(run.cmdline, boots) } });
 	runStatus("Booting " + replayBoots(run) + " to replay it...", "running");
-	// A3o: with the kernel's own initrd or none, as the run was made.
-	const want = entry ? rdWant(rdOfRun(run), entry) : "keep";
-	if (same && want !== "keep")
-		await api.machine.bootWithInitrd(entry, want, mem);
-	else if (same) {
-		setSettings({ ram: mem });
-		showHeader();
-		api.memory.drawMaps();
-		await api.machine.boot();
-	} else {
-		setSettings({ kernel: entry.name });
-		await api.machine.loadKernel(entry, mem, want);
+	try {
+		if (same)
+			await api.machine.bootWithInitrd(entry, want, mem);
+		else {
+			setSettings({ kernel: entry.name });
+			await api.machine.loadKernel(entry, mem, want);
+		}
+	} catch (e) { // (A3za: a file not fetched; the machine runs on, and its URL is back.)
+		replayLost(null);
+		urlRestore(url);
+		throw e;
 	}
 	return "";
+}
+
+// A3za: the run to replay does not boot: its kernel was not fetched (kernel null), or another one boots instead (boot.js).
+// What it set goes back (the next boot of any kernel replayed it, and a reload booted its kernel).
+function replayLost(kernel) {
+	if (!INPUT.next || INPUT.nextOf.kernel === kernel)
+		return;
+	INPUT.next = null;
+	rsRefused();
+	INPUT.nextOf.unlend(kernel === null);
+	if (kernel)
+		runStatus("The replay did not start: " + kernel + " was booted instead.", "error");
 }
 
 // The replay went past its run's end: compare with what was recorded.
@@ -795,6 +795,6 @@ const initReplay = () => renderRunInfo();
 
 provide({ runInputs, inputsAhead, inputsWaiting, replayActive, replayKind });
 
-export { INPUT, replayActive, inputRedo, inputRewind, inputFlush, inputRoom, inputMark, inputClock, runStopped,
+export { INPUT, replayActive, replayLost, inputRedo, inputRewind, inputFlush, inputRoom, inputMark, inputClock, runStopped,
 	inputTaint, inputReset, inputRestore, inputBoot, inputPatch, inputPatchHere, runScreenHash, runNow, runEnd, runCheck, replayWhy, replayRun, replayBoots, replayFinish,
 	replayEndsBeforeEntry, replayStop, replayAfterStop, runStatus, runLabel, initReplay, RUN, downloadRun, replayNow, replayFile };

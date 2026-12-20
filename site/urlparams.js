@@ -47,9 +47,10 @@ const URL_PARAMS = Object.freeze({
 
 // Modules that write several parameters by a list (urlSetMany) or put back a
 // query saved before (urlRestore), and the scopes they may write that way:
-// replayset.js puts back what a replay replaced, bookmarks.js the URL of
-// before a switch whose kernel did not load.
-const URL_BULK_WRITERS = Object.freeze({ "replayset.js": ["tab", "load"], "bookmarks.js": ["machine", "jump"] });
+// replay.js sets its run's settings, replayset.js puts back what they
+// replaced, bookmarks.js and replay.js the URL of before a switch or a
+// replay whose kernel did not load.
+const URL_BULK_WRITERS = Object.freeze({ "replay.js": ["machine", "tab", "load"], "replayset.js": ["tab", "load"], "bookmarks.js": ["machine", "jump"] });
 
 // (The names are checked against URL_PARAMS by check-urlparams.mjs, before
 // the page runs.)
@@ -62,6 +63,17 @@ function urlPut(p, name, value) {
 }
 function urlWrite(p) {
 	history.replaceState(history.state, "", "?" + p.toString() + location.hash);
+	urlPin();
+}
+
+// A3za: the query as this page last had it. A history entry keeps the query
+// of its own time, and Back to it (nav.js) brought that back over the machine
+// that runs: a reload, or a link's #bm=, then booted the kernel of before.
+let pinned = null;
+const urlPin = () => { pinned = location.search; };
+function urlKeep() {
+	if (location.search !== pinned)
+		urlRestore(pinned);
 }
 
 // The value of ?name= (a string), or null.
@@ -95,6 +107,7 @@ function urlSetMany(values) {
 const urlSaved = () => location.search;
 function urlRestore(saved) {
 	history.replaceState(history.state, "", (saved || "?") + location.hash);
+	urlPin();
 }
 
-export { URL_SCOPES, URL_PARAMS, URL_BULK_WRITERS, urlGet, urlHas, urlSet, urlDelete, urlValues, urlSetMany, urlSaved, urlRestore };
+export { URL_SCOPES, URL_PARAMS, URL_BULK_WRITERS, urlGet, urlHas, urlSet, urlDelete, urlValues, urlSetMany, urlSaved, urlRestore, urlPin, urlKeep };

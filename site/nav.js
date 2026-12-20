@@ -19,6 +19,7 @@ import { drawGrid } from "./memview.js";
 import { navScrollWant, listingLineAt, setNavScrollWant, setLive, listingEl } from "./listing.js";
 import { TAB_LOOK, navHashNow, setHashOwn, showTab, writeHash } from "./tabs.jsx";
 import { SRCV, srcOpen, srcShow } from "./srcview.js";
+import { urlPin, urlKeep } from "./urlparams.js";
 
 // ---- jump history ---------------------------------------------------------
 
@@ -170,6 +171,7 @@ function navRestore(v) {
 
 function navOnPop(ev) {
 	const s = ev.state;
+	urlKeep(); // the machine runs on: its query, not the entry's
 	// An entry of an earlier load of the page: its views are gone.
 	if (!s || s.id !== NAV_ID || !navList.length)
 		return;
@@ -201,6 +203,7 @@ function initNav() {
 	// navRestore sets the window's scroll with the rest of the view; the
 	// browser's own restore would come after it.
 	history.scrollRestoration = "manual";
+	urlPin();
 	window.addEventListener("popstate", navOnPop);
 	$("nav_back").addEventListener("click", () => navAt > 0 && history.back());
 	$("nav_fwd").addEventListener("click", () => navAt < navList.length - 1 && history.forward());

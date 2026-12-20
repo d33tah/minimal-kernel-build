@@ -192,6 +192,55 @@ def jitrev_run(browser, base, shots, name, scheme, phone, past, k):
     return problems, r
 
 
+# A3za (CI run 50628002676, at 2,520,692,931: "irq0 5722 vs the run 5723"):
+# v86 runs the timers where a slice of the JIT ends. A slice that ends on
+# the instruction after an sti, with the timer due, is left with its
+# interrupt taken: the pause has the handler's first instruction. Step back
+# 1 lands on the sti, and Step from there asked the JIT for one instruction,
+# which ended one further on as a slice cut short, without the timers.
+# The hook presses Pause at the end of the first such slice (the interrupted
+# address, on the stack, comes after an sti and a 2-byte mov); the run
+# repeats, so it is 2,520,692,931 each time.
+JITREV_STI_IRQ_JS = """() => { const orig = MKB.jitChunk; window.stiIrq = null;
+  MKB.jitChunk = function (st, ...a) { const irq0 = st.irq0, ran = orig.call(this, st, ...a), c = st.cpu, K = 0xC0000000;
+    const read = (v, n) => Array.from(MKB.emulator.read_memory(v - K, n)), esp = c.reg32[4] >>> 0;
+    if (window.stiIrq || !ran || st.irq0 === irq0 || (c.get_eflags() & 0x200) || esp < K) return ran;
+    const at = read(esp, 4).reduce((v, x, i) => v + x * 2 ** (8 * i), 0), op = at > K ? read(at - 3, 3) : [];
+    if (op[0] === 0xFB && (op[1] === 0x89 || op[1] === 0x8B)) {
+      window.stiIrq = { steps: st.steps, at, op }; document.getElementById('dbg_pause').click(); }
+    return ran; }; }"""
+
+
+def jitrev_sti_irq(browser, base):
+    """Step back 1 and Step again at a pause where the timer's interrupt came
+    in right after an sti's step: the machine is the paused one."""
+    problems, r = [], {}
+    tag = "jitrev sti, irq"
+    ctx = browser.new_context(viewport={"width": 1280, "height": 1000})
+    page = ctx.new_page()
+    try:
+        page.goto(f"{base}/index.html?kernel=debian-6.1-686&speed=full&count=0&mips=10&revjitk=40000000", timeout=180000)
+        page.wait_for_function("typeof window.MKB?.stepper !== 'undefined' && !!MKB.stepper && MKB.runState === 'jit'", timeout=300000)
+        page.evaluate(JITREV_STI_IRQ_JS)
+        if not wait_for(lambda: page.evaluate("!!window.stiIrq && MKB.runState === 'paused'"), 600, 0.2):
+            return [f"{tag}: no slice ended there: {page.evaluate('[MKB.stepper.steps, MKB.runState]')} (test setup)"], r
+        sn = page.evaluate(REV_STATE_JS)
+        r["pause"] = page.evaluate("window.stiIrq")
+        s1 = jitrev_back(page, False, "#dbg_back", None, tag, problems, r, "back 1")
+        if r["pause"]["steps"] != sn["steps"] or JITREV_STI_NOTE not in r["back 1"]["status"] or s1["steps"] != sn["steps"] - 2:
+            problems.append(f"{tag}: not paused after an sti's step: {r} (test setup)")
+        page.click("#dbg_step")
+        wait_for(lambda: page.evaluate("MKB.stepper.steps") == sn["steps"] and page.evaluate("!MKB.REV.busy && MKB.runState === 'paused'"), 60, 0.1)
+        fn = page.evaluate(REV_STATE_JS)
+        r["step"] = page.inner_text("#dbg_status")[:300]
+        for key in REV_SAME:
+            if fn[key] != sn[key]:
+                problems.append(f"{tag}: Step back 1 and Step to the pause {sn['steps']:,}: {key} {str(fn[key])[:120]} vs the run {str(sn[key])[:120]}")
+    finally:
+        ctx.close()
+    return problems, r
+
+
 def jitrev_case(browser, base, shots, entries):
     out = []
     only = os.environ.get("MKB_JITREV_ONLY")
@@ -202,6 +251,10 @@ def jitrev_case(browser, base, shots, entries):
         problems, r = snapdiff_guard(jitrev_run, browser, base, shots, name, scheme, phone, past, k)
         out.append(report("jitrev", problems, r, kernel=name, scheme=scheme, width=390 if phone else 1280,
                           seconds=round(time.monotonic() - t0)))
+    if "debian-6.1-686" in entries and (not only or "sti" in only.split(",")):
+        t0 = time.monotonic()
+        problems, r = snapdiff_guard(jitrev_sti_irq, browser, base)
+        out.append(report("jitrev", problems, r, case="sti_irq", seconds=round(time.monotonic() - t0)))
     return any(out)
 
 

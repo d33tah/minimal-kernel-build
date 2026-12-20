@@ -11,6 +11,8 @@ import pathlib
 import tempfile
 import time
 
+from playwright.sync_api import Error as PlaywrightError
+
 from tests.browser.bookmarks import BM_STORAGE_JS
 from tests.browser.common import BM_NOTE_JS, bm_open_list, bm_state, show_tab, snap_click, snap_rows, wait_for
 from tests.browser.hprun import MINI
@@ -55,7 +57,11 @@ def opened(page, url, kernel):
 def pause(page):
     show_tab(page, "machine")
     if page.is_enabled("#dbg_pause"):
-        page.click("#dbg_pause")
+        try:
+            page.click("#dbg_pause", timeout=5000)
+        except PlaywrightError:  # the machine ended between the two: the button is disabled, nothing to pause
+            if page.is_enabled("#dbg_pause"):
+                raise
     still(page)
 
 

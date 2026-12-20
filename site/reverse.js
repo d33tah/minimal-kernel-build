@@ -600,10 +600,21 @@ function revStepTo(target, what) {
 		const from = st.steps, to = Math.min(target, st.ahead, st.stopAhead());
 		if (to <= from)
 			return what + ": nothing ahead";
-		const cp = revFind(to);
-		await revRestore(st, cp, Math.max(st.ahead, from));
+		const tip = Math.max(st.ahead, from);
+		let cp = revFind(to);
+		await revRestore(st, cp, tip);
+		let f = await revForward(st, to, null, what);
+		// A3za: to is inside an sti's step, which ends one further on. The
+		// JIT was stopped in a slice there and ran no timers: where the run's
+		// slice ended there, it did (the interrupt of 2,520,692,931 was
+		// missing). So again, to the count it ends at.
+		const past = st.steps;
+		if (past > to && f.jit) {
+			cp = revFind(past);
+			await revRestore(st, cp, tip);
+			f = await revForward(st, past, null, what);
+		}
 		const restored = cp.steps;
-		const f = await revForward(st, to, null, what);
 		return what + ": forward " + num(st.steps - from) + " to " + num(st.steps) + " on the recorded run" +
 			(st.behind() ? "" : ", where it had got to") + ": restored the checkpoint at " + num(restored) + ", ran " +
 			num(st.steps - restored) + " again" + revHow(f.jit, st.steps - restored);

@@ -328,7 +328,7 @@ reverse.js	525	76a30678	the closing brace of the block 519-522 (no history), not
 reverse.js	538-540	036f45b6	a reverse operation throwing: only the defensive errors listed here (lost base, replaced machine, JIT not getting on)
 reverse.js	562	7de4cda5	Step back at the history's start: the buttons are disabled when the count is not past the first checkpoint, and the count only grows between that render and a click
 reverse.js	602	eca7ac10	revStepTo with nothing ahead: doStep and Continue call it only when stepped back with the JIT ahead (revNeedsJit)
-reverse.js	719	1d380376	Back to without a machine or while busy: the button is disabled then
+reverse.js	730	1d380376	Back to without a machine or while busy: the button is disabled then
 run.js	94	4bf395d6	resume() while no machine is ready or a reverse step is busy: the controls are disabled then; a race between Continue and Boot
 run.js	110	201c4cbc	Continue along the recorded run that did not get to its end: the machine was replaced meanwhile, or the re-run failed (reverse.js revRun says so); no test makes a re-run fail there
 run.js	122-124	cf8b4bc3	a replay whose inputs end exactly as Continue resumes it (the run's end due at that count): a timing that a replay file cannot pin to a Continue

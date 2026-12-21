@@ -304,7 +304,8 @@ class Rnd(Row):
                 self.saved += new
                 self.models.append((self.m.copy(), self.own))
                 self.shown_at[new[0]] = self.box_time() if paused else None
-                self.digests[new[0]] = tie_digest(page)
+                if paused:  # (a running machine went on after its Save: seed 38062, A3zb, restored to 1,506,001, not 1,534,321)
+                    self.digests[new[0]] = tie_digest(page)
                 self.fresh = new[0] if paused else None
             elif "fast-forward" not in page.inner_text("#snap_status"):
                 self.bad(f"not saved: {page.inner_text('#snap_status')[:300]!r}")

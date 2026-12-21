@@ -22,7 +22,9 @@ from the machine itself (rndway.py calls them):
 # and the page foretold nothing until the run stopped "although it went another way: keys typed at 2,128,295".)
 # (34008, A3za: a JIT run to its end at 10/us, 1000/us picked, replayed, back to the reset vector: Continue ran the
 # recorded 10/us run again to 2,129,385 under a menu of 1000/us; a boot at 1000/us ends at 5,818,615.)
-SEEDS = [*range(20, 48), 23055, 25002, 29003, 30092, 33076, 34008]
+# (38062, A3zb: a Save while the machine ran, a reload, a Restore, a bookmark there: tied to that snapshot, rightly,
+# and judged against the test's digest of the machine taken after it had gone on; the test keeps none for it now.)
+SEEDS = [*range(20, 48), 23055, 25002, 29003, 30092, 33076, 34008, 38062]
 
 # (The RAM's hash is two word-wise ones of its own: suite willrun runs these steps with WebCrypto gone, or slow.)
 TIE_JS = """() => { const st = MKB.stepper, c = st.cpu, C = MKB.CLOCK, w = new Int32Array(c.mem8.buffer, c.mem8.byteOffset, c.mem8.length >> 2);

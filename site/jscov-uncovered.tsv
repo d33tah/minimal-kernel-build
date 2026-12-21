@@ -305,7 +305,7 @@ replay.js	273-275	1af88ed7	inputTaint during a replay: its callers stop the repl
 replay.js	289	867c6556	a snapshot save or a JIT checkpoint during a replay: JIT checkpoints are off during replays (revJitTick) and no test saves mid-replay; the replayStop path itself is checked for Step and Step back
 replay.js	349	f0d1623c	a scancode on the real-time clock or for a replaced machine: no test types on real time
 replay.js	392-396	e0f8ed29	runRamHash on a mem8 whose offset in wasm memory is not a multiple of 4: v86 allocates guest RAM page-aligned in its wasm memory, so the word path always runs
-replay.js	606-609	ff43edbe	sometimes: a Replay lost after its files came and its settings were set (A3zb: they are set right before its boot), that is another kernel picked or a link between that moment and the boot; a race no test makes on purpose
+replay.js	609	fd317bb8	a Replay whose load fails after its settings were set (A3zb: they are set once its files came): only its boot() throwing does that, and the V86 constructor does not throw (boot.js 217-221); a kernel not fetched fails before (dl_replaylost), another kernel picked after is dl_replaylate (kernel not null)
 replay.js	633	cc309c5d	replayFinish with no replay or one already done: its callers check replayActive() first
 replay.js	680-687	b51d8d03	sometimes: ran in runs 45328458253 and 45332459845, not in 45345939297 (kit job, preentry_old po_old_page refuses an older page's run file at the entry, on a page whose coverage starts at jscov.release() after Debian's long counted run; the case passed, with this function's status text, in all three)
 replay.js	695	2e745bf3	replayStop with no replay running: its callers check replayActive() first
@@ -434,6 +434,7 @@ sw.js	130	16ddd8be	sometimes: keepPage of an index.html from another deploy (pwa
 sw.js	169	d154bd52	sometimes: keepPage skips storing when the storage estimate is above 80% of the quota: a test cannot shrink the origin's quota for a service worker, and the quota follows the runner's free disk (ran in run 43628096699)
 symimport.js	52	1ab3716f	parseElf reads only the ranges elfSlices fetched (header, program and section headers, .shstrtab, .symtab and its string table); an invariant check
 symimport.js	387,389	99da46f4	localStorage throwing while an import is forgotten: storage that throws there is tested elsewhere (the page keeps no data), this catch only logs nothing
+symimport.js	431	dcaae4be	cmdlineLend's undo with the field too: replay.js replayLost(null) after a Replay's settings were set, which only a throwing boot() does (replay.js 609)
 symimport.js	474,476	b84d4bf6	localStorage throwing while the command line is remembered: same as above, the catch only drops the write
 symview.js	116	e6498a00	followEip while the JIT runs: callers only call it when paused or stepping
 symview.js	159	44d956f2	jumpTo an address outside RAM: every link points into RAM (EIP, ESP, symbols of the loaded kernel)
@@ -459,6 +460,7 @@ varlocals.js	39	d1d82b85	sometimes: ran in run 43628096699, in no run before: lo
 varlocals.js	85	84ae2eef	a DW_AT_const_value given as a block (DW_FORM_block*): clang and GCC emit integer constants as data forms for the shipped kernels; the block form is in the hand-written DWARF of the dwarf_forms suite (not in the coverage jobs)
 varlocals.js	101-102	2ffd2630	a local in memory whose bytes span two pages that are not physically contiguous: kernel stacks are physically contiguous (THREAD_SIZE pages from the buddy allocator), so no stack slot of the CI stops is split
 vars.js	37,39	663899ad	localStorage throwing while the watch list is saved: the list then lasts until the page closes; storage failure is tested for the stored list, not this write
+vars.js	394	680fedc7	sometimes: the title of a hovered call target written again when debug info arrives while the pointer is on it (branches' callee_tooltips hovers while a facts shard may still be on its way); ran in run 50648989735, not in 50742137163
 varseval.js	50	7b17ac77	varsRead of a cell (a local's bytes) past its end: varsRow reads a cell only at its own start with the local's type size, the size the cell was made with, so no read runs past it
 varseval.js	53	64c2336b	sometimes: ran in run 44773087274 (not in the runs before it); varsRead of a cell with a byte not known: a local made of pieces with a part the DWARF does not describe (dwLocation known[k] 0); no local of the shipped kernels at the frames the CI suites unwind has such a partial location (the dwarf_forms fixtures that have one need GCC builds CI does not run with coverage)
 varseval.js	174	ba345793	deref of a pointer whose own 4 bytes are past the end of RAM: every variable lies in the kernel image, which v86 loads into RAM, and a member or index step that leaves RAM ends in a value "(not in RAM)" before any further ->

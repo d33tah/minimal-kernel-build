@@ -725,7 +725,9 @@ as a colour emoji (also checked once in Firefox and WebKit):
   A3zb: a Replay sets them once its kernel's files are fetched, right before
   its boot, so while they are fetched the menus and the URL are still the
   running machine's; a bookmark's Go or a link to a place in that machine
-  meanwhile cancels the Replay, and the run's status says so (dl_replaygo).
+  meanwhile cancels the Replay, and the run's status says so (dl_replaygo);
+  another kernel picked after its files came and before its boot boots with
+  the settings of before (dl_replaylate).
 
 - **Memory.** The region bars and one square per 4 KiB page of guest RAM,
   coloured by region (IVT/BDA/EBDA, real-mode setup and command line, VGA

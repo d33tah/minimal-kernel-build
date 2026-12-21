@@ -226,11 +226,10 @@ async function urlBoot(wanted, mem, want) {
 	}
 	// (A link that booted nothing before is not the one the status line is about now.)
 	linkLineDone();
-	// (A link over a running machine that landed there or was refused: nothing to boot.)
-	if (link && !link.over && BM.pending !== link)
-		return;
-	// (The machine running the URL's kernel, or the one on its way, is the link's.)
-	if (loading() || (image && image.name === urlGet("kernel")))
+	// (The machine running the URL's kernel, or the one on its way, is the
+	// link's; and a link over a running machine that landed there or was
+	// refused boots nothing.)
+	if (loading() || (image && image.name === urlGet("kernel")) || (link && !link.over && BM.pending !== link))
 		return;
 	// A3y (bmrnd seed 14156): the Kernel and RAM menus show what this boots,
 	// as at the start (a link in this tab over a rebuilt hello booted the

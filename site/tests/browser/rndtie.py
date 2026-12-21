@@ -50,7 +50,15 @@ def tie_judge(row, now, saved):
             row.bad(f"a bookmark at {now['steps']:,} is tied to a snapshot of another machine: {wrong} differ: "
                     f"{[(was[k], now[k]) for k in wrong if k != 'ram']}")
     elif row.fresh:
-        row.bad(f"a bookmark at {now['steps']:,}, right after a Save there, is not tied to that snapshot")
+        row.bad(f"a bookmark at {now['steps']:,}, right after a Save or a Restore of that snapshot, is not tied to it")
+
+
+def tie_restored(row, snap):
+    """A3zb: snapshot snap was restored and the machine is paused. Where it is snap's machine again (by the test's own
+    digest), snap is as fresh as right after its Save: a bookmark made next has to be tied to it (only a Save made it so)."""
+    if snap not in row.digests or not row.page.evaluate("MKB.runState === 'paused' && !MKB.ffActive && !MKB.replayActive()"):
+        return None
+    return snap if tie_digest(row.page) == row.digests[snap] else None
 
 
 def clock_kept(row, op, k, picks, paused, before, after):

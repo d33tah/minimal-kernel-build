@@ -31,7 +31,7 @@ Layers, bottom up (each imports only from layers below it):
    (`debugui.js`, `vars*.js`, `varlocals.js`, `cpustate.js`), Calls
    (`graph*.js`, `calltree.js`), Source (`source.js`, `src*.js`,
    `srcedit.js`, `coverage.js`), Snapshots (`snapshots.js`,
-   `snapdiff.js`, `replay.js`, `reverse.js`), Events (`memevents.js`,
+   `snapdiff.js`, `replay.js`, `runfile.js`, `reverse.js`), Events (`memevents.js`,
    `mev*.js`), bookmarks, tips, the jump history.
 5. React components (`*.jsx`, mounted by `shell.jsx`): the tab bar,
    Settings, Quests, Events, the Rebuild box and Patch running kernel
@@ -722,6 +722,10 @@ as a colour emoji (also checked once in Firefox and WebKit):
   runs (A3za, suite bmapply's dl_urlline). A Replay whose kernel cannot be
   fetched, or is overtaken by another kernel picked, puts back the URL and
   the controls it had set, and no later boot replays it (dl_replaylost).
+  A3zb: a Replay sets them once its kernel's files are fetched, right before
+  its boot, so while they are fetched the menus and the URL are still the
+  running machine's; a bookmark's Go or a link to a place in that machine
+  meanwhile cancels the Replay, and the run's status says so (dl_replaygo).
 
 - **Memory.** The region bars and one square per 4 KiB page of guest RAM,
   coloured by region (IVT/BDA/EBDA, real-mode setup and command line, VGA
@@ -1357,9 +1361,15 @@ as a colour emoji (also checked once in Firefox and WebKit):
   the row says that the snapshot may be of another run. Suite `bmtie`.
   A link also boots its kernel, and the Page tab stays at the link's place
   while that machine runs on by itself (A3za: it followed EIP), until Pause,
-  Step, Continue, Run to, a step back or a Restore, or another page or tab. A
-  link whose kernel cannot be fetched says so at once, and the Kernel and RAM
-  menus and the status line show the machine that runs on.
+  Step, Continue, Run to, a step back or a Restore, or another page or tab;
+  its line stays in view when the listing or the notes above it are drawn
+  again, and on a small phone the window scrolls the listing up first (A3zb,
+  bmtie bt_place_phone, with mobile emulation). A link whose kernel cannot
+  be fetched says so at once, and the Kernel and RAM menus and the status
+  line show the machine that runs on. A link in this tab (only its `#bm=`
+  new) to a bookmark of another kernel than the URL's is refused over a
+  running machine without a boot (A3zb: over a hello rebuilt here it booted
+  the shipped hello first; rebuildmap dl_rebuilt_other).
 - **Line to address.** Clicking a line in the Source panel (or a C line
   of a listing, which opens the panel at that line) lists the addresses
   of its code above the source: every range whose line table row is that

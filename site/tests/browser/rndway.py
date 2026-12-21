@@ -38,7 +38,7 @@ from tests.browser.restored import SAME, STATE_JS
 from tests.browser.rndnodbg import run_no_debugger
 from tests.browser.rndops import (CONTINUE_RE, CUT_JS, NO_DEBUGGER_EVERY, PAIRS, PATCH_JS, RAN_INIT_JS, RAN_TAKE_JS, STOPS_JS,
                                   TIME_RE, WENT_RE, debian_boot, debian_ops, initrd_file, mini_boot, mini_ops)
-from tests.browser.rndtie import SEEDS, clock_kept, tie_digest, tie_judge
+from tests.browser.rndtie import SEEDS, clock_kept, tie_digest, tie_judge, tie_restored
 from tests.browser.ways import Row, still
 
 SEEDS_DEBIAN = range(1, 3)
@@ -248,6 +248,7 @@ class Rnd(Row):
         stopped, replaying = page.evaluate(STOPPED_JS), page.evaluate("MKB.replayActive()")
         page.evaluate(OWN_HOOK_JS)
         page.evaluate(OWN_TAKE_JS)
+        restored = None  # (a snapshot restored here: rndtie.py tie_restored)
         if k in ("stepn", "backn"):
             show_tab(page, "debugger")
             page.fill("#dbg_n", a)
@@ -327,6 +328,7 @@ class Rnd(Row):
                 self.m, self.own, self.cut_model = self.models[i][0].copy(), self.models[i][1], None
                 self.pause()
                 self.same_box_time(self.saved[i], paused, op)
+                restored = tie_restored(self, self.saved[i])
         elif k == "reload":
             self.initrd = ""
             page.reload()
@@ -387,7 +389,7 @@ class Rnd(Row):
         else:
             super().do(op, secs)
         after = page.evaluate("[MKB.stepper.steps, MKB.runState]")
-        self.fresh = self.fresh if k in ("save", "mark") else None
+        self.fresh = self.fresh if k in ("save", "mark") else restored if k == "restore" else None
         clock_kept(self, op, k, picks, paused and not replaying, before, after)
         self.moved(k, picks, before, after, stopped)
 

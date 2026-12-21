@@ -447,6 +447,41 @@ def dl_rebuilt_nofetch(browser, base, problems, r):
         ctx.close()
 
 
+def dl_rebuilt_other(browser, base, problems, r):
+    """A3zb item 3 (verifier v3za/s/h6/hashother-rebuilt-said): over a hello rebuilt here, only the #bm= of a bookmark of
+    the minified Linux set (the query still says hello). The page booted the shipped hello over the rebuilt one, then said
+    the bookmark was not opened (it is for minified-linux). Over the shipped hello it is refused at once and nothing
+    boots; the same over the rebuilt hello: the rebuilt machine runs on, and its menus and URL stay. Suite rebuildmap
+    runs it."""
+    from tests.browser.common import srcedit_ready
+    from tests.browser.rebuildmap import RBM_AFTER, edit_text, rebuild, shipped_text
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        page = ctx.new_page()
+        opened(page, f"{base}/index.html?kernel={OTHER}&paused=1&mips=10", OTHER)
+        step_n(page, 700)
+        href = link_of(page, mark(page, "M mini", False))
+        opened(page, f"{base}/index.html?{HELLO_Q}", "hello")
+        show_tab(page, "source")
+        srcedit_ready(page, "hello")
+        text = shipped_text(base).replace(RBM_AFTER, RBM_AFTER + "int a3zb_extra(void);\n\nint a3zb_extra(void)\n{\n\treturn 7;\n}\n\n")
+        if not (edit_text(page, text, problems, "dl_rebuilt_other") and rebuild(page, 1, problems, "dl_rebuilt_other", r)):
+            return
+        show_tab(page, "machine")
+        before = page.evaluate("[MKB.image.name, !!MKB.image.build, location.search]")
+        page.evaluate("window.WAS = MKB.stepper; document.getElementById('bm_status').textContent = ''")
+        page.evaluate("(h) => { location.hash = h; }", href.split("#", 1)[1])
+        ok = wait_for(lambda: page.evaluate("!MKB.BM.pending") and "was not opened" in status(page), 30, 0.2)
+        page.wait_for_timeout(3000)
+        got = r["M's #bm= over the rebuilt hello"] = page.evaluate(
+            "({ note: document.getElementById('bm_status').textContent, menu: document.getElementById('kernel').value, runs: MKB.image.name,"
+            " build: !!MKB.image.build, same: MKB.stepper === window.WAS, url: location.search })")
+        if not ok or not got["same"] or [got["runs"], got["build"], got["url"]] != before or got["menu"] != before[0] or "minified-linux" not in got["note"]:
+            problems.append(f"M's #bm= (minified Linux) over {before}: {got} (want it refused at once; the rebuilt hello, its menu and URL kept)")
+    finally:
+        ctx.close()
+
+
 URL_JS = """() => ({ ...Object.fromEntries(new URLSearchParams(location.search)), hash: location.hash })"""
 BOOT_JS = """() => ({ name: MKB.image.name, initrd: MKB.booted.initrd ? MKB.booted.initrd.name : null, ram: MKB.emuRam, cmdline: MKB.booted.cmdline,
   clock: document.getElementById('clock_mips').value, speed: MKB.prefSpeed, count: document.getElementById('count').checked,
@@ -692,4 +727,68 @@ def dl_replaylost(browser, base, problems, r):
         ctx.close()
 
 
-DEADLINK_CASES = (dl_links, dl_bootearly, dl_heights, dl_urlline, dl_replaylost)
+MENU_URL_JS = """() => ({ kernel: document.getElementById('kernel').value, ram: document.getElementById('memory').value, clock: document.getElementById('clock_mips').value,
+  count: document.getElementById('count').checked, box: document.getElementById('cmdline').value, query: location.search })"""
+
+
+def dl_replaygo(browser, base, problems, r):
+    """A3zb item 2 (verifier v3za/s/h8/u4-rowGo-1280x900-light-2-after, u4-hashlink-390x844-dark-2-after): the minified
+    Linux runs, and a Replay of a run of hello waits for hello's bzImage (the fetch held). The Go of a bookmark of the
+    minified Linux said "At MB mini", then hello booted and replayed under that note; its link (#bm=) waited and was refused
+    with "this machine has hello". And during the fetch the menus and the URL had the replay's settings already. Now
+    the menus and URL stay on the machine that runs until the replay boots, a later Go or link cancels the pending
+    Replay (the run's status says so), and when the fetch ends nothing boots: the minified Linux runs at the place."""
+    for how, size in (("the row's Go", (1280, 900)), ("its link", (390, 844))):
+        ctx = browser.new_context(viewport={"width": size[0], "height": size[1]}, service_workers="block", **({} if size[0] > 600 else PHONE))
+        held = []
+        try:
+            page = ctx.new_page()
+            opened(page, f"{base}/index.html?kernel=hello&paused=1&mips=100&speed=1000&seed=9&cmdline=nokaslr%20a3zb=run", "hello")
+            step_n(page, 600)
+            run = mark(page, "R run", False)
+            opened(page, f"{base}/index.html?kernel={OTHER}&paused=1&mips=10", OTHER)
+            step_n(page, 700)
+            mb = mark(page, "MB mini", False)
+            href = link_of(page, mb)
+            step_n(page, 300)
+            was, menus = page.evaluate(BOOT_JS), page.evaluate(MENU_URL_JS)
+            page.evaluate("window.WAS = MKB.stepper")
+            ctx.route("**/kernels/hello/bzImage*", lambda route: held.append(route))
+            click_row(page, run, "bmreplay")
+            wait_for(lambda: held, 30, 0.1)
+            page.wait_for_timeout(1000)
+            during = r[how + ": during the fetch"] = page.evaluate(MENU_URL_JS)
+            if during != menus:
+                problems.append(f"{how}: while the Replay's kernel is fetched the menus and URL are {during} (want the machine's that runs, {menus})")
+            if how == "its link":
+                bm_close_menu(page)
+                page.evaluate("(h) => { location.hash = ''; location.hash = h; }", href.split("#", 1)[1])
+            else:
+                click_row(page, mb, "bmgo")
+            ok = wait_for(lambda: page.evaluate("!MKB.BM.pending") and status(page).startswith("At “MB mini”"), 30, 0.2)
+            mid = r[how + ": after it"] = [status(page), page.evaluate("[MKB.image.name, MKB.stepper === window.WAS, !!MKB.INPUT.next]")]
+            if not ok or mid[1] != [OTHER, True, False]:
+                problems.append(f"{how} on the minified Linux while a Replay of hello waits for its kernel: {mid} (want it opened on the machine that runs, "
+                                "the Replay cancelled)")
+            show_tab(page, "snapshots")
+            said = r[how + ": the run's status"] = page.inner_text("#run_status")
+            if "to replay it" in said or "did not start" not in said:
+                problems.append(f"{how}: the run's status says {said!r} (want it to say the Replay did not start)")
+            ctx.unroute("**/kernels/hello/bzImage*")
+            for x in held:
+                try:
+                    x.continue_()
+                except Exception:  # noqa: BLE001 (gone with the cancelled load)
+                    pass
+            page.wait_for_timeout(8000)
+            aft = r[how + ": the fetch ended"] = [status(page), page.evaluate("[MKB.image.name, MKB.stepper === window.WAS, !!MKB.INPUT.replay, !!MKB.INPUT.next]"),
+                                                 page.evaluate(MENU_URL_JS)]
+            if aft[1] != [OTHER, True, False, False] or not aft[0].startswith("At “MB mini”") or aft[2]["kernel"] != OTHER or \
+                    f"kernel={OTHER}" not in aft[2]["query"] or page.evaluate(BOOT_JS) != was:
+                problems.append(f"{how}: once hello's bzImage came: {aft}, the machine {page.evaluate(BOOT_JS)} (want the minified Linux at MB, "
+                                f"no replay, its menus and URL; {was})")
+        finally:
+            ctx.close()
+
+
+DEADLINK_CASES = (dl_links, dl_bootearly, dl_heights, dl_urlline, dl_replaylost, dl_replaygo)

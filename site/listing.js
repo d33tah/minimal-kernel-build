@@ -44,6 +44,13 @@ function listingMount(el) {
 	el.textContent = "Click a page in the Memory tab.";
 }
 
+// A3zb: a place is held (symview.js placeHold) and the person has not
+// scrolled since: placeInView keeps its line in view (a scroll of theirs stays).
+let placeKeep = false;
+const placeKeepOn = () => { placeKeep = true; };
+for (const ev of ["wheel", "touchmove"])
+	window.addEventListener(ev, () => { placeKeep = false; }, { capture: true, passive: true });
+
 // ---- page listing ---------------------------------------------------------
 
 function readPage(p) {
@@ -279,11 +286,42 @@ function scrollListingTo(line) {
 		line = prev;
 	// Measured, not offsetTop: the listing is the lines' offsetParent (it
 	// holds the jump arcs, position: relative). A third of the way down
-	// the listing, or of the part of it on screen above the Source panel
+	// the part of the listing in the window (A3zb: on a phone the listing
+	// runs past the window's bottom, and a third of all of it was the
+	// window's edge), or of the part on screen above the Source panel
 	// where the panel is a sheet over the screen (a phone).
+	const [top, bottom] = shownBand(box);
+	box.scrollTop += line.getBoundingClientRect().top - top - (bottom - top) / 3;
+}
+
+// [top, bottom] of the listing's part that can be seen: above the Source
+// panel's sheet, else in the window under the sticky top bar (the whole
+// box where it fits).
+function shownBand(box) {
 	const b = box.getBoundingClientRect(), band = sheetBand(b);
-	const top = band ? band[0] : b.top, h = band ? band[1] - band[0] : box.clientHeight;
-	box.scrollTop += line.getBoundingClientRect().top - top - h / 3;
+	const top = Math.max(b.top, document.querySelector(".top").getBoundingClientRect().bottom), bottom = Math.min(b.top + box.clientHeight, innerHeight);
+	return band || (bottom - top > 40 ? [top, bottom] : [b.top, b.top + box.clientHeight]);
+}
+
+// A3zb: a place held in the Page tab (symview.js placeHold: a bookmark or
+// a link opened while its machine goes on) keeps its line in view. A later
+// drawing of the listing (other lines tinted or marked) kept the scroll
+// offset, and notes above it changed their height, so on a phone the line
+// went out of view 3 s after a link.
+function placeLine(box) {
+	return api.show.placeHeld() && jumpHit >= 0 ? box.querySelector('.jhit[data-addr="' + jumpHit + '"]') : null;
+}
+
+function placeInView() {
+	const box = PAGETAB.el, line = placeKeep && box && placeLine(box);
+	// (A small phone: the listing starts near the window's bottom, 79 px of
+	// it on screen at 360x640; the window scrolls it up under the top bar.)
+	const b = box && box.getBoundingClientRect(), bar = document.querySelector(".top").getBoundingClientRect().bottom;
+	if (line && Math.min(b.top + box.clientHeight, innerHeight) - Math.max(b.top, bar) < 120 && !sheetBand(b))
+		window.scrollBy(0, b.top - bar - 4);
+	const r = line && line.getBoundingClientRect(), band = line && shownBand(box);
+	if (line && (r.top < band[0] || r.bottom > band[1]))
+		scrollListingTo(line);
 }
 
 // [top, bottom] of rect r on screen between the sticky top bar and the
@@ -334,6 +372,8 @@ function renderPage(p, bytes, base, how, curAt) {
 	const box = PAGETAB.el;
 	const cur = curAt === undefined ? api.machine.currentPhys() : curAt;
 	const r = listPage(p, bytes, base, cur >= p * PAGE && cur < p * PAGE + PAGE ? cur : -1, lineChars(box), how);
+	const was = box._drawn && box._drawn.page === p ? placeLine(box) : null;
+	const heldOff = was ? was.getBoundingClientRect().top - box.getBoundingClientRect().top : null;
 	box.innerHTML = r.html;
 	box.dataset.jlocal = r.source === "live" ? "page's live decode" : "";
 	const dropped = jumpsDrawn(box, r.jS, r.paths);
@@ -351,6 +391,9 @@ function renderPage(p, bytes, base, how, curAt) {
 	else if (hit) {
 		setJumpHitScroll(false);
 		scrollListingTo(hit);
+	} else if (heldOff !== null && placeLine(box)) {
+		box.scrollTop += placeLine(box).getBoundingClientRect().top - box.getBoundingClientRect().top - heldOff;
+		placeInView();
 	} else if (r.curLine >= 0 && !api.show.placeHeld()) {
 		const line = box.querySelector(".cur");
 		if (line)
@@ -590,5 +633,5 @@ provide({ renderPage, coverageFor, inspect, selectPage, insnIndex, setLive });
 // The listing's <pre> (null until the Page tab is first shown).
 const listingEl = () => PAGETAB.el;
 
-export { inspect, navScrollWant, listingLineAt, setLive, insnIndex, listingFollow, scrollListingTo, sheetBand,
+export { inspect, navScrollWant, listingLineAt, setLive, insnIndex, listingFollow, scrollListingTo, sheetBand, placeInView, placeKeepOn,
 	diffTip, diffBytesHtml, selectPage, setNavScrollWant, PAGETAB, listingMount, listingEl, symbolIndexGo };

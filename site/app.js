@@ -25,7 +25,9 @@ import { MMAP } from "./memmap.js";
 import { QUESTS } from "./quests.jsx";
 import { setupVars } from "./vars.js";
 import { initSnapshots } from "./snapshots.js";
-import { initReplay } from "./replay.js";
+import { initReplay, replayOvertaken } from "./replay.js";
+import { rdOfBm, rdBootOf, rdMachine } from "./filekey.js";
+import { recDiff } from "./recdiff.js";
 import { initStops } from "./stops.js";
 import { initReverse } from "./reverse.js";
 import { initBookmarks } from "./bminit.js";
@@ -194,11 +196,20 @@ async function init() {
 // (after a link that booted nothing, the next one waited for ever, and the
 // status line still named the first link).
 async function urlBoot(wanted, mem, want) {
+	const link = BM.pending && BM.pending.from === null && emulator ? BM.pending : null;
+	// A3zb: a link in this tab to the machine running (its kernel the URL's)
+	// is later than a Replay whose kernel is still fetched: the Replay does
+	// not start (it booted after the link had landed, under the link's note).
+	if (link && image && image.name === urlGet("kernel") && !recDiff(rdOfBm(link.b), rdMachine()).includes("kernel"))
+		replayOvertaken("“" + link.b.name + "” was opened from a link");
 	// A3z: a link's jump waits for the machine booted or on its way below where
 	// the one running is not the URL's kernel, such as hello rebuilt here (it
 	// was judged against that one: "not in this one", and never opened).
-	if (BM.pending && BM.pending.from === null && emulator && (loading() || !(image && image.name === urlGet("kernel"))))
-		BM.pending.over = emulator;
+	// A3zb: not one of another kernel than the URL's, which no boot of that
+	// kernel opens (it booted the shipped hello over a rebuilt one, then
+	// said the link was not opened): it is judged against the machine running.
+	if (link && (loading() || !(image && image.name === urlGet("kernel"))) && !recDiff(rdOfBm(link.b), rdBootOf(wanted, "")).includes("kernel"))
+		link.over = emulator;
 	const dead = await bmLinkDead();
 	if (dead) {
 		if (!image)
@@ -215,6 +226,9 @@ async function urlBoot(wanted, mem, want) {
 	}
 	// (A link that booted nothing before is not the one the status line is about now.)
 	linkLineDone();
+	// (A link over a running machine that landed there or was refused: nothing to boot.)
+	if (link && !link.over && BM.pending !== link)
+		return;
 	// (The machine running the URL's kernel, or the one on its way, is the link's.)
 	if (loading() || (image && image.name === urlGet("kernel")))
 		return;

@@ -102,11 +102,13 @@ let loadBusy = 0;
 const loading = () => loadBusy !== 0;
 
 // want (filekey.js rdWant): "own", entry's own initrd also where one was
-// picked from disk; "none", no initrd; else the rule below.
-function loadKernel(entry, memFromUrl, want) {
+// picked from disk; "none", no initrd; else the rule below. ready: called
+// once the files are fetched, before the image is used (A3zb: a Replay sets
+// its run's settings there, not while the machine before it still runs).
+function loadKernel(entry, memFromUrl, want, ready = null) {
 	const step = loadStep(), gen = loadGen;
 	loadBusy = gen;
-	return loadKernelSteps(entry, memFromUrl, step, want).catch(loadEnded).catch((e) => {
+	return loadKernelSteps(entry, memFromUrl, step, want, ready).catch(loadEnded).catch((e) => {
 		// (One overtaken by another pick says nothing, however it ended.)
 		if (gen === loadGen)
 			loadFailed(entry, e);
@@ -175,8 +177,9 @@ async function ownInitrd(entry, step) {
 
 // The image running booted again with the initrd want says for the listed
 // kernel entry (a bookmark's or a snapshot's Switch where only the initrd
-// differs, a replay's boot), at RAM size ram when given.
-async function bootWithInitrd(entry, want, ram) {
+// differs, a replay's boot), at RAM size ram when given; ready as for
+// loadKernel.
+async function bootWithInitrd(entry, want, ram, ready = null) {
 	const step = loadStep();
 	try {
 		if (want === "none")
@@ -187,6 +190,8 @@ async function bootWithInitrd(entry, want, ram) {
 		loadEnded(e);
 		return;
 	}
+	if (ready)
+		ready();
 	if (ram)
 		setSettings({ ram: String(ram) });
 	else
@@ -197,7 +202,7 @@ async function bootWithInitrd(entry, want, ram) {
 	await boot();
 }
 
-async function loadKernelSteps(entry, memFromUrl, step, want) {
+async function loadKernelSteps(entry, memFromUrl, step, want, ready) {
 	api.source.srcKernelSwitch(entry.name);
 	setStatus("Fetching " + entry.path + "...");
 	// The bzImage, its disassembly and its symbols are fetched at once (each
@@ -225,6 +230,8 @@ async function loadKernelSteps(entry, memFromUrl, step, want) {
 	else if (!entry.initrd && initrd && initrd.entry)
 		setInitrd(null);
 	const kernelBytes = await step(bytesP), syms = await step(symbolsP);
+	if (ready)
+		ready();
 	useImage(entry.name, kernelBytes, memFromUrl || ramDefault, syms);
 	showImported();
 	await step(restoreImported());

@@ -54,7 +54,12 @@ def opened(page, url, kernel):
     show_tab(page, "machine")
 
 
+PAUSE_STUCK_JS = "() => MKB.runState !== 'paused' && MKB.runState !== 'off' && !MKB.REV.busy && !MKB.ffActive && document.getElementById('dbg_pause').disabled"
+
+
 def pause(page):
+    """The Machine tab's Pause, and the machine still after it. A3zb: one that does not stop fails here (still()'s result
+    was not looked at, so a Pause disabled while the machine ran cost 300 s, and the case went on with a running machine)."""
     show_tab(page, "machine")
     if page.is_enabled("#dbg_pause"):
         try:
@@ -62,7 +67,12 @@ def pause(page):
         except PlaywrightError:  # the machine ended between the two: the button is disabled, nothing to pause
             if page.is_enabled("#dbg_pause"):
                 raise
-    still(page)
+    end = time.monotonic() + 300
+    while not still(page, 10):
+        stuck = page.evaluate(PAUSE_STUCK_JS)
+        if stuck or time.monotonic() > end:
+            raise AssertionError(f"Pause: the machine does not stop ({'Pause is disabled while it runs' if stuck else 'in 300 s'}): "
+                                 f"{page.evaluate('[MKB.runState, MKB.REV.busy, MKB.ffActive, MKB.stepper && MKB.stepper.steps]')}")
 
 
 def mark(page, name, snap):

@@ -22,7 +22,7 @@ import { bmDraftFn } from "./bmdata.js";
 import { scan } from "./scan.js";
 import { drawGrid, symDesc } from "./memview.js";
 import { inspect, listingFollow, setNavScrollWant, listingLineAt, scrollListingTo, sheetBand,
-	insnIndex, listingEl } from "./listing.js";
+	insnIndex, listingEl, placeInView, placeKeepOn } from "./listing.js";
 import { fastStepping, updateDebugUi, renderContext } from "./debugui.js";
 import { writeHash, showTab } from "./tabs.jsx";
 import { navJump, NAV_SCROLL_MS, navAt, navDepth, setNavDepth } from "./nav.js";
@@ -97,7 +97,11 @@ function afterStop() {
 // "At N2 hello (EIP 0xf0fcc...)". Until the next run control (Pause, Step,
 // Continue, Run to, a step back, a Restore), another page or another tab.
 let place = null, placeDrawn = 0; // { st, page }; when the moving machine last drew it
-const placeHold = () => { place = { st: stepper, page: selectedPage }; };
+const placeHold = () => {
+	place = { st: stepper, page: selectedPage };
+	placeKeepOn();
+	placeInView();
+};
 const placeFree = () => { place = null; };
 function placeHeld() {
 	if (place && (place.st !== stepper || place.page !== selectedPage || tab !== "page"))
@@ -117,6 +121,7 @@ function followEip(moving = false) {
 			inspect(); // the memory there changes
 		}
 		renderContext();
+		placeInView(); // (A3zb: the notes above the listing were drawn again since)
 		return;
 	}
 	if (phys >= 0 && phys < emuRam) {

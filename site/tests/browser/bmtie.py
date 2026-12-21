@@ -20,9 +20,10 @@ whose kernel cannot be fetched (said at once)."""
 
 import os
 import re
+import time
 
 from tests.browser.bmapply import RUNNING, click_row, opened, row, status, step_n
-from tests.browser.bmdeadlink import link_of
+from tests.browser.bmdeadlink import PHONE, link_of
 from tests.browser.bmfollow import booted, pause
 from tests.browser.common import bm_close_menu, bm_open_list, bm_state, show_tab, snap_save, snap_wait_rows, wait_for
 from tests.browser.hprun import MINI
@@ -443,12 +444,74 @@ def bt_place(browser, base, problems, r):
                 ctx.close()
 
 
+def sk_link(browser, base):
+    """The link of minified Linux's start_kernel (an instruction's bookmark): (its address, the link)."""
+    ctx, page = new_page(browser)
+    try:
+        opened(page, f"{base}/index.html?kernel={MINI}&paused=1", MINI)
+        show_tab(page, "source")
+        pa = page.evaluate("MKB.symbols.symbols.find((x) => x.name === 'start_kernel').paddr")
+        page.evaluate("(p) => MKB.selectPage(p >>> 12)", pa)
+        page.wait_for_selector(f'#listing .ins[data-addr="{pa}"]', timeout=60000)
+        page.wait_for_timeout(1000)
+        page.click(f'#listing .ins[data-addr="{pa}"]', button="right")
+        page.wait_for_selector("#bm_dialog:not([hidden])")
+        page.click("#bm_save")
+        page.wait_for_timeout(300)
+        return pa, link_of(page, bm_state(page)["list"][-1])
+    finally:
+        ctx.close()
+
+
+def bt_place_phone(browser, base, problems, r):
+    """A3zb item 1 (verifier v3za/s/h7/place2-SK-390x844-dark-phone-1.5s, -6s): start_kernel's link in a fresh tab on a
+    phone (mobile emulation: touch, a device scale of 2). At 1.5 s its line was at the bottom edge of the window, and by
+    3 s a later drawing of the listing and of the notes above it had put it out of view while the machine stepped on.
+    Its line is in view at each look from 1.5 s to 12 s after the tab got there."""
+    pa, href = sk_link(browser, base)
+    for size, scheme in (("390x844", "dark"), ("360x640", "light")):
+        w, h = (int(x) for x in size.split("x"))
+        ctx = browser.new_context(viewport={"width": w, "height": h}, color_scheme=scheme, service_workers="block", **PHONE)
+        tag = f"phone {size} {scheme}"
+        try:
+            page = ctx.new_page()
+            page.goto(href)
+            wait_for(lambda: page.evaluate(f"!!(window.MKB && MKB.tab === 'page' && MKB.selectedPage === {pa >> 12} && !MKB.BM.pending)"), 300, 0.1)
+            seen = r[tag] = []
+            t0 = time.monotonic()
+            for at in (1.5, 3, 4.5, 6, 9, 12):
+                page.wait_for_timeout(max(0, (t0 + at - time.monotonic()) * 1000))
+                got = page.evaluate(PLACE_JS)
+                seen.append([at, got["seen"], got["page"], got["run"]])
+                if not got["seen"] or got["page"] != pa >> 12 or got["tab"] != "page":
+                    problems.append(f"{tag}: {at} s after start_kernel's link got to the Page tab its line is out of view: {got}")
+                    break
+            # A later change above the listing that pushes the line just below the window's bottom: it comes back into view.
+            page.evaluate("(at) => { const l = document.getElementById('listing'), e = l.querySelector('[data-addr=\"' + at + '\"]'); "
+                          "const d = document.createElement('div'); d.id = 'a3zb_grow'; d.style.height = Math.round(innerHeight - e.getBoundingClientRect().top + 4) + 'px'; "
+                          "l.parentElement.insertBefore(d, l); }", pa)
+            r[tag + ", grown"] = page.evaluate("[document.getElementById('a3zb_grow').offsetHeight, document.getElementById('listing').getBoundingClientRect().top]")
+            ok = wait_for(lambda: page.evaluate(PLACE_JS)["seen"], 15, 0.2)
+            got = r[tag + ", taller above"] = page.evaluate(PLACE_JS)
+            if not ok or got["page"] != pa >> 12:
+                problems.append(f"{tag}: after the part above the listing grew, start_kernel's line stays out of view: {got}")
+        finally:
+            ctx.close()
+
+
 # ---- item 4: a link whose kernel cannot be fetched ---------------------------------
+
+NOFETCH_JS = """() => ({ note: document.getElementById('bm_status').textContent, shown: document.getElementById('bm_status').getClientRects().length > 0,
+  status: document.getElementById('status').textContent, menu: document.getElementById('kernel').value, ram: Number(document.getElementById('memory').value),
+  runs: MKB.image && MKB.image.name, emuRam: MKB.emuRam, kernel: new URLSearchParams(location.search).get('kernel'), same: MKB.stepper === window.WAS })"""
+
 
 def bt_nofetch(browser, base, problems, r):
     """The link's bzImage cannot be fetched (the network is gone): the list says at once that it was not opened and why, in a
-    fresh tab and in a tab that runs another kernel from disk (its machine and menus stay). After the network is back, the
-    same link opens it."""
+    fresh tab. After the network is back, the same link opens it. Over a kernel from disk (mini.bin runs, its URL
+    ?kernel=mini.bin), the link's #bm= alone is refused at once (it is for hello), and the row's Switch whose bzImage cannot
+    be fetched says so at once; the machine, its menus and its URL stay. Then the Switch, the network back, opens it.
+    (A3zb: the old setup here wrote ?kernel=hello over mini.bin without a navigation, a state no browser makes.)"""
     from tests.browser.bmfollow import file_of
     ctx, page = new_page(browser)
     try:
@@ -458,41 +521,54 @@ def bt_nofetch(browser, base, problems, r):
         href = link_of(page, b)
     finally:
         ctx.close()
-    for tab in ("a fresh tab", "over a kernel from disk"):
-        ctx, page = new_page(browser)
-        try:
-            over = tab != "a fresh tab"
-            if over:
-                opened(page, f"{base}/index.html?{HELLO_Q}", "hello")
-                f = file_of(base, f"kernels/{MINI}/bzImage", "mini.bin")
-                booted(page, lambda: page.set_input_files("#file", f))
-                pause(page)
-            ctx.route("**/kernels/hello/bzImage*", lambda route: route.abort())
-            if over:
-                before = page.evaluate("[MKB.image.name, MKB.emuRam]")
-                # (A URL of hello with the link's #bm= over mini.bin, in one write: the page itself names the machine that runs,
-                # also after a query written behind its back or a Back, nav.js navOnPop.)
-                page.evaluate("(h) => { history.replaceState(history.state, '', location.pathname + '?kernel=hello&paused=1&mips=10#' + h); "
-                              "window.dispatchEvent(new HashChangeEvent('hashchange')); }", href.split("#", 1)[1])
-            else:
-                page.goto(href)
-            ok = wait_for(lambda: page.evaluate("!!(window.MKB && MKB.kernels.length && !MKB.BM.pending)") and "was not opened" in status(page), 20, 0.2)
-            got = r[tab] = page.evaluate("({ note: document.getElementById('bm_status').textContent, shown: document.getElementById('bm_status').getClientRects().length > 0,"
-                                         " status: document.getElementById('status').textContent, menu: document.getElementById('kernel').value,"
-                                         " ram: Number(document.getElementById('memory').value), runs: MKB.image && MKB.image.name, emuRam: MKB.emuRam })")
-            if not ok or not got["shown"] or "hello" not in got["note"] or "failed" not in got["note"]:
-                problems.append(f"{tab}: 20 s after a link whose bzImage cannot be fetched: {got} (want the list to say it was not opened and why)")
-            if over and ([got["runs"], got["emuRam"]] != before or got["menu"] != before[0] or got["ram"] != before[1] or
-                         "failed" not in got["status"] or "Running mini.bin" not in got["status"]):
-                problems.append(f"{tab}: the machine was {before}, now {got} (want it running, the menus on it, and the status line to say both)")
-            ctx.unroute("**/kernels/hello/bzImage*")
-            page.evaluate("(h) => { location.hash = ''; location.hash = h; }", href.split("#", 1)[1])
-            ok = wait_for(lambda: page.evaluate(RUNNING, "hello") and page.evaluate("!MKB.BM.pending") and status(page).startswith("At “N2 hello”"), 60, 0.3)
-            r[tab + ", fetched again"] = status(page)[:100]
-            if not ok:
-                problems.append(f"{tab}: the link again, its bzImage there: {status(page)!r} (want it opened)")
-        finally:
-            ctx.close()
+    ctx, page = new_page(browser)
+    tab = "a fresh tab"
+    try:
+        ctx.route("**/kernels/hello/bzImage*", lambda route: route.abort())
+        page.goto(href)
+        ok = wait_for(lambda: page.evaluate("!!(window.MKB && MKB.kernels.length && !MKB.BM.pending)") and "was not opened" in status(page), 20, 0.2)
+        got = r[tab] = page.evaluate(NOFETCH_JS)
+        if not ok or not got["shown"] or "hello" not in got["note"] or "failed" not in got["note"]:
+            problems.append(f"{tab}: 20 s after a link whose bzImage cannot be fetched: {got} (want the list to say it was not opened and why)")
+        ctx.unroute("**/kernels/hello/bzImage*")
+        page.evaluate("(h) => { location.hash = ''; location.hash = h; }", href.split("#", 1)[1])
+        ok = wait_for(lambda: page.evaluate(RUNNING, "hello") and page.evaluate("!MKB.BM.pending") and status(page).startswith("At “N2 hello”"), 60, 0.3)
+        r[tab + ", fetched again"] = status(page)[:100]
+        if not ok:
+            problems.append(f"{tab}: the link again, its bzImage there: {status(page)!r} (want it opened)")
+    finally:
+        ctx.close()
+    ctx, page = new_page(browser)
+    tab = "over a kernel from disk"
+    try:
+        opened(page, f"{base}/index.html?{HELLO_Q}", "hello")
+        booted(page, lambda: page.set_input_files("#file", file_of(base, f"kernels/{MINI}/bzImage", "mini.bin")))
+        pause(page)
+        before = page.evaluate("[MKB.image.name, MKB.emuRam]")
+        page.evaluate("window.WAS = MKB.stepper")
+        ctx.route("**/kernels/hello/bzImage*", lambda route: route.abort())
+        page.evaluate("(h) => { location.hash = h; }", href.split("#", 1)[1])
+        ok = wait_for(lambda: page.evaluate("!MKB.BM.pending") and "was not opened" in status(page), 20, 0.2)
+        got = r[tab + ": the link"] = page.evaluate(NOFETCH_JS)
+        if not ok or not got["shown"] or "is for hello" not in got["note"] or not got["same"] or [got["runs"], got["emuRam"]] != before or \
+                got["menu"] != before[0] or got["kernel"] != before[0]:
+            problems.append(f"{tab}: N2's link (#bm= only) over {before}: {got} (want it refused at once, for hello; the machine, menus and URL kept)")
+        n2 = {"id": page.evaluate("MKB.BM.list.at(-1).id")}  # (the link's bookmark in this browser)
+        click_row(page, n2, "bmswitch")
+        ok = wait_for(lambda: "failed" in status(page) and page.evaluate("!MKB.BM.pending"), 20, 0.2)
+        page.wait_for_timeout(300)
+        got = r[tab + ": its Switch"] = page.evaluate(NOFETCH_JS)
+        if not ok or not got["shown"] or not got["same"] or [got["runs"], got["emuRam"]] != before or got["menu"] != before[0] or got["ram"] != before[1] or \
+                got["kernel"] != before[0]:
+            problems.append(f"{tab}: N2's Switch, hello's bzImage not fetched: {got} (want it said at once; mini.bin, its menus and URL kept)")
+        ctx.unroute("**/kernels/hello/bzImage*")
+        click_row(page, n2, "bmswitch")
+        ok = wait_for(lambda: page.evaluate(RUNNING, "hello") and page.evaluate("!MKB.BM.pending") and status(page).startswith("At “N2 hello”"), 90, 0.3)
+        r[tab + ", fetched again"] = status(page)[:100]
+        if not ok:
+            problems.append(f"{tab}: N2's Switch again, its bzImage there: {status(page)!r} (want it opened)")
+    finally:
+        ctx.close()
     # A kernel picked in the menu that cannot be fetched: the menu goes back to what runs.
     ctx, page = new_page(browser)
     try:
@@ -510,5 +586,5 @@ def bt_nofetch(browser, base, problems, r):
 
 def suite_bmtie(ctx):
     only = [x for x in os.environ.get("MKB_BMTIE_ONLY", "").split(",") if x]
-    cases = (bt_cmdline, bt_settings, bt_inputs, bt_same, bt_old, bt_jitclock, bt_place, bt_nofetch)
+    cases = (bt_cmdline, bt_settings, bt_inputs, bt_same, bt_old, bt_jitclock, bt_place, bt_place_phone, bt_nofetch)
     return run_cases(ctx, "bmtie", tuple(c for c in cases if not only or c.__name__ in only))

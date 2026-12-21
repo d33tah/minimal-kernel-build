@@ -558,34 +558,38 @@ async function replayRun(run) {
 		return RUN.status;
 	}
 	const entry = replayEntry(run), same = replaySame(run);
-	// The settings go into the URL (?rtc=, ?seed=, ?panicbudget= are read at boot) and the controls, for its
-	// boot and a reload of it only (replayset.js; A3q: its fast-forward and command line).
-	const was = rsBefore(), url = urlSaved();
 	// A3p: the kernel it boots (?kernel=mini.bin while minified-linux ran).
 	const boots = same ? image.from || image.name : entry.name;
-	urlSetMany({ kernel: boots, mem: run.ram, mips: run.clock, speed: run.speed, count: run.count ? "1" : "0", rtc: run.rtc, seed: run.seed,
-		paused: run.paused ? "1" : null, panicbudget: run.panicbudget, cmdline: run.cmdline });
 	const ff = !(run.fastforward === false || replayNoFf(run));
-	setFfNext(ff);
-	setSettings({ clock: run.clock, count: !!run.count });
-	setPrefSpeed(SPEEDS.some(([v]) => v === run.speed) ? run.speed : prefSpeed);
-	setStartPaused(!!run.paused);
 	// A3o: with the kernel's own initrd or none, as the run was made.
 	const mem = String(run.ram), want = entry ? rdWant(rdOfRun(run), entry) : "keep";
-	addRam(mem);
-	rsHold(was, ff);
-	Object.assign(INPUT, { next: run, nextOf: { kernel: boots, unlend: cmdlineLend(run.cmdline, boots) } });
+	const next = { kernel: boots, url: null, unlend: () => {} };
+	// The settings go into the URL (?rtc=, ?seed=, ?panicbudget= are read at boot) and the controls, for its
+	// boot and a reload of it only (replayset.js; A3q: its fast-forward and command line). A3zb: once its
+	// files are fetched, right before its boot: until then the menus and the URL are the running machine's
+	// (they had the run's while the machine before it ran on, and a Go there was overtaken by the replay).
+	const ready = () => {
+		const was = rsBefore();
+		next.url = urlSaved();
+		urlSetMany({ kernel: boots, mem: run.ram, mips: run.clock, speed: run.speed, count: run.count ? "1" : "0", rtc: run.rtc, seed: run.seed,
+			paused: run.paused ? "1" : null, panicbudget: run.panicbudget, cmdline: run.cmdline });
+		setFfNext(ff);
+		setSettings({ clock: run.clock, count: !!run.count, ...(same ? {} : { kernel: entry.name }) });
+		setPrefSpeed(SPEEDS.some(([v]) => v === run.speed) ? run.speed : prefSpeed);
+		setStartPaused(!!run.paused);
+		addRam(mem);
+		rsHold(was, ff);
+		next.unlend = cmdlineLend(run.cmdline, boots);
+	};
+	Object.assign(INPUT, { next: run, nextOf: next });
 	runStatus("Booting " + replayBoots(run) + " to replay it...", "running");
 	try {
 		if (same)
-			await api.machine.bootWithInitrd(entry, want, mem);
-		else {
-			setSettings({ kernel: entry.name });
-			await api.machine.loadKernel(entry, mem, want);
-		}
+			await api.machine.bootWithInitrd(entry, want, mem, ready);
+		else
+			await api.machine.loadKernel(entry, mem, want, ready);
 	} catch (e) { // (A3za: a file not fetched; the machine runs on, and its URL is back.)
 		replayLost(null);
-		urlRestore(url);
 		throw e;
 	}
 	return "";
@@ -596,11 +600,30 @@ async function replayRun(run) {
 function replayLost(kernel) {
 	if (!INPUT.next || INPUT.nextOf.kernel === kernel)
 		return;
+	const next = INPUT.nextOf;
 	INPUT.next = null;
-	rsRefused();
-	INPUT.nextOf.unlend(kernel === null);
+	if (next.url !== null) {
+		rsRefused();
+		next.unlend(kernel === null);
+		if (kernel === null)
+			urlRestore(next.url);
+	}
 	if (kernel)
 		runStatus("The replay did not start: " + kernel + " was booted instead.", "error");
+}
+
+// A3zb: a Go or a link in this tab is later than a Replay whose kernel is
+// still fetched (what: what was done): the Replay does not start, its load
+// stops, and the run's status says so (the replay booted after the Go had
+// landed, under its note "At ..."). Once its files are there it boots.
+function replayOvertaken(what) {
+	if (!INPUT.next || INPUT.nextOf.url !== null)
+		return;
+	const run = INPUT.next;
+	INPUT.next = null;
+	api.machine.loadCancel();
+	runStatus("The replay of " + runLabel(run) + " did not start: " + what + " on the machine that runs while " + INPUT.nextOf.kernel + " was fetched.",
+		"error");
 }
 
 // The replay went past its run's end: compare with what was recorded.
@@ -745,56 +768,10 @@ function renderRunInfo(changed = false) {
 // Download and Replay wait for a replay running to end.
 const runNowable = () => !!stepper && !!emulator && !!INPUT.settings && INPUT.settings.clock !== "real" && !replayActive();
 
-function runFileName(run) {
-	return run.kernel.replace(/[^\w.-]+/g, "_") + "-" + run.end.at + ".mkbrun.json";
-}
-
-function downloadRun() {
-	// A3f: as Save (snapshots.js), nothing of a point it could not repeat.
-	if (ffOnTheWay(stepper)) {
-		runStatus("Not downloaded: this point is on the fast-forward to the kernel entry. The JIT runs that part in slices a replay " +
-			"cannot stop inside, so a replay of this run would differ. Press Continue and download after the kernel entry.", "error");
-		return;
-	}
-	const run = runNow();
-	if (!run)
-		return;
-	const a = document.createElement("a");
-	a.href = URL.createObjectURL(new Blob([JSON.stringify(run)], { type: "application/json" }));
-	a.download = runFileName(run);
-	a.click();
-	setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-	runStatus("Downloaded " + a.download + ": " + run.log.length + " log entries, ends at instruction " + run.end.at.toLocaleString("en") + ".", "");
-}
-
-// Replay (the run box's button): this run from boot.
-function replayNow() {
-	const run = runNow();
-	if (run)
-		replayRun(run).catch((e) => runStatus("Replay failed: " + e, "error"));
-}
-
-// The file input's change: the run in the file picked.
-async function replayFile(input) {
-	const f = input.files[0];
-	if (!f)
-		return;
-	let run = null;
-	try {
-		run = JSON.parse(await f.text());
-	} catch (e) {
-		runStatus("Cannot replay " + f.name + ": not JSON (" + e.message + ").", "error");
-		return;
-	} finally {
-		input.value = "";
-	}
-	replayRun(run).catch((e) => runStatus("Replay failed: " + e, "error"));
-}
-
 const initReplay = () => renderRunInfo();
 
 provide({ runInputs, inputsAhead, inputsWaiting, replayActive, replayKind });
 
-export { INPUT, replayActive, replayLost, inputRedo, inputRewind, inputFlush, inputRoom, inputMark, inputClock, runStopped,
+export { INPUT, replayActive, replayLost, replayOvertaken, inputRedo, inputRewind, inputFlush, inputRoom, inputMark, inputClock, runStopped,
 	inputTaint, inputReset, inputRestore, inputBoot, inputPatch, inputPatchHere, runScreenHash, runNow, runEnd, runCheck, replayWhy, replayRun, replayBoots, replayFinish,
-	replayEndsBeforeEntry, replayStop, replayAfterStop, runStatus, runLabel, initReplay, RUN, downloadRun, replayNow, replayFile };
+	replayEndsBeforeEntry, replayStop, replayAfterStop, runStatus, runLabel, initReplay, RUN };

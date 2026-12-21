@@ -22,15 +22,13 @@
 // apart with a switch). They are kept in localStorage (small JSON); without
 // storage they last until the page is reloaded, and the list says so.
 //
-// Across builds (E8): build is the label of the build it was made on
-// (buildmap.js; its kernel name less " (rebuilt here)" is the kernel the
-// build was made from); a bookmark of another build of the
-// same kernel (one rebuilt in the page, a hot patch, or the shipped one
-// seen from a rebuild) is placed in this one by what stays: code and pos
-// keep fn and off (the function holding the address and the offset into
-// it) and src { path, line, fh, txt } (its C line, the version of that
-// file's text and the line's text); line keeps fh and txt. Lines move
-// through the diff of the two texts (bmPlace).
+// Across builds (E8): build is the label of the build it was made on (buildmap.js; its kernel name
+// less " (rebuilt here)" is the kernel the build was made from); a bookmark of another build of the
+// same kernel (one rebuilt in the page, a hot patch, or the shipped one seen from a rebuild) is
+// placed in this one by what stays: code and pos keep fn and off (the function holding the address
+// and the offset into it) and src { path, line, fh, txt } (its C line, the version of that file's
+// text and the line's text); line keeps fh and txt. Lines move through the diff of the two texts
+// (bmPlace).
 //
 // bmdata.js has the list, its storage, the identity, the placing and the
 // drafts; this file shows them: the marks, the dialog, jumps, links, the menu's list.
@@ -45,7 +43,7 @@ import { srcPanel, openSourceLine, openSourceFile, renderSourcePanel } from "./s
 import { snapKernelName, snapshots, snapRefused } from "./snaprecord.js";
 import { snapKeyWait, rdOfBm, rdListed, rdOwn, rdWant, rdSwitchBoot, rdLoads } from "./filekey.js";
 import { saveSnapshot, restoreSnapshot, snapRestoreWhy, snapsListed, snapsLoaded } from "./snapshots.js";
-import { replayRun, replayWhy, replayBoots, runStatus, runCheck } from "./replay.js";
+import { replayRun, replayWhy, replayBoots, replayOvertaken, runStatus, runCheck } from "./replay.js";
 import { hideTip } from "./tips.js";
 import { DBG } from "./dbginfo.js";
 import { buildFamily, recFamily, imageLabel } from "./buildmap.js";
@@ -255,8 +253,10 @@ function bmGo(b) {
 		api.show.openFunction(t.pa, t.name, true);
 		break;
 	}
-	if (b.kind !== "line" && b.kind !== "file")
+	if (b.kind !== "line" && b.kind !== "file") {
 		api.show.placeHold();
+		replayOvertaken("“" + b.name + "” was opened"); // (A3zb: a Replay still fetched does not start after "At ...")
+	}
 	// A3y: a link that booted nothing before is not what the status line is about now.
 	api.machine.linkLineDone();
 	bmNote("At “" + b.name + "” (" + bmTargetText({ ...b, t }) + ")" + (p.how ? ", made on " + (b.build || "another build of " + recFamily(b)) +

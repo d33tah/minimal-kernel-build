@@ -15,7 +15,8 @@ import { SNAP, saveSnapshot, restoreSnapshot, snapRow, snapStoreView, snapPicker
 	snapDelete, snapSwitch, snapSwitchWhy, snapRestoreTitle, downloadSnapshot } from "./snapshots.js";
 import { DIFF, snapDiff, snapRunDiff, snapDiffView, snapPageGroups, snapSideTag, snapShowHex, snapHexAll, snapHexView,
 	snapOpenPage } from "./snapdiff.js";
-import { RUN, replayRun, replayBoots, replayWhy, runStatus, downloadRun, replayNow, replayFile } from "./replay.js";
+import { RUN, replayRun, replayBoots, replayWhy, runStatus } from "./replay.js";
+import { downloadRun, replayNow, replayFile } from "./runfile.js";
 
 // A button of the tab's tables (a title only when it has one).
 function SnapButton({ text, cls, title, onClick, off }) {

@@ -41,6 +41,7 @@ from tests.browser.bmfollow import advice, booted, file_of, follow, landed, paus
 from tests.browser.bmrndcheck import check_dead_said, check_disk_note, check_rows, check_snaps, check_text, boot_of, dead, in_view, kernel_differs, \
     listed, machine, restore_parts, short, shipped_entry
 from tests.browser.bmrnddead import line_check, link_dead, op_go, op_linktab
+from tests.browser.bmrndreplay import FETCH_HOLD_JS, PENDING_JS, op_replay, pick_rec, row_of, same_machine
 from tests.browser.common import PHONE, bm_close_menu, bm_open_list, bm_state, report, show_tab, snap_click, wait_for
 from tests.browser.bmrndfixed import FIXED
 from tests.browser.rndops import initrd_file
@@ -52,7 +53,10 @@ from tests.browser.rndops import initrd_file
 # Where the site has no build kits (CI) its rebuild is another op.
 # A3za, 19016: a replay, then a bookmark's Switch to debian-6.1-686-initrd, then a reload: the replay's ?cmdline= had
 # stayed in the URL and the reload booted with it (page fixed; by hand: bmdeadlink.py dl_urlline).
-SEEDS = (1, 2, 3, 15010, 19016)
+# A3zb, 22065 (390x844): an earlier Replay refused left "Cannot replay “m1”" in the list, op_replay took it for the
+# refusal of m3's Replay, which had started, and the check met minified-linux half booted over mini.bin from disk
+# (test fixed: bmrndreplay.py; its replays' fetch is held, so such a check fails every time).
+SEEDS = (1, 2, 3, 15010, 19016, 22065)
 SMALL = ("hello", "hello-os", "minified-linux")
 DEB_I = "debian-6.1-686-initrd"
 VIEWS = (("390x844", PHONE), ("844x390", dict(viewport={"width": 844, "height": 390}, device_scale_factor=2, is_mobile=True, has_touch=True)),
@@ -94,6 +98,7 @@ class Seed:
 
     def new_page(self):
         c = self.ctx.browser.new_context(**self.ctx_kw, service_workers="block", accept_downloads=True)
+        c.add_init_script(FETCH_HOLD_JS)
         return c, c.new_page()
 
     def file(self, key):
@@ -120,6 +125,9 @@ class Seed:
         # A3z, seed 15010: a refused Go, Switch or Restore keeps its note in the open menu, which at 844x390 lies over
         # the tab bar; as a person who has read it, close it first (the click on the Machine tab hit the menu's rows).
         bm_close_menu(self.page)
+        # (A3zb, seed 22065: a step's checks are of the machine it left, not of one a replay is still to boot.)
+        if self.page.evaluate(PENDING_JS):
+            self.problems.append(f"{tag}: checked while a replay's boot is still to come (the step did not wait for it)")
         cur = self.cur()
         if cur["menu"] != cur["name"]:
             self.problems.append(f"{tag}: the Kernel menu shows {cur['menu']!r}, and {cur['name']!r} runs")
@@ -327,36 +335,6 @@ def mark_here(page, name, snap):
     return bm_state(page)["list"][-1]
 
 
-def pick_rec(s, cond):
-    ok = [x for x in s.recs if cond(x)]
-    return s.rng.choice(ok) if ok else None
-
-
-def row_of(s, rec):
-    """rec's row as the list shows it (the menu closed again: an op that then does nothing leaves the page as it was)."""
-    bm_open_list(s.page, False)
-    try:
-        return row_read(s, rec)
-    finally:
-        bm_close_menu(s.page)
-
-
-def row_read(s, rec):
-    return next((x for x in s.page.evaluate("""() => [...document.querySelectorAll('#bm_list .bmrow')].map((l) => ({ id: l.dataset.id,
-      restore: l.querySelector('.bmrestore') ? !l.querySelector('.bmrestore').disabled && !/^Restore (cannot work here|is off)/.test(l.querySelector('.bmrestore').title) : null,
-      replay: !!l.querySelector('.bmreplay') && !l.querySelector('.bmreplay').disabled,
-      sw: !!l.querySelector('.bmswitch'), why: (l.querySelector('.bmwhy') || {}).textContent || '' }))""") if x["id"] == rec["id"]), None)
-
-
-def same_machine(s, rec, tag, ram=True):
-    """(b): the machine is rec's (its kernel bytes, initrd and, for a snapshot, RAM)."""
-    now = s.cur()
-    bad = kernel_differs(rec, now) or rec["i"] != now["i"] or (ram and rec["snap"] and rec["ram"] != now["ram"])
-    if bad:
-        s.problems.append(f"{tag}: the machine is {short(now)}, not the bookmark's {short(rec)}")
-    return not bad
-
-
 def restore_here(s, rec, tag):
     click_row(s.page, rec["b"], "bmrestore")
     ok = wait_for(lambda: status(s.page).startswith("Restored") and s.page.evaluate("MKB.stepper.steps") == rec["at"], 60)
@@ -384,31 +362,6 @@ def op_restore(s, tag):
     check_dead_said(status(s.page), rec, s.problems, tag + " Restore's note")
     in_view(s.page, "bm_status", s.problems, tag + " Restore's note")
     return rec["label"] + " (Restore off): " + status(s.page)[:80]
-
-
-def op_replay(s, tag):
-    rec = pick_rec(s, lambda x: x["run"])
-    row = rec and row_of(s, rec)
-    if not row or not row["replay"]:
-        return None
-    cur = s.cur()
-    bm_open_list(s.page, False)
-    s.page.click(f'#bm_list .bmrow[data-id="{rec["id"]}"] .bmreplay')
-    s.page.wait_for_timeout(300)
-    if status(s.page).startswith("Cannot replay"):
-        check_text(status(s.page), rec, cur, boot_of(s.ks, s.own_sha, rec, cur), s.problems, tag + " Replay's reason")
-        check_dead_said(status(s.page), rec, s.problems, tag + " Replay's reason")
-        in_view(s.page, "bm_status", s.problems, tag + " Replay's reason")
-        return rec["label"] + ": " + status(s.page)[:80]
-    show_tab(s.page, "snapshots")
-    wait_for(lambda: re.search(r"Replay matched|Replay differs|Cannot replay|Replay failed", s.page.inner_text("#run_status")), 600, 0.2)
-    said = s.page.inner_text("#run_status")[:300]
-    if not said.startswith("Replay matched"):
-        s.problems.append(f"{tag}: Replay of {rec['label']!r} on {short(cur)}: {said!r}")
-    elif s.page.evaluate("MKB.stepper.steps") != rec["at"]:
-        s.problems.append(f"{tag}: Replay of {rec['label']!r} matched at {s.page.evaluate('MKB.stepper.steps'):,}, the bookmark is at {rec['at']:,}")
-    same_machine(s, rec, tag + " after the Replay", ram=False)
-    return rec["label"] + " replayed"
 
 
 def op_switch(s, tag):

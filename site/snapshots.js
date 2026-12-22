@@ -42,7 +42,7 @@ import { image, stepper, emulator, emuReady, emuRam, counting, runState, selecte
 	setCountNote, tab, kernels, bootRefused, api, provide } from "./page.js";
 import { jitPending, jitFlush, ffStop, ffUnsaved } from "./fastforward.js";
 import { v86ResetHidden, v86Restore } from "./cpustate.js";
-import { inputReset, INPUT, inputRestore } from "./replay.js";
+import { inputReset, INPUT, inputRestore, replayOvertaken } from "./replay.js";
 import { REV, RESTORED_WHY, revReset } from "./reverse.js";
 import { snapKernelKey, snapKeyWait, kernelFiles, rdMachine, rdWant, rdSwitchBoot, rdSwitchCant, rdOfSnap, rdListed, rdLoads, rdRamUnknownSay } from "./filekey.js";
 import { recDiff, recSay, rdFamily } from "./recdiff.js";
@@ -348,6 +348,10 @@ async function restoreSnapshot(s) {
 	SNAP.restored = "";
 	api.show.placeFree();
 	snapSay("Restoring “" + s.name + "”...");
+	// A3zc: a Replay whose kernel is still fetched does not start over the restored machine (as after a Go, A3zb),
+	// and the bookmark list's note of a place ("At ...") is not about this machine any more.
+	replayOvertaken("“" + s.name + "” was restored");
+	BM.restores++;
 	// A3j: a running machine is paused meanwhile (its next slice ran between
 	// the new count and the new state) and goes on as the restored run does.
 	const running = runState === "jit" || runState === "stepped";

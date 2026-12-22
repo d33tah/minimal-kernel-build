@@ -38,6 +38,9 @@ function useImage(name, buffer, memFromUrl, syms, disk = false) {
 	if (MHEAD.urlMiss && MHEAD.urlMiss.kernel !== name)
 		MHEAD.urlMiss = null;
 	setImage({ name, bytes, hdr: parseHeader(bytes), ...(disk ? { disk: true } : {}) });
+	// A3zc: the From disk field names the file only while that file is the kernel (a Replay that booted hello left mini.bin).
+	if (!disk && document.getElementById("file"))
+		document.getElementById("file").value = "";
 	diskNote();
 	setSymbols(syms || null);
 	setSettings({ ram: memFromUrl || ramOfLoad(image.hdr, null) });

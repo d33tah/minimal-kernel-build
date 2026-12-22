@@ -77,9 +77,11 @@ function replayKind() {
 	return mode === "jit" ? "jit" : mode ? "step" : "";
 }
 
-// The moment (count, clock) of entry e has come.
+// The moment (count, clock) of entry e has come. A3zc: on a CPU halted for
+// good no later moment comes, so one at its count is due now (a hot patch
+// made at a run's stop: its replay finished without it and differed in RAM).
 function inputDue(e, st) {
-	return st.steps > e.at || (st.steps === e.at && (CLOCK.now() >= e.t || !st.halted()));
+	return st.steps > e.at || (st.steps === e.at && (CLOCK.now() >= e.t || !st.halted() || st.dead()));
 }
 
 // R2: after stepping back (reverse.js), the log's entries ahead of the
@@ -708,6 +710,9 @@ function replayAfterStop() {
 	if (!replayActive() || !stepper)
 		return;
 	const rp = INPUT.replay;
+	// (A3zc: the inputs logged at the count it died at go in before the end is compared.)
+	if (stepper.dead())
+		inputFlush(stepper);
 	if ((rp.run.end && inputDue(rp.run.end, stepper) && rp.i >= rp.run.log.length) || stepper.dead()) {
 		replayFinish();
 		return;

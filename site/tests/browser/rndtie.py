@@ -24,7 +24,9 @@ from the machine itself (rndway.py calls them):
 # recorded 10/us run again to 2,129,385 under a menu of 1000/us; a boot at 1000/us ends at 5,818,615.)
 # (38062, A3zb: a Save while the machine ran, a reload, a Restore, a bookmark there: tied to that snapshot, rightly,
 # and judged against the test's digest of the machine taken after it had gone on; the test keeps none for it now.)
-SEEDS = [*range(20, 48), 23055, 25002, 29003, 30092, 33076, 34008, 38062]
+# (39057, A3zc: a run to its stop, hot-patched there, replayed: the replay finished at the stop before the patch logged
+# at that count went in, and said it differed in RAM.)
+SEEDS = [*range(20, 48), 23055, 25002, 29003, 30092, 33076, 34008, 38062, 39057]
 
 # (The RAM's hash is two word-wise ones of its own: suite willrun runs these steps with WebCrypto gone, or slow.)
 TIE_JS = """() => { const st = MKB.stepper, c = st.cpu, C = MKB.CLOCK, w = new Int32Array(c.mem8.buffer, c.mem8.byteOffset, c.mem8.length >> 2);
@@ -55,11 +57,18 @@ def tie_judge(row, now, saved):
         row.bad(f"a bookmark at {now['steps']:,}, right after a Save or a Restore of that snapshot, is not tied to it")
 
 
-def tie_restored(row, snap):
+def tie_restored(row, snap, paused):
     """A3zb: snapshot snap was restored and the machine is paused. Where it is snap's machine again (by the test's own
-    digest), snap is as fresh as right after its Save: a bookmark made next has to be tied to it (only a Save made it so)."""
-    if snap not in row.digests or not row.page.evaluate("MKB.runState === 'paused' && !MKB.ffActive && !MKB.replayActive()"):
+    digest), snap is as fresh as right after its Save: a bookmark made next has to be tied to it (only a Save made it so).
+    A3zc: a snapshot saved while the machine ran has no digest from its Save (seed 38062); its first Restore onto a
+    paused machine (paused: before the Restore, so it stays at the snapshot) takes it."""
+    if not row.page.evaluate("MKB.runState === 'paused' && !MKB.ffActive && !MKB.replayActive()"):
         return None
+    if snap not in row.digests:
+        if not paused:
+            return None
+        row.digests[snap] = tie_digest(row.page)
+        print(f"rndtie: digest of {snap} at its first Restore, {row.digests[snap]['steps']:,}", flush=True)
     return snap if tie_digest(row.page) == row.digests[snap] else None
 
 

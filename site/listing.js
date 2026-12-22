@@ -42,6 +42,7 @@ const PAGETAB = controller({ el: null, title: "No page selected", page: -1, snap
 function listingMount(el) {
 	PAGETAB.el = el;
 	el.textContent = "Click a page in the Memory tab.";
+	placeSizes.observe(el);
 }
 
 // A3zb: a place is held (symview.js placeHold) and the person has not
@@ -50,6 +51,16 @@ let placeKeep = false;
 const placeKeepOn = () => { placeKeep = true; };
 for (const ev of ["wheel", "touchmove"])
 	window.addEventListener(ev, () => { placeKeep = false; }, { capture: true, passive: true });
+// A3zc: also after a change of the layout while the machine draws nothing (halted for good: the phone turned, a block
+// above the listing grew), in the next frame.
+let placeFrame = 0;
+const placeLater = () => {
+	if (placeKeep && !placeFrame)
+		placeFrame = requestAnimationFrame(() => { placeFrame = 0; placeInView(); });
+};
+const placeSizes = new ResizeObserver(placeLater);
+placeSizes.observe(document.body);
+window.addEventListener("resize", placeLater);
 
 // ---- page listing ---------------------------------------------------------
 

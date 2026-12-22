@@ -4,7 +4,7 @@
 
 import { download } from "./graph.js";
 import { BM, bmSave, bmValid } from "./bmdata.js";
-import { bmNote } from "./bookmarks.js";
+import { bmNote } from "./bmnote.js";
 
 function bmExport() {
 	download("mkb-bookmarks.json", JSON.stringify({ format: "mkb-bookmarks", version: 1, exported: new Date().toISOString(), bookmarks: BM.list }, null, 1),

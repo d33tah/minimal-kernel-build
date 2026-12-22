@@ -34,7 +34,8 @@
 // drafts; this file shows them: the marks, the dialog, jumps, links, the menu's list.
 
 import { realNow } from "./clock.js";
-import { $, escHtml, kib, inBoxes } from "./util.js";
+import { $, escHtml, kib } from "./util.js";
+import { bmNote, bmNoteAgain, bmNoteAt } from "./bmnote.js";
 import { state, image, stepper, emulator, runState, tab, selectedPage, grid, emuReady, emuRam, noDebugger, bootRefused, api, provide } from "./page.js";
 import { setJumpHit, setJumpHitScroll } from "./jumps.js";
 import { G } from "./graphdata.js";
@@ -259,7 +260,7 @@ function bmGo(b) {
 	}
 	// A3y: a link that booted nothing before is not what the status line is about now.
 	api.machine.linkLineDone();
-	bmNote("At “" + b.name + "” (" + bmTargetText({ ...b, t }) + ")" + (p.how ? ", made on " + (b.build || "another build of " + recFamily(b)) +
+	bmNoteAt("At “" + b.name + "” (" + bmTargetText({ ...b, t }) + ")" + (p.how ? ", made on " + (b.build || "another build of " + recFamily(b)) +
 		": placed " + p.how : "") + ".");
 }
 
@@ -329,6 +330,8 @@ function bmPendingDone(failed = false) {
 // machine of another initrd, no debugger); now the list opens and says why.
 // p.from: the machine before a switch, whose files are not the ones asked for.
 function bmPendingTick() {
+	if (BM.notePlace && BM.noteAgain === BM.notePlace)
+		bmNoteAgain(); // (A3zc: also with the list closed)
 	const p = BM.pending;
 	if (!p)
 		return;
@@ -391,7 +394,7 @@ function bmPendingTick() {
 		// Another build of the link's kernel: placed by name and line (E8), said so.
 		bmGo(b);
 		const pl = bmPlace(b);
-		bmNote("“" + b.name + "” was made with another build of " + recFamily(b) + ": " +
+		bmNoteAt("“" + b.name + "” was made with another build of " + recFamily(b) + ": " +
 			(pl.gone ? "it is not in this one (" + pl.gone + ")." : "placed " + (pl.how || "at the same place") + " (" + bmTargetText({ ...b, t: pl.t }) + ")."));
 		return;
 	}
@@ -460,39 +463,12 @@ async function bmLinkDead() {
 
 // ---- the list (in the menu toggle's menu) ---------------------------------------
 
-// again: for a reason (why something cannot be done), the function that
-// says it now; the list asks it again when it is drawn (A3n: after a boot
-// at the size it named the note still said "boot with that size").
-function bmNote(text, again = null) {
-	const el = $("bm_status");
-	if (!el)
-		return;
-	el.textContent = text;
-	BM.undo = null;
-	BM.noteAgain = again;
-	// A3m: the menu scrolls the note into view (at 844x390 it showed only
-	// the rows).
-	inBoxes(el, ["runbadge_menu"]);
-}
-
-// The same, with the menu and the list opened to show it (a jump or a
-// replay that ended after the menu was closed).
+// The note (bmnote.js), with the menu and the list opened to show it (a
+// jump or a replay that ended after the menu was closed).
 function bmShow(text, again = null) {
 	api.show.runBadgeOpen(true);
 	bmListOpen(true);
 	bmNote(text, again);
-}
-
-// The note's reason as it is now: another one, or none once it no longer holds.
-function bmNoteAgain() {
-	const el = $("bm_status");
-	if (!BM.noteAgain || !el)
-		return;
-	const t = BM.noteAgain();
-	if (t !== el.textContent)
-		el.textContent = t;
-	if (!t)
-		BM.noteAgain = null;
 }
 
 function bmDelete(b) {
@@ -797,4 +773,4 @@ state.subscribe(() => {
 provide({ bmLineStar, bmFnNames, bmTip });
 
 export { bmMarks, bmTip, bmStarEl, bmCodeStar, bmFnStar, bmFnNames, bmAddButton, bmRenderPages, bmAsk, bmDialogClose,
-	bmDialogSave, bmPendingTick, bmFromHash, bmLinkDead, bmNote, bmRender, bmChanged, bmMenuFit, bmListOpen };
+	bmDialogSave, bmPendingTick, bmFromHash, bmLinkDead, bmRender, bmChanged, bmMenuFit, bmListOpen };

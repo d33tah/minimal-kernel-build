@@ -45,6 +45,8 @@ const BM = {
 	linkTab: false,     // a link's #bm= was read, its kernel not yet asked for (app.js urlBoot)
 	linkDead: "",       // why the link's position is out of reach, or "" (bookmarks.js bmLinkDead)
 	noteAgain: null,    // the note's reason, asked again when the machine changes (bookmarks.js bmNote)
+	notePlace: null,    // the noteAgain of a note that the machine is at a place (bookmarks.js bmNoteAt)
+	restores: 0,        // snapshots restored (snapshots.js): a note of a place made before one is gone
 };
 
 // ---- storage ----------------------------------------------------------------

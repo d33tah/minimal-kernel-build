@@ -329,7 +329,7 @@ class Rnd(Row):
                 self.m, self.own, self.cut_model = self.models[i][0].copy(), self.models[i][1], None
                 self.pause()
                 self.same_box_time(self.saved[i], paused, op)
-                restored = tie_restored(self, self.saved[i])
+                restored = tie_restored(self, self.saved[i], paused)
         elif k == "reload":
             self.initrd = ""
             page.reload()

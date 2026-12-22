@@ -727,7 +727,11 @@ as a colour emoji (also checked once in Firefox and WebKit):
   running machine's; a bookmark's Go or a link to a place in that machine
   meanwhile cancels the Replay, and the run's status says so (dl_replaygo);
   another kernel picked after its files came and before its boot boots with
-  the settings of before (dl_replaylate).
+  the settings of before (dl_replaylate). A3zc: a snapshot's Restore cancels
+  it too (dl_replayrestore). The bookmark list's note that the machine is at
+  a bookmark ("At ...") goes once another machine runs or a snapshot is
+  restored (dl_replaynote), and the From disk field names its file only
+  while that file is the kernel (dl_diskname).
 
 - **Memory.** The region bars and one square per 4 KiB page of guest RAM,
   coloured by region (IVT/BDA/EBDA, real-mode setup and command line, VGA
@@ -1366,7 +1370,9 @@ as a colour emoji (also checked once in Firefox and WebKit):
   Step, Continue, Run to, a step back or a Restore, or another page or tab;
   its line stays in view when the listing or the notes above it are drawn
   again, and on a small phone the window scrolls the listing up first (A3zb,
-  bmtie bt_place_phone, with mobile emulation). A link whose kernel cannot
+  bmtie bt_place_phone, with mobile emulation), and after a later change of
+  the layout while the machine draws nothing, such as a phone turned (A3zc,
+  bt_place_stopped). A link whose kernel cannot
   be fetched says so at once, and the Kernel and RAM menus and the status
   line show the machine that runs on. A link in this tab (only its `#bm=`
   new) to a bookmark of another kernel than the URL's is refused over a
@@ -3740,8 +3746,10 @@ that end (`endAhead`) and reports the same stages; a snapshot keeps the
 stages its run had reached and whether an end was ahead (`stagesNow`), also
 for a restore after the page was reloaded. The count at full speed
 keeps a checkpoint every 8 usual spacings, so Debian's Step back works at
-its prompt with the default settings. Suite `hprun` (job `kit`) drives
-these through the page.
+its prompt with the default settings. A replay that reaches a CPU halted
+for good puts in the inputs logged at that count before it compares the
+end, so a patch made at a run's stop replays (A3zc, `hr_stop_replay`).
+Suite `hprun` (job `kit`) drives these through the page.
 
 A restored snapshot goes on as its run did. A stepped run and a run under
 the JIT get their timer interrupts at different instructions, so a run that
@@ -4107,7 +4115,8 @@ file is of. `--fuzz-from` and
 `--fuzz-seeds` run other seeds, `MKB_RND_OPS` other steps. Which snapshot a
 bookmark may be tied to comes from the test's own digest of both machines, and
 a machine that moved from a pause must have run at the clock picked
-(rndtie.py, A3za). On real time there
+(rndtie.py, A3za; a snapshot saved while the machine ran gets its digest at
+its first Restore onto a paused machine, A3zc). On real time there
 is no untouched run, so only the texts are checked.
 
 Suite `bmrnd` (plan A3s) runs seeded random sequences of what a person does

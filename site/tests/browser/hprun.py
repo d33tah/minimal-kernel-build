@@ -459,10 +459,45 @@ def hr_ahead(browser, base, problems, r):
         ctx.close()
 
 
+def hr_stop_replay(browser, base, problems, r):
+    """A3zc item 1 (verifier v3zb/s/r2/08-snapshots, rndway seed 39057): the minified Linux run to its stop, hot-patched
+    there, then Replay. The replay reached the stop and finished before the patch logged at that very count went in, so it
+    said "Replay differs from the recording (RAM)" at the stop; without the patch it matched. Under the JIT (count off)
+    and stepped (the count on), the Replay matches at the stop with the patch in RAM."""
+    for how, q in (("JIT", "speed=full&count=0&mips=1000"), ("stepped", "speed=1000000&count=1&mips=1000")):
+        tag = f"a patch at the stop, {how}"
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900})
+        page = ctx.new_page()
+        try:
+            page.goto(f"{base}/index.html?kernel={MINI}&{q}")
+            page.wait_for_function("() => window.MKB && MKB.stepper && MKB.image && MKB.image.name === 'minified-linux'", timeout=120000)
+            if not wait_for(lambda: page.evaluate("!!(MKB.stepper.end && MKB.runState === 'paused')"), 600, 0.5) or not still(page):
+                problems.append(f"{tag}: the run did not stop: {stages(page)}")
+                continue
+            at = steps(page)
+            pa = patch_do_exit(page, problems, tag)
+            if pa is None:
+                continue
+            page.click("#src_close")
+            show_tab(page, "snapshots")
+            page.evaluate("document.getElementById('run_status').setAttribute('data-replay', '')")
+            page.click("#run_replay")
+            if not wait_for(lambda: page.get_attribute("#run_status", "data-replay") in ("match", "differ", "stopped", "error"), 600, 0.3):
+                problems.append(f"{tag}: the replay did not end: {page.inner_text('#run_status')[:200]!r}")
+                continue
+            still(page)
+            got = r[how] = [at, steps(page), page.get_attribute("#run_status", "data-replay"), page.inner_text("#run_status")[:300], hp_mem(page, pa, 1)[0]]
+            if got[1:3] != [at, "match"] or got[4] != 0xE9:
+                problems.append(f"{tag}: stopped and patched at {at:,}, its Replay: at {got[1]:,}, {got[3]!r}, do_exit starts {got[4]:#x} "
+                                "(want it matched at the stop, the patch in RAM)")
+        finally:
+            ctx.close()
+
+
 def suite_hprun(ctx):
     failed = False
     only = [x for x in os.environ.get("MKB_HPRUN_ONLY", "").split(",") if x]
-    for fn in (hr_pick_race, hr_lost, hr_snapshot, hr_snapshot_end, hr_said, hr_ahead, hr_refusal, hr_debian):
+    for fn in (hr_pick_race, hr_lost, hr_snapshot, hr_snapshot_end, hr_said, hr_ahead, hr_stop_replay, hr_refusal, hr_debian):
         if only and fn.__name__ not in only:
             continue
         problems, r = [], {}

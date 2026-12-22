@@ -499,6 +499,53 @@ def bt_place_phone(browser, base, problems, r):
             ctx.close()
 
 
+# The held line in the part of the listing that can be seen: under the sticky top bar, inside the window.
+SHOWN_JS = """() => { const at = MKB.jumpHit, l = document.getElementById('listing'), e = l.querySelector('.jhit[data-addr="' + at + '"]');
+  const b = l.getBoundingClientRect(), bar = document.querySelector('.top').getBoundingClientRect().bottom, q = e && e.getBoundingClientRect();
+  const top = Math.max(b.top, bar), bottom = Math.min(b.top + l.clientHeight, innerHeight);
+  return { tab: MKB.tab, page: MKB.selectedPage, run: MKB.runState, dead: !!(MKB.stepper && (MKB.stepper.end || MKB.stepper.dead())), line: q ? [Math.round(q.top), Math.round(q.bottom)] : null,
+    band: [Math.round(top), Math.round(bottom)], seen: !!(q && q.height && q.top >= top - 2 && q.bottom <= bottom + 2) }; }"""
+
+
+def bt_place_stopped(browser, base, problems, r):
+    """A3zc item 4 (verifier v3zb/s/h1/place-N2-390x844-light-phone-turned): N2's link (hello in the BIOS) in a fresh tab on
+    a phone; hello halts for good and draws nothing more. The phone turned to 844x390 put the held line out of view, and
+    a block grown above the listing while stopped was not corrected either. The line comes back into view after each."""
+    ctx, page = new_page(browser)
+    try:
+        opened(page, f"{base}/index.html?{HELLO_Q}", "hello")
+        step_n(page, 600)
+        b, _ = mark_at(page, "N2 hello", False)
+        href, pa = link_of(page, b), b["t"]["pa"]
+    finally:
+        ctx.close()
+    for scheme in ("light", "dark"):
+        ctx = browser.new_context(viewport={"width": 390, "height": 844}, color_scheme=scheme, service_workers="block", **PHONE)
+        tag = f"N2 stopped, {scheme}"
+        try:
+            page = ctx.new_page()
+            page.goto(href)
+            wait_for(lambda: page.evaluate(f"!!(window.MKB && MKB.tab === 'page' && MKB.selectedPage === {pa >> 12} && !MKB.BM.pending)"), 300, 0.1)
+            if not wait_for(lambda: page.evaluate(SHOWN_JS)["dead"], 120, 0.3):
+                problems.append(f"{tag}: hello did not halt: {page.evaluate(SHOWN_JS)}")
+                continue
+            page.wait_for_timeout(2000)
+            for what, act in (("halted", None), ("turned to 844x390", lambda: page.set_viewport_size({"width": 844, "height": 390})),
+                              ("turned back to 390x844", lambda: page.set_viewport_size({"width": 390, "height": 844})),
+                              ("a block grown above the listing", lambda: page.evaluate(
+                                  "(at) => { const l = document.getElementById('listing'), e = l.querySelector('[data-addr=\"' + at + '\"]'); "
+                                  "const d = document.createElement('div'); d.style.height = Math.round(innerHeight - e.getBoundingClientRect().top + 4) + 'px'; "
+                                  "l.parentElement.insertBefore(d, l); }", pa))):
+                if act:
+                    act()
+                ok = wait_for(lambda: page.evaluate(SHOWN_JS)["seen"], 5, 0.2)
+                got = r[f"{tag}: {what}"] = page.evaluate(SHOWN_JS)
+                if not ok or got["page"] != pa >> 12 or got["tab"] != "page":
+                    problems.append(f"{tag}: {what}: N2's line out of view 5 s later: {got}")
+        finally:
+            ctx.close()
+
+
 # ---- item 4: a link whose kernel cannot be fetched ---------------------------------
 
 NOFETCH_JS = """() => ({ note: document.getElementById('bm_status').textContent, shown: document.getElementById('bm_status').getClientRects().length > 0,
@@ -586,5 +633,5 @@ def bt_nofetch(browser, base, problems, r):
 
 def suite_bmtie(ctx):
     only = [x for x in os.environ.get("MKB_BMTIE_ONLY", "").split(",") if x]
-    cases = (bt_cmdline, bt_settings, bt_inputs, bt_same, bt_old, bt_jitclock, bt_place, bt_place_phone, bt_nofetch)
+    cases = (bt_cmdline, bt_settings, bt_inputs, bt_same, bt_old, bt_jitclock, bt_place, bt_place_phone, bt_place_stopped, bt_nofetch)
     return run_cases(ctx, "bmtie", tuple(c for c in cases if not only or c.__name__ in only))

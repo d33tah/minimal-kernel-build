@@ -600,6 +600,10 @@ async function replayRun(run) {
 // A3za: the run to replay does not boot: its kernel was not fetched (kernel null), or another one boots instead (boot.js).
 // What it set goes back (the next boot of any kernel replayed it, and a reload booted its kernel).
 function replayLost(kernel) {
+	// A3zd: a boot before the replay's files came is another control's (an initrd picked, Enter in the command line):
+	// the replay's load stops (it booted hello over it once its files came, or replayed over a boot of the same kernel).
+	if (kernel && INPUT.next && INPUT.nextOf.url === null)
+		replayOvertaken(kernel + " was booted", "");
 	if (!INPUT.next || INPUT.nextOf.kernel === kernel)
 		return;
 	const next = INPUT.nextOf;
@@ -618,14 +622,15 @@ function replayLost(kernel) {
 // still fetched (what: what was done): the Replay does not start, its load
 // stops, and the run's status says so (the replay booted after the Go had
 // landed, under its note "At ..."). Once its files are there it boots.
-function replayOvertaken(what) {
+// A3zd: also a control that boots a machine (where: "" for those): a
+// snapshot's Switch booted hello, and the replay ran over that boot.
+function replayOvertaken(what, where = " on the machine that runs") {
 	if (!INPUT.next || INPUT.nextOf.url !== null)
 		return;
 	const run = INPUT.next;
 	INPUT.next = null;
 	api.machine.loadCancel();
-	runStatus("The replay of " + runLabel(run) + " did not start: " + what + " on the machine that runs while " + INPUT.nextOf.kernel + " was fetched.",
-		"error");
+	runStatus("The replay of " + runLabel(run) + " did not start: " + what + where + " while " + INPUT.nextOf.kernel + " was fetched.", "error");
 }
 
 // The replay went past its run's end: compare with what was recorded.
@@ -775,7 +780,7 @@ const runNowable = () => !!stepper && !!emulator && !!INPUT.settings && INPUT.se
 
 const initReplay = () => renderRunInfo();
 
-provide({ runInputs, inputsAhead, inputsWaiting, replayActive, replayKind });
+provide({ runInputs, inputsAhead, inputsWaiting, replayActive, replayKind, replayOvertaken });
 
 export { INPUT, replayActive, replayLost, replayOvertaken, inputRedo, inputRewind, inputFlush, inputRoom, inputMark, inputClock, runStopped,
 	inputTaint, inputReset, inputRestore, inputBoot, inputPatch, inputPatchHere, runScreenHash, runNow, runEnd, runCheck, replayWhy, replayRun, replayBoots, replayFinish,

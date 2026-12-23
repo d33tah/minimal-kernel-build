@@ -134,11 +134,13 @@ def hello_run(page, base, line):
     return mark(page, "R run", False)
 
 
-def replayed(page, run):
-    """run's Replay from its row, and its end on hello."""
+def replayed(page, run, close=False):
+    """run's Replay from its row, and its end on hello (close: the menu is closed right after the click)."""
     show_tab(page, "snapshots")
     page.evaluate("document.getElementById('run_status').dataset.replay = ''")
     click_row(page, run, "bmreplay")
+    if close:
+        bm_close_menu(page)
     return wait_for(lambda: page.evaluate("MKB.image.name === 'hello' && (" + REPLAY_END_JS + ")()"), 120, 0.3)
 
 
@@ -146,7 +148,8 @@ def dl_replaynote(browser, base, problems, r):
     """A3zc item 2 (verifier v3zb/s/h6/notes-link-2-after-list): the minified Linux at 300, its bookmark MB (700) opened by a
     link in the same tab or by its row's Go ("At “MB mini” ..."), then a Replay of a run of hello: hello ran at 600 under
     the note "At “MB mini”". Also a Restore of a snapshot (Snapshots tab) after the Go: the machine is at 250, not at MB.
-    After either the note no longer says the machine is at MB."""
+    After either the note no longer says the machine is at MB. A3zd item 3 (verifier v3zc): the note is read first with the
+    menu closed (bookmarks.js bmPendingTick asks it again then), and again once the list is open (its drawing asks it)."""
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
     try:
         page = ctx.new_page()
@@ -173,18 +176,27 @@ def dl_replaynote(browser, base, problems, r):
                 show_tab(page, "snapshots")
                 snap_click(page, f"#snapshots tr[data-id='{snap}'] button.restore", False)
                 ok = wait_for(lambda: page.get_attribute("#snap_status", "data-restored") == snap, 60, 0.2)
-                bm_open_list(page, False)
                 page.wait_for_timeout(1000)
-                now = r[how] = [ok, page.evaluate("MKB.stepper.steps"), status(page)]
-                if not ok or now[1] != 250 or "At “MB mini”" in now[2]:
-                    problems.append(f"{how}: restored to {now[1]:,}, the list's note says {now[2]!r} (want no note that it is at MB)")
+                for shown in ("closed", "open"):
+                    if shown == "open":
+                        bm_open_list(page, False)
+                        page.wait_for_timeout(1000)
+                    now = r[f"{how}, the menu {shown}"] = [ok, page.evaluate("MKB.stepper.steps"), status(page), page.is_visible("#bm_list")]
+                    if not ok or now[1] != 250 or "At “MB mini”" in now[2] or now[3] != (shown == "open"):
+                        problems.append(f"{how}, the menu {shown}: restored to {now[1]:,}, the list's note (list shown: {now[3]}) says {now[2]!r} "
+                                        "(want no note that it is at MB)")
+                bm_close_menu(page)
                 continue
-            ok = replayed(page, run)
-            bm_open_list(page, False)
+            ok = replayed(page, run, close=True)
             page.wait_for_timeout(1000)
-            now = r[how] = [ok, page.evaluate("[MKB.image.name, MKB.stepper.steps]"), status(page)]
-            if not ok or now[1] != ["hello", 600] or "At “MB mini”" in now[2]:
-                problems.append(f"{how}, then a Replay of hello: {now[1]}, the list's note says {now[2]!r} (want hello at 600, no note that it is at MB)")
+            for shown in ("closed", "open"):
+                if shown == "open":
+                    bm_open_list(page, False)
+                    page.wait_for_timeout(1000)
+                now = r[f"{how}, the menu {shown}"] = [ok, page.evaluate("[MKB.image.name, MKB.stepper.steps]"), status(page), page.is_visible("#bm_list")]
+                if not ok or now[1] != ["hello", 600] or "At “MB mini”" in now[2] or now[3] != (shown == "open"):
+                    problems.append(f"{how}, then a Replay of hello, the menu {shown}: {now[1]}, the list's note (list shown: {now[3]}) says {now[2]!r} "
+                                    "(want hello at 600, no note that it is at MB)")
             bm_close_menu(page)
     finally:
         ctx.close()
@@ -234,14 +246,18 @@ def dl_replayrestore(browser, base, problems, r):
 def dl_diskname(browser, base, problems, r):
     """A3zc item 5 (verifier v3zb/s/h2/rows-hello-over-mini.bin-after): mini.bin from disk runs, then a Replay of a run of
     hello booted hello and the From disk field still named mini.bin. Once a listed kernel runs (the Replay's, or one
-    picked in the Kernel menu) the field names no file; while mini.bin runs it does."""
+    picked in the Kernel menu) the field names no file; while mini.bin runs it does. A3zd item 3 (verifier v3zc): also
+    after a hello snapshot's Switch (Snapshots tab) and its Restore then, and after the Restore of a snapshot of mini.bin
+    while mini.bin runs (the field names mini.bin again)."""
     from tests.browser.bmfollow import booted, file_of
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
     try:
         page = ctx.new_page()
         run = hello_run(page, base, "a3zc=disk")
-        for how in ("a Replay of hello", "hello picked in the Kernel menu"):
-            booted(page, lambda: page.set_input_files("#file", file_of(base, f"kernels/{OTHER}/bzImage", "mini.bin")))
+        hsnap = snap_save(page, 1, False)["rows"][0]["id"]
+        minibin = file_of(base, f"kernels/{OTHER}/bzImage", "mini.bin")
+        for how in ("a Replay of hello", "hello picked in the Kernel menu", "the Switch of a hello snapshot"):
+            booted(page, lambda: page.set_input_files("#file", minibin))
             pause(page)
             show_tab(page, "machine")
             disk = r[how + ": mini.bin runs"] = [page.evaluate("MKB.image.name"), page.input_value("#file")]
@@ -249,6 +265,10 @@ def dl_diskname(browser, base, problems, r):
                 problems.append(f"{how}: while mini.bin from disk runs the From disk field says {disk[1]!r}")
             if how.startswith("a Replay"):
                 ok = replayed(page, run)
+            elif how.startswith("the Switch"):
+                show_tab(page, "snapshots")
+                booted(page, lambda: snap_click(page, f"#snapshots tr[data-id='{hsnap}'] button.snapswitch", False))
+                ok = wait_for(lambda: page.evaluate("MKB.image.name === 'hello' && MKB.emuReady"), 60, 0.2)
             else:
                 booted(page, lambda: page.select_option("#kernel", "hello"))
                 ok = wait_for(lambda: page.evaluate("MKB.image.name === 'hello' && MKB.emuReady"), 60, 0.2)
@@ -257,8 +277,121 @@ def dl_diskname(browser, base, problems, r):
             if not ok or now[1] != "hello" or now[2]:
                 problems.append(f"{how} after mini.bin from disk: {now[1]} runs, the From disk field says {now[2]!r} (want it empty)")
             bm_close_menu(page)
+        # The hello snapshot restored after its Switch, then a snapshot of mini.bin restored while mini.bin runs.
+        for how, snap, want in (("the hello snapshot restored", hsnap, ("hello", "")), ("a snapshot of mini.bin restored", None, ("mini.bin", "mini.bin"))):
+            if snap is None:
+                booted(page, lambda: page.set_input_files("#file", minibin))
+                pause(page)
+                snap = next(x["id"] for x in snap_save(page, 2, False)["rows"] if x["id"] != hsnap)
+                step_n(page, 50)
+            show_tab(page, "snapshots")
+            snap_click(page, f"#snapshots tr[data-id='{snap}'] button.restore", False)
+            ok = wait_for(lambda: page.get_attribute("#snap_status", "data-restored") == snap, 60, 0.2)
+            show_tab(page, "machine")
+            now = r[how] = [ok, page.evaluate("MKB.image.name"), page.input_value("#file")]
+            if not ok or now[1] != want[0] or not now[2].endswith(want[1]) or (not want[1] and now[2]):
+                problems.append(f"{how}: {now[1]} runs (restored: {ok}), the From disk field says {now[2]!r} (want {want[0]} and {want[1] or 'no file'!r})")
     finally:
         ctx.close()
 
 
-REPLAYGO_CASES = (dl_replaygo, dl_replaylate, dl_replaynote, dl_replayrestore, dl_diskname)
+# (Read with the Snapshots tab shown: its run box is drawn only there.)
+RUN_JS = """() => { const t = (id) => { const e = document.getElementById(id); return e ? e.textContent : null; };
+  return { name: MKB.image && MKB.image.name, same: MKB.stepper === window.WAS, steps: MKB.stepper ? MKB.stepper.steps : -1,
+  replay: MKB.INPUT.replay ? MKB.INPUT.replay.run.end.at : null, next: !!MKB.INPUT.next, ram: MKB.emuRam, menu: t('kernel') === null ? null : document.getElementById('kernel').value,
+  run: t('run_status'), cls: (document.getElementById('run_status') || {}).className, snap: t('snap_status'), status: t('status') }; }"""
+
+
+def run_state(page):
+    bm_close_menu(page)
+    show_tab(page, "snapshots")
+    return page.evaluate(RUN_JS)
+
+
+def dl_replayswitch(browser, base, problems, r):
+    """A3zd item 2 (verifier v3zc/s/h2/restorefetch-1280x900-dark-04-hello-snap-1b-switched): the minified Linux runs, and a
+    Replay of a run of hello to 600 waits for hello's bzImage (the fetch held). A hello snapshot's Switch (Snapshots tab)
+    then booted hello once the fetch ended, and the replay ran over the Switch's boot and said "Cannot replay hello to
+    instruction 600: the run ends ... on the fast-forward ..." next to the Switch's own note. A Switch cancels the pending
+    Replay as a Go, a link and a Restore do, and so does every other control that boots a machine meanwhile: a bookmark
+    row's Switch, a kernel picked in the Kernel menu (hello itself too), a bzImage from disk, Enter in the command line,
+    an initrd picked. The run's status says the replay did not start, and when the fetch ends no replay runs. A RAM pick
+    boots nothing (the replay goes on, at the run's RAM), and a run file replayed meanwhile is the replay that runs."""
+    from tests.browser.bmfollow import file_of
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    held = []
+    try:
+        page = ctx.new_page()
+        run = hello_run(page, base, "a3zd=run")
+        hsnap = snap_save(page, 1, False)["rows"][0]["id"]
+        step_n(page, 200)
+        show_tab(page, "snapshots")
+        with page.expect_download(timeout=30000) as dl:
+            page.click("#run_dl")
+        with open(dl.value.path(), "rb") as f:
+            runfile = {"name": "hello-800.mkbrun.json", "mimeType": "application/json", "buffer": f.read()}
+        minibin = file_of(base, f"kernels/{OTHER}/bzImage", "mini.bin")
+        junk = {"name": "a3zd.img", "mimeType": "application/octet-stream", "buffer": bytes(range(256)) * 16}
+
+        def other_ram():
+            return page.evaluate("[...document.getElementById('memory').options].map((o) => o.value).find((v) => Number(v) !== MKB.emuRam && Number(v) >= 8388608)")
+
+        # what: (the control, what runs once the fetch ended: kernel, a replay to that count or None)
+        acts = (
+            ("the snapshot row's Switch", lambda: (bm_close_menu(page), show_tab(page, "snapshots"), snap_click(page, f"#snapshots tr[data-id='{hsnap}'] button.snapswitch", False)), "hello", None),
+            ("the bookmark row's Switch", lambda: click_row(page, run, "bmswitch"), "hello", None),
+            ("hello picked in the Kernel menu", lambda: (bm_close_menu(page), show_tab(page, "machine"), page.select_option("#kernel", "hello")), "hello", None),
+            ("hello-os picked in the Kernel menu", lambda: (bm_close_menu(page), show_tab(page, "machine"), page.select_option("#kernel", "hello-os")), "hello-os", None),
+            ("mini.bin from disk", lambda: (bm_close_menu(page), show_tab(page, "machine"), page.set_input_files("#file", minibin)), "mini.bin", None),
+            ("Enter in the command line", lambda: (bm_close_menu(page), show_tab(page, "machine"), page.fill("#cmdline", "nokaslr a3zd=enter"),
+                                                   page.press("#cmdline", "Enter")), OTHER, None),
+            ("an initrd picked", lambda: (bm_close_menu(page), show_tab(page, "machine"), page.set_input_files("#initrd_file", junk)), OTHER, None),
+            ("another RAM picked", lambda: (bm_close_menu(page), show_tab(page, "machine"), page.select_option("#memory", other_ram())), "hello", 600),
+            ("a run file replayed", lambda: (bm_close_menu(page), show_tab(page, "snapshots"), page.set_input_files("#run_file", runfile)), "hello", 800),
+        )
+        def one(what, act, kernel, replay):
+            opened(page, f"{base}/index.html?kernel={OTHER}&paused=1&mips=10", OTHER)
+            page.evaluate("window.WAS = MKB.stepper")
+            held.clear()
+            ctx.route("**/kernels/hello/bzImage*", lambda route: held.append(route))
+            try:
+                click_row(page, run, "bmreplay")
+                wait_for(lambda: held, 30, 0.1)
+                page.wait_for_timeout(800)
+                act()
+                page.wait_for_timeout(2000)
+                mid = r[what + ": during the fetch"] = run_state(page)
+                if replay is None and ("did not start" not in mid["run"] or "to replay it" in mid["run"]):
+                    problems.append(f"{what} while a Replay of hello waits for its kernel: the run's status says {mid['run']!r} (want that the replay did not start)")
+            finally:
+                ctx.unroute("**/kernels/hello/bzImage*")
+                for x in held:
+                    try:
+                        x.continue_()
+                    except Exception:  # noqa: BLE001 (gone with the cancelled load)
+                        pass
+            wait_for(lambda: page.evaluate("!MKB.INPUT.next && !MKB.replayActive() && !!MKB.image && (MKB.image.name !== 'hello' || !!MKB.stepper)"), 120, 0.3)
+            page.wait_for_timeout(8000)
+            aft = r[what + ": the fetch ended"] = run_state(page)
+            bad = []
+            if aft["name"] != kernel or aft["replay"] != replay or aft["next"]:
+                bad.append(f"{aft['name']} runs, a replay to {aft['replay']} (want {kernel}, a replay to {replay})")
+            if replay is None and ("did not start" not in aft["run"] or "Cannot replay" in aft["run"] or "running" in aft["cls"]):
+                bad.append(f"the run's status says {aft['run']!r} (want only that the replay did not start)")
+            if replay is not None and "matched" not in aft["run"]:
+                bad.append(f"the run's status says {aft['run']!r} (want the replay to {replay} matched)")
+            if what == "another RAM picked" and aft["ram"] != page.evaluate("(id) => MKB.BM.list.find((b) => b.id === id).t.run.ram", run["id"]):
+                bad.append(f"the replay ran with {aft['ram']} of RAM, not its run's")
+            if bad:
+                problems.append(f"{what} while a Replay of hello waits for its kernel, once the fetch ended: " + "; ".join(bad))
+
+        for what, act, kernel, replay in acts:
+            try:
+                one(what, act, kernel, replay)
+            except Exception as e:  # noqa: BLE001 (one control's failure; the others still run)
+                problems.append(f"{what}: {type(e).__name__}: {str(e)[:400]}")
+    finally:
+        ctx.close()
+
+
+REPLAYGO_CASES = (dl_replaygo, dl_replaylate, dl_replaynote, dl_replayrestore, dl_diskname, dl_replayswitch)

@@ -275,6 +275,7 @@ function bmSwitch(b) {
 		return;
 	}
 	const rec = rdOfBm(b), k = rdListed(rdFamily(rec.kernel));
+	replayOvertaken("the Switch of “" + b.name + "” was pressed", ""); // (A3zd: as a snapshot's Switch)
 	// Its snapshot is restored at the RAM size it was taken with (A3u: one this page
 	// refuses for that kernel has no Switch, bmwhy.js bmRamNo).
 	const s = bmSnap(b).held;

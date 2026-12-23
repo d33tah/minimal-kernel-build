@@ -152,7 +152,7 @@ const API_ENTRIES = {
 	events: ["MEV"],
 	// Run, pause, step, Run to, and reverse execution (rewind).
 	step: ["pause", "resume", "pauseAll", "afterStop", "runToTargets", "runToLine", "runToStopped", "speedReset",
-		"revMark", "revJit", "revReset", "revBranch", "revNeedsJit", "wayMoved", "runInputs", "inputsAhead", "inputsWaiting", "replayActive", "replayKind", "REV", "REV_JIT_MS_PER_INSN", "REV_JIT_MS_PER_CALL"],
+		"revMark", "revJit", "revReset", "revBranch", "revNeedsJit", "wayMoved", "runInputs", "inputsAhead", "inputsWaiting", "replayActive", "replayKind", "replayOvertaken", "REV", "REV_JIT_MS_PER_INSN", "REV_JIT_MS_PER_CALL"],
 	// What the page shows: tabs, the page listing, jumps, the status line,
 	// bookmarks, popovers.
 	show: ["showTab", "selectPage", "inspect", "renderPage", "renderContext", "renderSymbols",

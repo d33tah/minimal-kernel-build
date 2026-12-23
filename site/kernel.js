@@ -253,6 +253,8 @@ async function shippedDebugFor(entry) {
 
 // The Machine tab's Kernel menu: that kernel, loaded and booted.
 function chooseKernel(name) {
+	// A3zd: a Replay whose kernel is still fetched does not start (hello picked during a Replay of hello replayed over it).
+	api.step.replayOvertaken(name + " was picked in the Kernel menu", "");
 	setSettings({ kernel: name });
 	const k = kernels.find((x) => x.name === name);
 	if (k)
@@ -281,6 +283,7 @@ function chooseRam(v) {
 // From disk: a bzImage file, booted (without disasm.json, C source or
 // DWARF, until its vmlinux is imported).
 function bootFromDisk(f) {
+	api.step.replayOvertaken("“" + diskName(f.name) + "” was loaded from disk", ""); // (A3zd: as chooseKernel)
 	return bootFromDiskSteps(f, loadStep()).catch(loadEnded);
 }
 

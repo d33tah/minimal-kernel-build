@@ -633,6 +633,8 @@ function snapSwitch(s) {
 	}
 	const k = snapEntry(s), rec = rdOfSnap(s);
 	const want = rdWant(rec, k);
+	// A3zd: a Replay whose kernel is still fetched does not start over the Switch's boot (as after a Restore).
+	replayOvertaken("the Switch of “" + s.name + "” was pressed", "");
 	addRam(s.ram);
 	if (rdSwitchBoot(rec, k, "").reuse) {
 		snapSay("Booting " + image.name + (want === "none" ? " without an initrd" : " with its own “" + rec.initrd + "”") + " at " + kib(s.ram) + " of RAM...");

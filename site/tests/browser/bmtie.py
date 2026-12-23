@@ -507,10 +507,51 @@ SHOWN_JS = """() => { const at = MKB.jumpHit, l = document.getElementById('listi
     band: [Math.round(top), Math.round(bottom)], seen: !!(q && q.height && q.top >= top - 2 && q.bottom <= bottom + 2) }; }"""
 
 
+# A block put right above the listing, of a height that pushes the held line just below the window's bottom.
+GROW_JS = """(at) => { const l = document.getElementById('listing'), e = l.querySelector('[data-addr="' + at + '"]');
+  const d = document.createElement('div'); d.style.height = Math.max(40, Math.round(innerHeight - e.getBoundingClientRect().top + 4)) + 'px';
+  l.parentElement.insertBefore(d, l); }"""
+
+
+def place_kept(browser, problems, r, tag, href, pa, size, scheme, halt):
+    """href (a link to the instruction at pa) in a fresh tab at size (a phone below 600 px wide, with mobile emulation); with
+    halt, once the machine halted for good (it draws nothing more), else while it runs: the held line is in view at first,
+    after the phone turned and back, and after a block grown above the listing."""
+    w, h = (int(x) for x in size.split("x"))
+    ctx = browser.new_context(viewport={"width": w, "height": h}, color_scheme=scheme, service_workers="block", **(PHONE if w < 600 else {}))
+    tag = f"{tag} {size} {scheme}"
+    try:
+        page = ctx.new_page()
+        page.goto(href)
+        wait_for(lambda: page.evaluate(f"!!(window.MKB && MKB.tab === 'page' && MKB.selectedPage === {pa >> 12} && !MKB.BM.pending)"), 300, 0.1)
+        if halt and not wait_for(lambda: page.evaluate(SHOWN_JS)["dead"], 120, 0.3):
+            problems.append(f"{tag}: the machine did not halt: {page.evaluate(SHOWN_JS)}")
+            return
+        page.wait_for_timeout(2000)
+        acts = [("at first", None)]
+        if w < 600:
+            acts += [(f"turned to {h}x{w}", lambda: page.set_viewport_size({"width": h, "height": w})),
+                     (f"turned back to {size}", lambda: page.set_viewport_size({"width": w, "height": h}))]
+        acts.append(("a block grown above the listing", lambda: page.evaluate(GROW_JS, pa)))
+        for what, act in acts:
+            if act:
+                act()
+            ok = wait_for(lambda: page.evaluate(SHOWN_JS)["seen"], 5, 0.2)
+            got = r[f"{tag}: {what}"] = page.evaluate(SHOWN_JS)
+            if not ok or got["page"] != pa >> 12 or got["tab"] != "page" or (halt and not got["dead"]):
+                problems.append(f"{tag}: {what}: the held line out of view 5 s later: {got}")
+    finally:
+        ctx.close()
+
+
 def bt_place_stopped(browser, base, problems, r):
     """A3zc item 4 (verifier v3zb/s/h1/place-N2-390x844-light-phone-turned): N2's link (hello in the BIOS) in a fresh tab on
     a phone; hello halts for good and draws nothing more. The phone turned to 844x390 put the held line out of view, and
-    a block grown above the listing while stopped was not corrected either. The line comes back into view after each."""
+    a block grown above the listing while stopped was not corrected either. The line comes back into view after each.
+    A3zd item 1 (verifier v3zc/s/h4/placediag-N2-1280x900-light-02-grown, s/h3/place-N2-1280x900-dark-04-running-grown):
+    the same at 1280x900, light and dark, where the listing was scrolled to its end already and the window scrolled only
+    when under 120 px of the listing showed (225 did): N2's line stayed under the window's bottom. And while the machine
+    runs: start_kernel's link (the minified Linux steps on) at 1280x900 with the block grown."""
     ctx, page = new_page(browser)
     try:
         opened(page, f"{base}/index.html?{HELLO_Q}", "hello")
@@ -519,31 +560,11 @@ def bt_place_stopped(browser, base, problems, r):
         href, pa = link_of(page, b), b["t"]["pa"]
     finally:
         ctx.close()
+    for size, scheme in (("390x844", "light"), ("390x844", "dark"), ("1280x900", "light"), ("1280x900", "dark")):
+        place_kept(browser, problems, r, "N2 stopped", href, pa, size, scheme, True)
+    pa, href = sk_link(browser, base)
     for scheme in ("light", "dark"):
-        ctx = browser.new_context(viewport={"width": 390, "height": 844}, color_scheme=scheme, service_workers="block", **PHONE)
-        tag = f"N2 stopped, {scheme}"
-        try:
-            page = ctx.new_page()
-            page.goto(href)
-            wait_for(lambda: page.evaluate(f"!!(window.MKB && MKB.tab === 'page' && MKB.selectedPage === {pa >> 12} && !MKB.BM.pending)"), 300, 0.1)
-            if not wait_for(lambda: page.evaluate(SHOWN_JS)["dead"], 120, 0.3):
-                problems.append(f"{tag}: hello did not halt: {page.evaluate(SHOWN_JS)}")
-                continue
-            page.wait_for_timeout(2000)
-            for what, act in (("halted", None), ("turned to 844x390", lambda: page.set_viewport_size({"width": 844, "height": 390})),
-                              ("turned back to 390x844", lambda: page.set_viewport_size({"width": 390, "height": 844})),
-                              ("a block grown above the listing", lambda: page.evaluate(
-                                  "(at) => { const l = document.getElementById('listing'), e = l.querySelector('[data-addr=\"' + at + '\"]'); "
-                                  "const d = document.createElement('div'); d.style.height = Math.round(innerHeight - e.getBoundingClientRect().top + 4) + 'px'; "
-                                  "l.parentElement.insertBefore(d, l); }", pa))):
-                if act:
-                    act()
-                ok = wait_for(lambda: page.evaluate(SHOWN_JS)["seen"], 5, 0.2)
-                got = r[f"{tag}: {what}"] = page.evaluate(SHOWN_JS)
-                if not ok or got["page"] != pa >> 12 or got["tab"] != "page":
-                    problems.append(f"{tag}: {what}: N2's line out of view 5 s later: {got}")
-        finally:
-            ctx.close()
+        place_kept(browser, problems, r, "start_kernel running", href, pa, "1280x900", scheme, False)
 
 
 # ---- item 4: a link whose kernel cannot be fetched ---------------------------------

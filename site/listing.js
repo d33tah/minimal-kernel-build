@@ -333,6 +333,13 @@ function placeInView() {
 	const r = line && line.getBoundingClientRect(), band = line && shownBand(box);
 	if (line && (r.top < band[0] || r.bottom > band[1]))
 		scrollListingTo(line);
+	// A3zd: a line near the page's end with the listing scrolled to its end
+	// stays where it is: at 1280x900 a block grown above the listing left it
+	// under the window's bottom with 225 px of the listing on screen. The
+	// window brings the line itself into view, a third of the way down.
+	const q = line && line.getBoundingClientRect();
+	if (q && q.height && (q.top < bar || q.bottom > innerHeight) && !sheetBand(box.getBoundingClientRect()))
+		window.scrollBy(0, q.top - bar - (innerHeight - bar) / 3);
 }
 
 // [top, bottom] of rect r on screen between the sticky top bar and the

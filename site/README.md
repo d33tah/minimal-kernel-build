@@ -728,7 +728,12 @@ as a colour emoji (also checked once in Firefox and WebKit):
   meanwhile cancels the Replay, and the run's status says so (dl_replaygo);
   another kernel picked after its files came and before its boot boots with
   the settings of before (dl_replaylate). A3zc: a snapshot's Restore cancels
-  it too (dl_replayrestore). The bookmark list's note that the machine is at
+  it too (dl_replayrestore). A3zd: so does every control that boots a
+  machine meanwhile: a snapshot's or a bookmark's Switch, a kernel picked in
+  the Kernel menu (the Replay's own too), a bzImage from disk, and any other
+  boot (an initrd picked, Enter in the command line); a RAM picked boots
+  nothing and the Replay goes on at its run's RAM, and a run file replayed
+  meanwhile is the replay that runs (dl_replayswitch). The bookmark list's note that the machine is at
   a bookmark ("At ...") goes once another machine runs or a snapshot is
   restored (dl_replaynote), and the From disk field names its file only
   while that file is the kernel (dl_diskname).
@@ -1372,7 +1377,9 @@ as a colour emoji (also checked once in Firefox and WebKit):
   again, and on a small phone the window scrolls the listing up first (A3zb,
   bmtie bt_place_phone, with mobile emulation), and after a later change of
   the layout while the machine draws nothing, such as a phone turned (A3zc,
-  bt_place_stopped). A link whose kernel cannot
+  bt_place_stopped). At any size the window scrolls the line itself into
+  view where the listing cannot (A3zd: a line near the page's end with the
+  listing at its end, at 1280x900, halted or running). A link whose kernel cannot
   be fetched says so at once, and the Kernel and RAM menus and the status
   line show the machine that runs on. A link in this tab (only its `#bm=`
   new) to a bookmark of another kernel than the URL's is refused over a

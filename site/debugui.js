@@ -556,6 +556,10 @@ function watchPanicText() {
 function watchJitEnd() {
 	if (!stepper || runState !== "jit" || ffActive || !stepper.dead())
 		return;
+	// A3zd: v86's own loop can write the stage lines and halt after the
+	// last look of watchPanicText (rndway seed 23055): their rows were left
+	// "not reached" under lines the screen shows.
+	stepper.jitMilestones();
 	stepper.markHalt();
 	setCounting(false);
 	api.step.pause(endText()).then(replayAfterStop);

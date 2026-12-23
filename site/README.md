@@ -4092,6 +4092,10 @@ run is not counted on (at its end, or past what the JIT ran). The stepping
 time in the count line is the run's and comes back with it. The box is off
 where a boot is not counted, also at a slow speed. Unique EIPs are known
 where the page stepped all of the run up to there, else "not known".
+A3zd: the look at the halt also reads the screen, so a stage line that the
+own loop wrote just before it halted is "run by the JIT" there, as at any
+other look (wholerun case wr_real_missed; rndway seed 23055 had its rows
+"not reached" under lines the screen showed, 1 run in 12).
 
 Run to with the JIT holds v86's timers while the CPU is halted on one of its
 breakpoints. v86's HLT runs them at once, and a due IRQ0 returned past a

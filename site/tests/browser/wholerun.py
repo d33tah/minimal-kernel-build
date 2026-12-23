@@ -429,6 +429,44 @@ def wr_real(browser, base, problems, r):
         not_counted(row, "reloaded, restored", r)
 
 
+# The page's two 250 ms watchers of v86's own loop, held: the test runs them
+# itself, in the order it picks.
+WATCH_HOLD_JS = """{ const si = window.setInterval; window.MKB_WATCH = {};
+window.setInterval = function (f, ms, ...a) {
+    if (f && (f.name === "watchPanicText" || f.name === "watchJitEnd")) { window.MKB_WATCH[f.name] = f; return 0; }
+    return si.call(this, f, ms, ...a); }; }"""
+
+
+def wr_real_missed(browser, base, problems, r):
+    """Real time at full speed: v86's own loop writes the stage lines and
+    halts between two looks of watchPanicText, and watchJitEnd sees the halt
+    first (rndway seed 23055 on live 05e90438f, 1 run in 12). The rows of the
+    lines on the screen are reached all the same."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+    ctx.add_init_script(WATCH_HOLD_JS)
+    try:
+        with Page(browser, base, MINI, boot(count=0, clock="real"), problems, "real time, end seen first", ctx) as row:
+            page = row.page
+            page.wait_for_function("MKB.runState === 'jit' && MKB.stepper.dead() && /Still alive/.test(MKB.stepper.screenText())", timeout=120000)
+            if not page.evaluate("typeof MKB_WATCH.watchJitEnd === 'function' && typeof MKB_WATCH.watchPanicText === 'function'"):
+                row.bad("the page's watchers were not held (test setup)")
+                return
+            page.evaluate("MKB_WATCH.watchJitEnd()")
+            page.wait_for_function("MKB.runState === 'paused'", timeout=30000)
+            still(page)
+            v = row.view()
+            rows = {x[0]: x[1:] for x in v["rows"]}
+            r["rows"] = v["rows"]
+            for line in ("Hello, World!", "Still alive"):
+                if line not in v["screen"]:
+                    row.bad(f"the screen does not show {line!r} (test setup)")
+                elif rows[line][0] in ("not reached", "counting..."):
+                    row.bad(f"row {line!r} says {rows[line]}, the screen shows it")
+            not_counted(row, "end", r)
+    finally:
+        ctx.close()
+
+
 def wr_real_halted(browser, base, problems, r):
     """Real time picked after the CPU halted for good, then Continue: v86's
     own loop has nothing to run, so the count stays true. Also after a Step
@@ -700,7 +738,7 @@ def run_cases(ctx, label, cases):
 
 def suite_wholerun(ctx):
     return run_cases(ctx, "wholerun", (wr_two_ends, wr_mixed_pause, wr_fast_forward, wr_ff_held, wr_replayed_end, wr_back_rows, wr_texts, wr_before_entry, wr_older,
-                                       wr_clock_in_replay, wr_keys, wr_real, wr_real_halted,
+                                       wr_clock_in_replay, wr_keys, wr_real, wr_real_missed, wr_real_halted,
                                        wr_stop_known, wr_run_to, wr_no_debugger, wr_look))
 
 

@@ -20,9 +20,9 @@ bookmarks.js	359-362	ab1e4d95	a pending jump whose boot is refused for its RAM: 
 bookmarks.js	375	bcdef68a	sometimes: a pending jump while the machine is not ready: it ticks every 300 ms and the switch's boot in the tests is usually ready sooner; on a slow runner a tick comes first (ran in run 43619245589, not in 43588908776, 43600287802, 43602952211, 43605289270, 43611610762)
 bookmarks.js	386	7bd28296	sometimes: a pending jump while the kernel's hash is still computed: the SHA-256 of a shipped kernel is done within milliseconds of its load, so a 300 ms tick rarely falls in between
 bmnote.js	15	33ddae1b	bmNote without #bm_status: the element is in index.html
-bookmarks.js	483	3337b23d	Delete of a bookmark not in the list: each row's ✕ is for a listed bookmark and the list is redrawn on every change
-bookmarks.js	515	96a5c082	a rename finished without a change (Escape or the same name): the tests rename with a new name and Enter
-bookmarks.js	675	6b17f7cd	bmRender without #bm_list: the element is in index.html
+bookmarks.js	481	3337b23d	Delete of a bookmark not in the list: each row's ✕ is for a listed bookmark and the list is redrawn on every change
+bookmarks.js	513	96a5c082	a rename finished without a change (Escape or the same name): the tests rename with a new name and Enter
+bookmarks.js	673	6b17f7cd	bmRender without #bm_list: the element is in index.html
 boot.js	180-183	40081c49	a replay whose boot this page refuses (its run made at a RAM size the kernel does not boot with): bmapply's ra_oldrec does it (a record of debian-6.1-686 at 32 MB made as an older page made it, and kernels.json's min_ram taken away so that only the boot itself refuses), and bmapply runs without coverage (Debian's boots under coverage are about 20 times slower)
 boot.js	217-221	00eea390	the V86 constructor throwing synchronously: with any listed RAM size and the header check's no-fit guard (Boot starts nothing then) it does not throw
 boot.js	225	809d7cec	sometimes: ran in run 44155072867 (kit job: rebuild_debian boots the rebuilt kernel right after Back to the shipped one): the emulator-loaded listener of a machine already replaced by another boot: a boot started while the previous one is still loading v86, a race the tests cannot force
@@ -332,7 +332,6 @@ run.js	104	4bf395d6	resume() while no machine is ready or a reverse step is busy
 run.js	120	201c4cbc	Continue along the recorded run that did not get to its end: the machine was replaced meanwhile, or the re-run failed (reverse.js revRun says so); no test makes a re-run fail there
 run.js	132-134	cf8b4bc3	a replay whose inputs end exactly as Continue resumes it (the run's end due at that count): a timing that a replay file cannot pin to a Continue
 run.js	140	809d7cec	the machine replaced (Boot) while resume awaited em.stop() before the clock changes: a race that cannot be forced
-run.js	149	90d0233a	switching to stepped while v86's own loop runs (real-time clock at full speed, then a slower speed): the clock change and speed change paths pause first in every suite
 run.js	165	4112a3b7	resume on the virtual clock while v86's own loop is still running: the clock switch to virtual pauses v86 first
 run.js	167	809d7cec	the machine replaced (Boot) while resume awaited em.stop(): a race that cannot be forced
 run.js	180	11100745	pending JIT input slices when switching to v86's own loop: only after typed keys on the virtual clock just before the switch; a timing race

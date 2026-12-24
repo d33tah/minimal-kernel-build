@@ -388,8 +388,6 @@ function bmPendingTick() {
 	// kernel is placed by function and line (E8).
 	const d = bmDiff(p.b);
 	if (d.includes("kernel") || d.includes("initrd")) {
-		if (emulator === p.from)
-			return;
 		bmPendingDone();
 		bmShow(bmNotHere(p.b), () => bmNotHere(p.b));
 		return;

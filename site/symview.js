@@ -22,7 +22,7 @@ import { bmDraftFn } from "./bmdata.js";
 import { scan } from "./scan.js";
 import { drawGrid, symDesc } from "./memview.js";
 import { inspect, listingFollow, setNavScrollWant, listingLineAt, scrollListingTo, sheetBand,
-	insnIndex, listingEl, placeInView, placeKeepOn } from "./listing.js";
+	insnIndex, listingEl, placeInView, placeKeepOn, placeOwn } from "./listing.js";
 import { fastStepping, updateDebugUi, renderContext } from "./debugui.js";
 import { writeHash, showTab } from "./tabs.jsx";
 import { navJump, NAV_SCROLL_MS, navAt, navDepth, setNavDepth } from "./nav.js";
@@ -202,6 +202,7 @@ function fnHeaderInView(pa) {
 	const top = document.querySelector(".top").getBoundingClientRect().bottom;
 	const box = listingEl();
 	window.scrollBy(0, box.getBoundingClientRect().top - top - 4);
+	placeOwn(); // (the page's own scroll keeps a held place, A3ze)
 	const line = listingLineAt(pa);
 	if (line)
 		scrollListingTo(line);

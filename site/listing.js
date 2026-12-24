@@ -48,13 +48,29 @@ function listingMount(el) {
 // A3zb: a place is held (symview.js placeHold) and the person has not
 // scrolled since: placeInView keeps its line in view (a scroll of theirs stays).
 let placeKeep = false;
-const placeKeepOn = () => { placeKeep = true; };
+// A3ze: any scroll of the window the page did not make releases it too (keys
+// such as PageUp, Home, the arrows and Space, the scrollbar): it pulled the
+// window back to the line within 300 ms. placeY: where the page itself, or
+// the browser after a change of the layout (a shorter page, a block that
+// grew above), last left the window; ResizeObserver reports such a change
+// before the scroll event of it comes.
+let placeY = 0;
+const placeOwn = () => { placeY = Math.round(window.scrollY); };
+const placeKeepOn = () => {
+	placeKeep = true;
+	placeOwn();
+};
 for (const ev of ["wheel", "touchmove"])
 	window.addEventListener(ev, () => { placeKeep = false; }, { capture: true, passive: true });
+window.addEventListener("scroll", () => {
+	if (placeKeep && Math.abs(Math.round(window.scrollY) - placeY) > 1)
+		placeKeep = false;
+}, { passive: true });
 // A3zc: also after a change of the layout while the machine draws nothing (halted for good: the phone turned, a block
 // above the listing grew), in the next frame.
 let placeFrame = 0;
 const placeLater = () => {
+	placeOwn();
 	if (placeKeep && !placeFrame)
 		placeFrame = requestAnimationFrame(() => { placeFrame = 0; placeInView(); });
 };
@@ -340,6 +356,8 @@ function placeInView() {
 	const q = line && line.getBoundingClientRect();
 	if (q && q.height && (q.top < bar || q.bottom > innerHeight) && !sheetBand(box.getBoundingClientRect()))
 		window.scrollBy(0, q.top - bar - (innerHeight - bar) / 3);
+	if (line)
+		placeOwn();
 }
 
 // [top, bottom] of rect r on screen between the sticky top bar and the
@@ -651,5 +669,5 @@ provide({ renderPage, coverageFor, inspect, selectPage, insnIndex, setLive });
 // The listing's <pre> (null until the Page tab is first shown).
 const listingEl = () => PAGETAB.el;
 
-export { inspect, navScrollWant, listingLineAt, setLive, insnIndex, listingFollow, scrollListingTo, sheetBand, placeInView, placeKeepOn,
+export { inspect, navScrollWant, listingLineAt, setLive, insnIndex, listingFollow, scrollListingTo, sheetBand, placeInView, placeKeepOn, placeOwn,
 	diffTip, diffBytesHtml, selectPage, setNavScrollWant, PAGETAB, listingMount, listingEl, symbolIndexGo };

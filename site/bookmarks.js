@@ -261,7 +261,7 @@ function bmGo(b) {
 	// A3y: a link that booted nothing before is not what the status line is about now.
 	api.machine.linkLineDone();
 	bmNoteAt("At “" + b.name + "” (" + bmTargetText({ ...b, t }) + ")" + (p.how ? ", made on " + (b.build || "another build of " + recFamily(b)) +
-		": placed " + p.how : "") + ".");
+		": placed " + p.how : "") + ".", b);
 }
 
 // Load the kernel b is for, then go to b. A3m: b.kernel is "name + initrd"
@@ -376,6 +376,11 @@ function bmPendingTick() {
 	// A3z: a link in this tab over hello rebuilt here waits for app.js's boot (it said "not in this one").
 	if (p.over && emulator === p.over)
 		return;
+	// A3ze: a Switch waits for the machine it boots. Over hello rebuilt here it
+	// landed on the rebuilt one (the same kernel, placed by function and line),
+	// and the boot of the shipped one then emptied the note (bmrnd seed 29041).
+	if (p.from && emulator === p.from)
+		return;
 	const key = bmKey();
 	if (!key)
 		return;
@@ -396,7 +401,7 @@ function bmPendingTick() {
 		bmGo(b);
 		const pl = bmPlace(b);
 		bmNoteAt("“" + b.name + "” was made with another build of " + recFamily(b) + ": " +
-			(pl.gone ? "it is not in this one (" + pl.gone + ")." : "placed " + (pl.how || "at the same place") + " (" + bmTargetText({ ...b, t: pl.t }) + ")."));
+			(pl.gone ? "it is not in this one (" + pl.gone + ")." : "placed " + (pl.how || "at the same place") + " (" + bmTargetText({ ...b, t: pl.t }) + ")."), pl.gone ? null : b);
 		return;
 	}
 	bmGo(b);

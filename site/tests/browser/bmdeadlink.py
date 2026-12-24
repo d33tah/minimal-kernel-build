@@ -411,6 +411,55 @@ def dl_rebuilt(browser, base, problems, r):
         ctx.close()
 
 
+def dl_switch_rebuilt(browser, base, problems, r):
+    """A3ze item 4 (bmrnd seed 29041, op 3 "the status line #bm_status is out of view", its text empty): hello edited and
+    rebuilt in the page, then the row's Switch of N2 (a bookmark of the shipped hello). The Switch loads the shipped hello;
+    bookmarks.js bmPendingTick landed its jump on the rebuilt hello still running before that boot (another build of the
+    same kernel: placed by function and line), and the boot then emptied that note (it was about a machine that no
+    longer ran). The test read the note in between. With the shipped hello's bzImage held 3 s it happens every time. The
+    jump waits for the machine the Switch boots: during the fetch the note says it is switching, then the shipped hello
+    runs under "At “N2 hello” ...". Suite rebuildmap runs it."""
+    from tests.browser.common import srcedit_ready
+    from tests.browser.rebuildmap import RBM_AFTER, edit_text, rebuild, shipped_text
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    held = []
+    try:
+        page = ctx.new_page()
+        opened(page, f"{base}/index.html?{HELLO_Q}", "hello")
+        step_n(page, 600)
+        n2 = mark(page, "N2 hello", False)
+        show_tab(page, "source")
+        srcedit_ready(page, "hello")
+        text = shipped_text(base).replace(RBM_AFTER, RBM_AFTER + "int a3ze_extra(void);\n\nint a3ze_extra(void)\n{\n\treturn 7;\n}\n\n")
+        if not (edit_text(page, text, problems, "dl_switch_rebuilt") and rebuild(page, 1, problems, "dl_switch_rebuilt", r)):
+            return
+        show_tab(page, "machine")
+        page.evaluate("window.WAS = MKB.stepper")
+        ctx.route("**/kernels/hello/bzImage*", lambda route: held.append(route))
+        try:
+            click_row(page, n2, "bmswitch")
+            wait_for(lambda: held, 30, 0.1)
+            page.wait_for_timeout(3000)
+            mid = r["N2's Switch, the shipped hello fetched"] = [status(page), page.evaluate("[!!MKB.BM.pending, MKB.stepper === window.WAS, !!MKB.image.build]")]
+            if mid[1] != [True, True, True] or mid[0].startswith("At “") or "another build" in mid[0]:
+                problems.append(f"N2's Switch over the rebuilt hello, while the shipped hello is fetched: {mid} (want the jump to wait for the "
+                                "shipped hello, the note that it switches)")
+        finally:
+            ctx.unroute("**/kernels/hello/bzImage*")
+            for x in held:
+                try:
+                    x.continue_()
+                except Exception:  # noqa: BLE001
+                    pass
+        ok = wait_for(lambda: page.evaluate(RUNNING, "hello") and page.evaluate("!MKB.BM.pending && MKB.stepper !== window.WAS && !MKB.image.build"), 120, 0.3)
+        page.wait_for_timeout(2000)
+        bm_open_list(page, False)
+        aft = r["N2's Switch, the shipped hello runs"] = [ok, status(page), page.evaluate(BM_NOTE_JS)]
+        if not ok or not aft[1].startswith("At “N2 hello”") or not (aft[2] or {}).get("ok"):
+            problems.append(f"N2's Switch over the rebuilt hello: {aft} (want the shipped hello running, its note “At “N2 hello” ...” in view)")
+    finally:
+        ctx.close()
+
 
 def dl_rebuilt_nofetch(browser, base, problems, r):
     """A3za item 4 (verifier v3z/s/h2/lnk2-fail-fetch-fails): the same link, but the shipped hello cannot be fetched (the

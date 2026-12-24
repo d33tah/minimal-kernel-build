@@ -9,7 +9,7 @@ import { bmNote } from "./bmnote.js";
 function bmExport() {
 	download("mkb-bookmarks.json", JSON.stringify({ format: "mkb-bookmarks", version: 1, exported: new Date().toISOString(), bookmarks: BM.list }, null, 1),
 		"application/json");
-	bmNote("Exported " + BM.list.length + " bookmarks to mkb-bookmarks.json.");
+	bmNote("Exported " + bookmarks(BM.list.length) + " to mkb-bookmarks.json.");
 }
 
 async function bmImport(file) {
@@ -39,7 +39,11 @@ async function bmImport(file) {
 		added++;
 	}
 	bmSave();
-	bmNote("Imported " + added + " bookmarks from " + file.name + (had ? ", " + had + " were here already" : "") + (bad ? ", " + bad + " unreadable" : "") + ".");
+	bmNote("Imported " + bookmarks(added) + " from " + file.name + (had ? ", " + had + (had === 1 ? " was" : " were") + " here already" : "") +
+		(bad ? ", " + bad + " unreadable" : "") + ".");
 }
+
+// A3ze: "1 bookmark", "2 bookmarks" (it said "Imported 1 bookmarks").
+const bookmarks = (n) => n + (n === 1 ? " bookmark" : " bookmarks");
 
 export { bmExport, bmImport };

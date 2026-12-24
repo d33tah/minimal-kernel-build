@@ -467,6 +467,49 @@ def wr_real_missed(browser, base, problems, r):
         ctx.close()
 
 
+def wr_real_paused(browser, base, problems, r):
+    """A3ze item 1 (verifier v3zd/s/h6/stagerace-Still-0-390x844-dark-01-paused, 7 runs in 8): real time at full speed,
+    the person stops v86's own loop right as a stage line shows: Pause (Machine tab), the run badge's Pause, or a speed
+    picked (the page steps from there). The page's 250 ms watchers are held, so only the stop itself can read the
+    screen: the rows of the lines it shows are "run by the JIT" (they said "not reached", or "not counted" where the
+    stepper found the line later)."""
+    for how in ("pause", "badge", "speed"):
+        ctx = browser.new_context(viewport={"width": 1280, "height": 900}, accept_downloads=True)
+        ctx.add_init_script(WATCH_HOLD_JS)
+        try:
+            with Page(browser, base, MINI, boot(count=0, clock="real"), problems, f"real time, {how} as a line shows", ctx) as row:
+                page = row.page
+                line = "Still alive" if how == "badge" else "Hello, World!"
+                page.wait_for_function(f"MKB.runState === 'jit' && MKB.stepper.screenText().includes({json.dumps(line)})", timeout=120000)
+                if not page.evaluate("typeof MKB_WATCH.watchJitEnd === 'function' && typeof MKB_WATCH.watchPanicText === 'function'"):
+                    row.bad("the page's watchers were not held (test setup)")
+                    continue
+                if how == "pause":
+                    page.click("#dbg_pause")
+                elif how == "badge":
+                    page.click("#runbadge_toggle")
+                    page.click("#runbadge_pause")
+                else:
+                    page.select_option("#dbg_speed", "1000")
+                    page.wait_for_function("MKB.runState !== 'jit'", timeout=30000)
+                    r[how + ": then"] = page.evaluate("MKB.runState")
+                    page.wait_for_timeout(1000)
+                    if page.evaluate("MKB.runState") != "paused":
+                        page.click("#dbg_pause")
+                page.wait_for_function("MKB.runState === 'paused'", timeout=30000)
+                still(page)
+                v = row.view()
+                rows = {x[0]: x[1:] for x in v["rows"]}
+                r[how] = v["rows"]
+                if line not in v["screen"]:
+                    row.bad(f"{how}: the screen does not show {line!r} (test setup)")
+                for x in ("Hello, World!", "Still alive"):
+                    if x in v["screen"] and rows[x][0] != "run by the JIT":
+                        row.bad(f"{how}: row {x!r} says {rows[x]}, the screen shows it (v86's own loop wrote it)")
+        finally:
+            ctx.close()
+
+
 def wr_real_halted(browser, base, problems, r):
     """Real time picked after the CPU halted for good, then Continue: v86's
     own loop has nothing to run, so the count stays true. Also after a Step
@@ -738,7 +781,7 @@ def run_cases(ctx, label, cases):
 
 def suite_wholerun(ctx):
     return run_cases(ctx, "wholerun", (wr_two_ends, wr_mixed_pause, wr_fast_forward, wr_ff_held, wr_replayed_end, wr_back_rows, wr_texts, wr_before_entry, wr_older,
-                                       wr_clock_in_replay, wr_keys, wr_real, wr_real_missed, wr_real_halted,
+                                       wr_clock_in_replay, wr_keys, wr_real, wr_real_missed, wr_real_paused, wr_real_halted,
                                        wr_stop_known, wr_run_to, wr_no_debugger, wr_look))
 
 

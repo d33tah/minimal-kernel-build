@@ -2,7 +2,7 @@
 // The note under the bookmark list (#bm_status): what was just done, or why
 // it could not be (bookmarks.js and bmfile.js write it).
 
-import { $, inBoxes } from "./util.js";
+import { $, inBoxes, num } from "./util.js";
 import { stepper } from "./page.js";
 import { BM } from "./bmdata.js";
 
@@ -37,10 +37,24 @@ function bmNoteAgain() {
 // runs (a boot, a replay) or a snapshot is restored, then it goes (hello
 // was replayed to 600 under "At “MB mini” ..."). bookmarks.js bmPendingTick
 // asks it again every 300 ms, also while the list is closed.
-function bmNoteAt(text) {
+// A3ze: b, a position's bookmark: the note says where the machine is when it
+// is not at b's count (a Switch boots its kernel, which ran on to its halt at
+// 1,406,191 under "At “R run” (... after 600 instructions)"), as it goes on.
+function bmNoteAt(text, b = null) {
 	const st = stepper, n = BM.restores;
-	BM.notePlace = () => (stepper === st && BM.restores === n ? text : "");
-	bmNote(text, BM.notePlace);
+	const say = () => text.replace(/\.$/, "") + bmWhere(b) + ".";
+	BM.notePlace = () => (stepper === st && BM.restores === n ? say() : "");
+	bmNote(say(), BM.notePlace);
+}
+
+function bmWhere(b) {
+	const at = b && b.kind === "pos" ? (typeof b.t.steps === "number" ? b.t.steps : b.t.icount) : null;
+	if (typeof at !== "number" || !stepper || stepper.steps === at)
+		return "";
+	if (stepper.uncounted)
+		return "; this machine is not counted (v86's own loop ran it), so where it is against that position is not known";
+	return stepper.steps > at ? "; this machine ran past it and is at instruction " + num(stepper.steps) :
+		"; this machine has not got there yet: it is at instruction " + num(stepper.steps);
 }
 
 export { bmNote, bmNoteAgain, bmNoteAt };

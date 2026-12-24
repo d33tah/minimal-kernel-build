@@ -87,9 +87,13 @@ def bookmarks_edges(browser, base, shots):
         # Import: no JSON, no bookmarks, a mixed list.
         d = pathlib.Path(tmp.name)
         files = {"junk.json": "this is not JSON", "nolist.json": json.dumps({"format": "x"}),
-                 "mixed.json": json.dumps({"bookmarks": [pos, {"name": 3, "kind": "nope"}, {**pos, "id": "bnew1", "name": "another one"}]})}
+                 "mixed.json": json.dumps({"bookmarks": [pos, {"name": 3, "kind": "nope"}, {**pos, "id": "bnew1", "name": "another one"}]}),
+                 "two.json": json.dumps({"bookmarks": [pos, {**pos, "id": "bnew1", "name": "another one"}, {**pos, "id": "bnew2", "name": "two a"},
+                                                       {**pos, "id": "bnew3", "name": "two b"}]})}
+        # (A3ze item 5: "Imported 1 bookmarks", "1 were here already" were the plural forms for one.)
         want = {"junk.json": "junk.json is not a bookmarks file", "nolist.json": "nolist.json has no bookmarks",
-                "mixed.json": "Imported 1 bookmarks from mixed.json, 1 were here already, 1 unreadable."}
+                "mixed.json": "Imported 1 bookmark from mixed.json, 1 was here already, 1 unreadable.",
+                "two.json": "Imported 2 bookmarks from two.json, 2 were here already."}
         for n, text in files.items():
             (d / n).write_text(text)
             page.set_input_files("#bm_import_file", str(d / n))

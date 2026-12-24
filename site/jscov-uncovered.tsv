@@ -18,11 +18,11 @@ bookmarks.js	147	c9b0b481	a page bookmark beyond the grid (made with more RAM th
 bookmarks.js	185	ab9d9b16	Save in the dialog with no draft: the dialog is open only with a draft
 bookmarks.js	359-362	ab1e4d95	a pending jump whose boot is refused for its RAM: since A3w bmPendingTick says before any boot that no step gets to a position whose run and snapshot are refused at their RAM (bmGoDead, from kernels.json min_ram), which is where the suites' refused boots came from (an old 32 MB record's link or Switch reloaded with ?bm=); a link boots its kernel at the default RAM, and a Switch to a refused RAM is refused before it reloads (bmSwitchCant), so no suite boots a refused size for a pending jump
 bookmarks.js	375	bcdef68a	sometimes: a pending jump while the machine is not ready: it ticks every 300 ms and the switch's boot in the tests is usually ready sooner; on a slow runner a tick comes first (ran in run 43619245589, not in 43588908776, 43600287802, 43602952211, 43605289270, 43611610762)
-bookmarks.js	381	7bd28296	sometimes: a pending jump while the kernel's hash is still computed: the SHA-256 of a shipped kernel is done within milliseconds of its load, so a 300 ms tick rarely falls in between
+bookmarks.js	386	7bd28296	sometimes: a pending jump while the kernel's hash is still computed: the SHA-256 of a shipped kernel is done within milliseconds of its load, so a 300 ms tick rarely falls in between
 bmnote.js	15	33ddae1b	bmNote without #bm_status: the element is in index.html
-bookmarks.js	478	3337b23d	Delete of a bookmark not in the list: each row's ✕ is for a listed bookmark and the list is redrawn on every change
-bookmarks.js	510	96a5c082	a rename finished without a change (Escape or the same name): the tests rename with a new name and Enter
-bookmarks.js	670	6b17f7cd	bmRender without #bm_list: the element is in index.html
+bookmarks.js	483	3337b23d	Delete of a bookmark not in the list: each row's ✕ is for a listed bookmark and the list is redrawn on every change
+bookmarks.js	515	96a5c082	a rename finished without a change (Escape or the same name): the tests rename with a new name and Enter
+bookmarks.js	675	6b17f7cd	bmRender without #bm_list: the element is in index.html
 boot.js	180-183	40081c49	a replay whose boot this page refuses (its run made at a RAM size the kernel does not boot with): bmapply's ra_oldrec does it (a record of debian-6.1-686 at 32 MB made as an older page made it, and kernels.json's min_ram taken away so that only the boot itself refuses), and bmapply runs without coverage (Debian's boots under coverage are about 20 times slower)
 boot.js	217-221	00eea390	the V86 constructor throwing synchronously: with any listed RAM size and the header check's no-fit guard (Boot starts nothing then) it does not throw
 boot.js	225	809d7cec	sometimes: ran in run 44155072867 (kit job: rebuild_debian boots the rebuilt kernel right after Back to the shipped one): the emulator-loaded listener of a machine already replaced by another boot: a boot started while the previous one is still loading v86, a race the tests cannot force
@@ -252,12 +252,12 @@ kgen.js	628	d8dc7dd7	a vmlinux without .debug_info given to kgenDwarf: the calle
 kgen.js	637	c8b20a61	a type or partial unit (see 552)
 kgen.js	751-753	54f5bbfd	a source path outside the kernel tree (a compiler header) in the line table: the imported test kernels' paths are all in the tree
 kgen.js	773	92006db4	an inlined call whose file text was not shipped or has no function name: not in the imported test kernels
-listing.js	460	32eddd6f	stubShift without disasm.json or with an empty one: it is only called for yellow lines, which only exist when disasm.json has instructions
-listing.js	495	3cb18174	diffTip's sameAt for an address past RAM: the shifted address is at most a page above a listed instruction, inside RAM for every shipped kernel and RAM size
-listing.js	509	a9e430e6	sometimes: ran in run 43749791653 in the genimport job (jscov-raw-gen-worker) only: a yellow line over all-zero memory: needs a kernel whose code is listed before it is loaded there (Debian decompressed above 16 MiB, listed at the reset vector); no suite opens such a listing and none of the kernels built here has that layout
-listing.js	559-560	4ea716be	sometimes: ran in run 43749791653 in the speedasm,runbadge,overlap,memeip,graphopen,srcfiles,srcedit job only: the boxed line that had EIP inside it (mid-instruction) is always a yellow line (the relocation stub's shifted bytes); a plain line with EIP inside needs a jump into the middle of an unchanged instruction, which no shipped kernel does in its stepped part
-listing.js	591-593	e57c5977	inspect of a page past the grid: needs a picked page above a smaller RAM size after Boot, and followEip moves the pick to EIP's page right after every Boot first
-listing.js	625	34977f3b	the live checkbox's timer while the machine runs with a page picked: Live is off by default and no suite turns it on while running
+listing.js	478	32eddd6f	stubShift without disasm.json or with an empty one: it is only called for yellow lines, which only exist when disasm.json has instructions
+listing.js	513	3cb18174	diffTip's sameAt for an address past RAM: the shifted address is at most a page above a listed instruction, inside RAM for every shipped kernel and RAM size
+listing.js	527	a9e430e6	sometimes: ran in run 43749791653 in the genimport job (jscov-raw-gen-worker) only: a yellow line over all-zero memory: needs a kernel whose code is listed before it is loaded there (Debian decompressed above 16 MiB, listed at the reset vector); no suite opens such a listing and none of the kernels built here has that layout
+listing.js	577-578	4ea716be	sometimes: ran in run 43749791653 in the speedasm,runbadge,overlap,memeip,graphopen,srcfiles,srcedit job only: the boxed line that had EIP inside it (mid-instruction) is always a yellow line (the relocation stub's shifted bytes); a plain line with EIP inside needs a jump into the middle of an unchanged instruction, which no shipped kernel does in its stepped part
+listing.js	609-611	e57c5977	inspect of a page past the grid: needs a picked page above a smaller RAM size after Boot, and followEip moves the pick to EIP's page right after every Boot first
+listing.js	643	34977f3b	the live checkbox's timer while the machine runs with a page picked: Live is off by default and no suite turns it on while running
 livedis.js	35	14f00310	iced_x86.js without its Node tail: the pinned iced 1.21.0 (fetch-v86.sh, SHA-256) has it
 livedis.js	78	55acfc6c	decodeLive before iced has loaded: its callers return early until iced is set
 livedis.js	142	ac623510	run() over an empty range or one past guest RAM: the code symbols and text sections of the shipped kernels lie in RAM with a size
@@ -328,23 +328,23 @@ reverse.js	538-540	036f45b6	a reverse operation throwing: only the defensive err
 reverse.js	562	7de4cda5	Step back at the history's start: the buttons are disabled when the count is not past the first checkpoint, and the count only grows between that render and a click
 reverse.js	602	eca7ac10	revStepTo with nothing ahead: doStep and Continue call it only when stepped back with the JIT ahead (revNeedsJit)
 reverse.js	730	1d380376	Back to without a machine or while busy: the button is disabled then
-run.js	94	4bf395d6	resume() while no machine is ready or a reverse step is busy: the controls are disabled then; a race between Continue and Boot
-run.js	110	201c4cbc	Continue along the recorded run that did not get to its end: the machine was replaced meanwhile, or the re-run failed (reverse.js revRun says so); no test makes a re-run fail there
-run.js	122-124	cf8b4bc3	a replay whose inputs end exactly as Continue resumes it (the run's end due at that count): a timing that a replay file cannot pin to a Continue
-run.js	130	809d7cec	the machine replaced (Boot) while resume awaited em.stop() before the clock changes: a race that cannot be forced
-run.js	139	7d7e94f8	switching to stepped while v86's own loop runs (real-time clock at full speed, then a slower speed): the clock change and speed change paths pause first in every suite
-run.js	155	ca1afe12	resume on the virtual clock while v86's own loop is still running: the clock switch to virtual pauses v86 first
-run.js	157	809d7cec	the machine replaced (Boot) while resume awaited em.stop(): a race that cannot be forced
-run.js	170	11100745	pending JIT input slices when switching to v86's own loop: only after typed keys on the virtual clock just before the switch; a timing race
-run.js	172	809d7cec	the machine replaced while resume awaited jitFlush: a race
-run.js	231	6385ca18	jitLoop: the machine paused or replaced while it flushed pending inputs: a race
-run.js	259	1de27799	jitLoop after jitExactStop reported "gone" (the run paused or replaced during the exact stop): a race
-run.js	301	52fbcd10	jitExactStop entered with an end already set by the slice that just ran: the slice stops at the end and the loop checks st.dead() before calling it
-run.js	336	890e28b8	the exact stop's stepper loop finding the run paused or replaced between its slices: a race
-run.js	343	7f4f045e	pause() without a ready machine: the Pause control is disabled then; a race with Boot
-run.js	396	b861b10d	driverTick after the run left stepped mode: the driver timer is cleared when it does; a timer already queued is the only way in (race)
-run.js	462-466	58473613	sometimes: a Run to or a counted run that reaches the initramfs prompt while stepping (not under the JIT): the exactstop suite's stepped stretch reaches it; ran in runs 43600287802, 43602952211 and 43605289270 (exactstop coverage job), not in 43588908776 nor 43611610762
-run.js	499	c3b4c4eb	a hlt with interrupts on (waiting for the timer) while stepping: no shipped kernel idles with hlt in its stepped part (they end with hlt and interrupts off)
+run.js	104	4bf395d6	resume() while no machine is ready or a reverse step is busy: the controls are disabled then; a race between Continue and Boot
+run.js	120	201c4cbc	Continue along the recorded run that did not get to its end: the machine was replaced meanwhile, or the re-run failed (reverse.js revRun says so); no test makes a re-run fail there
+run.js	132-134	cf8b4bc3	a replay whose inputs end exactly as Continue resumes it (the run's end due at that count): a timing that a replay file cannot pin to a Continue
+run.js	140	809d7cec	the machine replaced (Boot) while resume awaited em.stop() before the clock changes: a race that cannot be forced
+run.js	149	90d0233a	switching to stepped while v86's own loop runs (real-time clock at full speed, then a slower speed): the clock change and speed change paths pause first in every suite
+run.js	165	4112a3b7	resume on the virtual clock while v86's own loop is still running: the clock switch to virtual pauses v86 first
+run.js	167	809d7cec	the machine replaced (Boot) while resume awaited em.stop(): a race that cannot be forced
+run.js	180	11100745	pending JIT input slices when switching to v86's own loop: only after typed keys on the virtual clock just before the switch; a timing race
+run.js	182	809d7cec	the machine replaced while resume awaited jitFlush: a race
+run.js	241	6385ca18	jitLoop: the machine paused or replaced while it flushed pending inputs: a race
+run.js	269	1de27799	jitLoop after jitExactStop reported "gone" (the run paused or replaced during the exact stop): a race
+run.js	311	52fbcd10	jitExactStop entered with an end already set by the slice that just ran: the slice stops at the end and the loop checks st.dead() before calling it
+run.js	346	890e28b8	the exact stop's stepper loop finding the run paused or replaced between its slices: a race
+run.js	353	7f4f045e	pause() without a ready machine: the Pause control is disabled then; a race with Boot
+run.js	406	b861b10d	driverTick after the run left stepped mode: the driver timer is cleared when it does; a timer already queued is the only way in (race)
+run.js	472-476	58473613	sometimes: a Run to or a counted run that reaches the initramfs prompt while stepping (not under the JIT): the exactstop suite's stepped stretch reaches it; ran in runs 43600287802, 43602952211 and 43605289270 (exactstop coverage job), not in 43588908776 nor 43611610762
+run.js	509	c3b4c4eb	a hlt with interrupts on (waiting for the timer) while stepping: no shipped kernel idles with hlt in its stepped part (they end with hlt and interrupts off)
 runfile.js	24	27bb20a4	Download run with no run: the button is disabled whenever runNow() would be null (replay.js runNowable)
 runfile.js	44	98bdf0a1	the file input's change event with no file: Chromium fires change only when a file was picked
 runto.js	43	1d380376	doStep without a stepper or during a reverse step: the Step control is disabled then
@@ -439,8 +439,8 @@ symimport.js	474,476	b84d4bf6	localStorage throwing while the command line is re
 symview.js	116	e6498a00	followEip while the JIT runs: callers only call it when paused or stepping
 symview.js	159	44d956f2	jumpTo an address outside RAM: every link points into RAM (EIP, ESP, symbols of the loaded kernel)
 symview.js	185	b194ed90	openFnSource when no DWARF frame names the function opened (a symbol name the DWARF does not know): the shipped DWARF names every symbol the Calls chart and the bookmarks open
-symview.js	211	c23db8e8	on a phone, the function header still under the Source sheet after scrolling to its first instruction: the header is one row above that instruction, which the scroll already places in the strip
-symview.js	365-372	b3c2950c	unwindHere's 4-byte read across a page boundary: stack slots are 4-byte aligned in every shipped kernel, so a read never crosses a page
+symview.js	212	c23db8e8	on a phone, the function header still under the Source sheet after scrolling to its first instruction: the header is one row above that instruction, which the scroll already places in the strip
+symview.js	366-373	b3c2950c	unwindHere's 4-byte read across a page boundary: stack slots are 4-byte aligned in every shipped kernel, so a read never crosses a page
 tips.js	54	e626d78f	showTip on an element without data-tip: every listener is on [data-tip] or tip marks, which always have it
 tips.js	88-90	9e52f7a0	sometimes: tipReanchor when the redrawn listing no longer has the open popover's mark (the line scrolled out of the drawn page): a listing redrawn at another page while a popover is pinned, a race with stepping; ran in run 43602952211 only (of 43600287802, 43602952211, 43605289270)
 tips.js	207	ad825671	a touch long press cancelled by moving more than 10 px: CDP touch emulation in the suites taps without moving

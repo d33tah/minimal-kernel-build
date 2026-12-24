@@ -540,6 +540,8 @@ def place_kept(browser, problems, r, tag, href, pa, size, scheme, halt):
             got = r[f"{tag}: {what}"] = page.evaluate(SHOWN_JS)
             if not ok or got["page"] != pa >> 12 or got["tab"] != "page" or (halt and not got["dead"]):
                 problems.append(f"{tag}: {what}: the held line out of view 5 s later: {got}")
+            if not halt and (got["dead"] or got["run"] == "paused"):
+                problems.append(f"{tag}: {what}: the case itself: the machine no longer runs: {got}")
     finally:
         ctx.close()
 
@@ -562,9 +564,73 @@ def bt_place_stopped(browser, base, problems, r):
         ctx.close()
     for size, scheme in (("390x844", "light"), ("390x844", "dark"), ("1280x900", "light"), ("1280x900", "dark")):
         place_kept(browser, problems, r, "N2 stopped", href, pa, size, scheme, True)
+    # A3ze item 6: N2 while hello still runs (stepped at 10 a second from its entry at about 1,405,9xx, halted at
+    # 1,406,191 some 20 s later), its line near its page's end: the case that failed at 1280 on 81a3776ff
+    # (start_kernel's line is not near its page's end, so that case passed there).
+    slow = href.replace("#", "&speed=10&fastforward=0&mips=10#", 1)
+    for scheme in ("light", "dark"):
+        place_kept(browser, problems, r, "N2 running", slow, pa, "1280x900", scheme, False)
     pa, href = sk_link(browser, base)
     for scheme in ("light", "dark"):
         place_kept(browser, problems, r, "start_kernel running", href, pa, "1280x900", scheme, False)
+
+
+USER_SCROLL_JS = "(dy) => window.scrollTo(0, Math.max(0, scrollY + dy))"
+SCROLLY_JS = "() => Math.round(scrollY)"
+
+
+def bt_place_userscroll(browser, base, problems, r):
+    """A3ze item 2 (verifier v3zd/s/h7/snapback-sk-1280x600-light-02-1-after): start_kernel's link in a fresh tab, the
+    minified Linux steps on; a block grown above the listing, so the held line brought the window down to it. Then the
+    person scrolls the window back up by keys (Home, PageUp, the up arrow, Shift+Space) or by its scrollbar (headless
+    Chromium draws none: a window.scrollTo of the test's, which the page did not make). The page pulled the window back
+    to the line within 100 to 300 ms; a wheel or a touch had released the hold. The window stays where the person put it
+    for 3 s, and after a later change of the layout (a block added at the page's end)."""
+    pa, href = sk_link(browser, base)
+    ways = [("1280x600", "light", k) for k in ("Home", "PageUp", "ArrowUp", "Shift+Space", "scrollbar")] + \
+        [("1280x600", "dark", "scrollbar"), ("390x844", "dark", "scrollbar")]
+    for size, scheme, how in ways:
+        w, h = (int(x) for x in size.split("x"))
+        ctx = browser.new_context(viewport={"width": w, "height": h}, color_scheme=scheme, service_workers="block", **(PHONE if w < 600 else {}))
+        tag = f"{size} {scheme} {how}"
+        try:
+            page = ctx.new_page()
+            page.goto(href)
+            wait_for(lambda: page.evaluate(f"!!(window.MKB && MKB.tab === 'page' && MKB.selectedPage === {pa >> 12} && !MKB.BM.pending)"), 300, 0.1)
+            page.wait_for_timeout(2000)
+            page.evaluate(GROW_JS, pa)
+            ok = wait_for(lambda: page.evaluate(SHOWN_JS)["seen"] and page.evaluate(SCROLLY_JS) > 60, 10, 0.2)
+            page.wait_for_timeout(1000)
+            y0, got = page.evaluate(SCROLLY_JS), page.evaluate(SHOWN_JS)
+            if not ok or got["run"] == "paused" or got["page"] != pa >> 12:
+                problems.append(f"{tag}: the case itself: the hold did not bring the window down to the line, or the machine stopped: {y0}, {got}")
+                continue
+            # Every scrollY from here on (the page pulled the window back within 100 to 300 ms: a later look missed the scroll).
+            page.evaluate("() => { window.A3ZE_YS = []; addEventListener('scroll', () => A3ZE_YS.push(Math.round(scrollY)), { passive: true }); }")
+            if how == "scrollbar":
+                page.evaluate(USER_SCROLL_JS, -y0)
+            else:
+                page.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
+                for _ in range(40 if how == "ArrowUp" else 3):
+                    page.keyboard.press(how)
+            page.wait_for_timeout(1000)
+            ys = page.evaluate("A3ZE_YS.slice()")
+            y1 = min(ys or [y0])
+            seen = [y0, y1]
+            for _ in range(6):
+                page.wait_for_timeout(500)
+                seen.append(page.evaluate(SCROLLY_JS))
+            page.evaluate("() => { const d = document.createElement('div'); d.style.height = '40px'; d.textContent = 'a3ze'; document.body.appendChild(d); }")
+            page.wait_for_timeout(2000)
+            seen.append(page.evaluate(SCROLLY_JS))
+            r[tag] = {"scrollY": seen, "scroll events": page.evaluate("A3ZE_YS.slice(0, 40)"), "run": page.evaluate("MKB.runState")}
+            if y0 - y1 < 30:
+                problems.append(f"{tag}: the case itself: the person's scroll did not move the window up: scrollY {seen}, scroll events {ys[:20]}")
+            elif max(abs(y - y1) for y in seen[2:]) > 30:
+                problems.append(f"{tag}: the window was pulled back to the held line after the person scrolled it: scrollY {seen}, scroll events "
+                                f"{ys[:20]} (held {y0}, then the person's {y1}; want it to stay at {y1})")
+        finally:
+            ctx.close()
 
 
 # ---- item 4: a link whose kernel cannot be fetched ---------------------------------
@@ -654,5 +720,5 @@ def bt_nofetch(browser, base, problems, r):
 
 def suite_bmtie(ctx):
     only = [x for x in os.environ.get("MKB_BMTIE_ONLY", "").split(",") if x]
-    cases = (bt_cmdline, bt_settings, bt_inputs, bt_same, bt_old, bt_jitclock, bt_place, bt_place_phone, bt_place_stopped, bt_nofetch)
+    cases = (bt_cmdline, bt_settings, bt_inputs, bt_same, bt_old, bt_jitclock, bt_place, bt_place_phone, bt_place_stopped, bt_place_userscroll, bt_nofetch)
     return run_cases(ctx, "bmtie", tuple(c for c in cases if not only or c.__name__ in only))

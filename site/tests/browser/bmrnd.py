@@ -56,7 +56,10 @@ from tests.browser.rndops import initrd_file
 # A3zb, 22065 (390x844): an earlier Replay refused left "Cannot replay “m1”" in the list, op_replay took it for the
 # refusal of m3's Replay, which had started, and the check met minified-linux half booted over mini.bin from disk
 # (test fixed: bmrndreplay.py; its replays' fetch is held, so such a check fails every time).
-SEEDS = (1, 2, 3, 15010, 19016, 22065)
+# A3ze, 29041 (844x390): hello rebuilt, then the Switch of a bookmark of the shipped hello: its jump landed on the
+# rebuilt hello before the Switch's boot, whose machine then emptied the note (page fixed; by hand: bmdeadlink.py
+# dl_switch_rebuilt). Where the site has no build kits (CI) its rebuild is another op.
+SEEDS = (1, 2, 3, 15010, 19016, 22065, 29041)
 SMALL = ("hello", "hello-os", "minified-linux")
 DEB_I = "debian-6.1-686-initrd"
 VIEWS = (("390x844", PHONE), ("844x390", dict(viewport={"width": 844, "height": 390}, device_scale_factor=2, is_mobile=True, has_touch=True)),

@@ -74,6 +74,16 @@ function clockGo(st) {
 		CLOCK.setMips(mips);
 }
 
+// v86's own loop stopped. A3ze: the stage lines it wrote since watchPanicText last
+// looked (4 times a second) are read now, before the rows are final: a Pause right
+// as "Still alive" showed left its row "not reached" (and stepping on from there
+// found the line at a count of its own).
+async function emStop(em) {
+	await em.stop();
+	if (stepper && em === emulator)
+		stepper.jitMilestones();
+}
+
 function stopDriver() {
 	clearTimeout(driverTimer);
 	driverTimer = null;
@@ -125,7 +135,7 @@ async function resume(now = false) {
 	// v86's own loop (real time) stops before the clock changes.
 	if (clockPicked() && emulator.is_running()) {
 		const em = emulator;
-		await em.stop();
+		await emStop(em);
 		if (em !== emulator)
 			return;
 	}
@@ -136,7 +146,7 @@ async function resume(now = false) {
 		dbgStatus("From here on this " + (turn.why === "clock" ? "is" : "can be") + " another run than the untouched one: " + turn.text + ".");
 	if (wantStepped()) {
 		if (emulator.is_running())
-			await emulator.stop();
+			await emStop(emulator);
 		inputMark(stepper, "stepped");
 		setRunState("stepped");
 		stepCredit = now ? 1 : 0;
@@ -152,7 +162,7 @@ async function resume(now = false) {
 			// run every time.
 			const em = emulator;
 			if (em.is_running())
-				await em.stop();
+				await emStop(em);
 			if (em !== emulator)
 				return;
 			inputMark(stepper, "jit");
@@ -346,7 +356,7 @@ async function pause(note) {
 	jitRunId++;
 	stopDriver();
 	if (emulator.is_running())
-		await emulator.stop();
+		await emStop(emulator);
 	setRunState("paused");
 	setRunTo(null);
 	speedReset();

@@ -2,6 +2,9 @@
 fetched sets its run's settings only once its files came; a Go or a link on the machine that runs meanwhile cancels it
 (dl_replaygo), and another kernel picked between its files and its boot gets the settings of before (dl_replaylate)."""
 
+import json
+import re
+
 from tests.browser.bmapply import click_row, mark, opened, pause, status, step_n
 from tests.browser.bmdeadlink import BOOT_JS, OTHER, PHONE, URL_JS, link_of
 from tests.browser.common import bm_close_menu, bm_open_list, show_tab, snap_click, snap_save, wait_for
@@ -302,6 +305,9 @@ RUN_JS = """() => { const t = (id) => { const e = document.getElementById(id); r
   run: t('run_status'), cls: (document.getElementById('run_status') || {}).className, snap: t('snap_status'), status: t('status') }; }"""
 
 
+WHERE_JS = "() => [MKB.stepper.steps, MKB.stepper.nextPhys() >>> 0]"
+
+
 def run_state(page):
     bm_close_menu(page)
     show_tab(page, "snapshots")
@@ -316,7 +322,10 @@ def dl_replayswitch(browser, base, problems, r):
     Replay as a Go, a link and a Restore do, and so does every other control that boots a machine meanwhile: a bookmark
     row's Switch, a kernel picked in the Kernel menu (hello itself too), a bzImage from disk, Enter in the command line,
     an initrd picked. The run's status says the replay did not start, and when the fetch ends no replay runs. A RAM pick
-    boots nothing (the replay goes on, at the run's RAM), and a run file replayed meanwhile is the replay that runs."""
+    boots nothing (the replay goes on, at the run's RAM), and a run file replayed meanwhile is the replay that runs.
+    A3ze item 6 (verifier v3zd): also a bookmarks file imported (the replay goes on) and the Boot button (it boots the
+    minified Linux again); after each, the count and EIP (the snapshot's after its Switch, the replay's end), the RAM
+    menu on the machine's RAM, and the note of the bookmark's Switch saying where hello is (dl_switchpassed)."""
     from tests.browser.bmfollow import file_of
     ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
     held = []
@@ -324,6 +333,7 @@ def dl_replayswitch(browser, base, problems, r):
         page = ctx.new_page()
         run = hello_run(page, base, "a3zd=run")
         hsnap = snap_save(page, 1, False)["rows"][0]["id"]
+        snap_at = page.evaluate(WHERE_JS)
         step_n(page, 200)
         show_tab(page, "snapshots")
         with page.expect_download(timeout=30000) as dl:
@@ -348,7 +358,15 @@ def dl_replayswitch(browser, base, problems, r):
             ("an initrd picked", lambda: (bm_close_menu(page), show_tab(page, "machine"), page.set_input_files("#initrd_file", junk)), OTHER, None),
             ("another RAM picked", lambda: (bm_close_menu(page), show_tab(page, "machine"), page.select_option("#memory", other_ram())), "hello", 600),
             ("a run file replayed", lambda: (bm_close_menu(page), show_tab(page, "snapshots"), page.set_input_files("#run_file", runfile)), "hello", 800),
+            # A3ze item 6: a bookmarks file imported, the Boot button (ignored while a kernel is fetched, kernel.js loading(),
+            # A3x): the replay goes on.
+            ("a bookmarks file imported", lambda: (bm_open_list(page, False), page.set_input_files("#bm_import_file", bmfile)), "hello", 600),
+            ("the Boot button", lambda: (bm_close_menu(page), show_tab(page, "machine"), page.click("#boot")), "hello", 600),
         )
+        bmfile = {"name": "a3ze-bookmarks.json", "mimeType": "application/json",
+                  "buffer": json.dumps({"bookmarks": [{**page.evaluate("(id) => MKB.BM.list.find((b) => b.id === id)", run["id"]), "id": "ba3ze1", "name": "R imported"}]}).encode()}
+        fresh = {}
+
         def one(what, act, kernel, replay):
             opened(page, f"{base}/index.html?kernel={OTHER}&paused=1&mips=10", OTHER)
             page.evaluate("window.WAS = MKB.stepper")
@@ -382,6 +400,24 @@ def dl_replayswitch(browser, base, problems, r):
                 bad.append(f"the run's status says {aft['run']!r} (want the replay to {replay} matched)")
             if what == "another RAM picked" and aft["ram"] != page.evaluate("(id) => MKB.BM.list.find((b) => b.id === id).t.run.ram", run["id"]):
                 bad.append(f"the replay ran with {aft['ram']} of RAM, not its run's")
+            # A3ze item 6: where the machine is, and the RAM menu on the machine that runs.
+            at = page.evaluate(WHERE_JS)
+            r[what + ": the machine, the RAM menu"] = [at, page.input_value("#memory"), aft["ram"]]
+            # (A Switch boots hello afresh, the snapshot then restorable on its row: each such boot ends where the others do.)
+            if what in ("the snapshot row's Switch", "the bookmark row's Switch", "hello picked in the Kernel menu"):
+                fresh[what] = at
+                if at[0] == snap_at[0] or len({tuple(x) for x in fresh.values()}) > 1:
+                    bad.append(f"hello booted afresh is at {at} (the replay's end and the snapshot: {snap_at}; the other fresh boots: {fresh})")
+            if replay is not None and at[0] != replay:
+                bad.append(f"the replay to {replay:,} left the machine at {at}")
+            if page.input_value("#memory") != str(aft["ram"]):
+                bad.append(f"the RAM menu says {page.input_value('#memory')}, the machine has {aft['ram']}")
+            if what == "the bookmark row's Switch":
+                bm_open_list(page, False)
+                where_said(page, bad, r, what + ": its note", 600)
+                bm_close_menu(page)
+            if what == "a bookmarks file imported" and "ba3ze1" not in page.evaluate("MKB.BM.list.map((b) => b.id)"):
+                bad.append("the bookmarks file's bookmark is not in the list")
             if bad:
                 problems.append(f"{what} while a Replay of hello waits for its kernel, once the fetch ended: " + "; ".join(bad))
 
@@ -394,4 +430,88 @@ def dl_replayswitch(browser, base, problems, r):
         ctx.close()
 
 
-REPLAYGO_CASES = (dl_replaygo, dl_replaylate, dl_replaynote, dl_replayrestore, dl_diskname, dl_replayswitch)
+AT_RE = re.compile(r"at instruction ([\d,]+)")
+
+
+def where_said(page, problems, r, tag, at):
+    """The "At “R run” ..." note of a position's bookmark (at: its count) once its machine runs: it says where the machine
+    is when that is not at the position (A3ze item 3)."""
+    n0 = page.evaluate("MKB.stepper.steps")
+    said = status(page)
+    n1 = page.evaluate("MKB.stepper.steps")
+    r[tag] = [said, n0, n1, page.evaluate("MKB.runState")]
+    m = AT_RE.search(said)
+    if not said.startswith("At “R run”"):
+        problems.append(f"{tag}: the note says {said!r} (want “R run” opened)")
+    elif page.evaluate("!!MKB.stepper.uncounted"):
+        if "this machine is not counted" not in said or m:
+            problems.append(f"{tag}: v86's own loop ran the machine uncounted, and the note says {said!r} (want it to say that where it is is not known)")
+    elif n0 == n1 == at:
+        if "past" in said or m:
+            problems.append(f"{tag}: the machine is at the position ({at:,}), the note says {said!r}")
+    elif n0 > at and (" ran past it" not in said or not m or not at < int(m[1].replace(",", "")) <= n1):
+        problems.append(f"{tag}: the machine is at {n0:,} to {n1:,}, past the position ({at:,}), and the note says {said!r} "
+                        "(want it to say that it ran past it and where it is)")
+    elif n1 < at and (" not got there" not in said or not m or int(m[1].replace(",", "")) != n1):
+        problems.append(f"{tag}: the machine is at {n1:,}, before the position ({at:,}), and the note says {said!r}")
+    return n1
+
+
+def dl_switchpassed(browser, base, problems, r):
+    """A3ze item 3 (verifier v3zd/s/h5/plainctl-1280x900-light-03-bmswitch-3-list): over the minified Linux at 300, the row's
+    Switch of R run (hello at 600, no snapshot) boots hello, which runs on past 600 to its halt; the note said "At “R run”
+    (EIP 0xf0fcc after 600 instructions)" with hello halted at 1,406,191. Decision: the Switch boots its kernel as before
+    (no snapshot gets it to 600) and the note says that the machine ran past the position and where it is; the same for
+    the row's Go on that machine and the link in a fresh tab. The note of a Go at the very count says no more."""
+    ctx = browser.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
+    try:
+        page = ctx.new_page()
+        run = hello_run(page, base, "a3ze=pass")
+        href = link_of(page, run)
+        click_row(page, run, "bmgo")
+        wait_for(lambda: status(page).startswith("At “R run”"), 30, 0.2)
+        where_said(page, problems, r, "the row's Go at 600", 600)
+        opened(page, f"{base}/index.html?kernel={OTHER}&paused=1&mips=10", OTHER)
+        step_n(page, 300)
+        page.evaluate("window.WAS = MKB.stepper")
+        click_row(page, run, "bmswitch")
+        ok = wait_for(lambda: page.evaluate("!MKB.BM.pending && !!MKB.stepper && MKB.stepper !== window.WAS && MKB.image.name === 'hello'") and
+                      status(page).startswith("At “R run”"), 120, 0.2)
+        if not ok:
+            problems.append(f"the Switch of R run: {status(page)!r}")
+            return
+        where_said(page, problems, r, "the Switch, at once", 600)
+        wait_for(lambda: page.evaluate("MKB.runState === 'paused'"), 120, 0.5)
+        page.wait_for_timeout(1500)
+        if where_said(page, problems, r, "the Switch, once hello stopped", 600) <= 600:
+            problems.append(f"the case itself: hello did not run past 600 after the Switch: {r['the Switch, once hello stopped']}")
+        bm_close_menu(page)
+        click_row(page, run, "bmgo")
+        page.wait_for_timeout(1000)
+        where_said(page, problems, r, "then the row's Go", 600)
+        # Before the position, and uncounted (v86's own loop ran hello to its halt).
+        for q, what in (("paused=1&mips=10", "hello at 300, the row's Go"), ("speed=full&count=0&mips=real", "hello run uncounted, the row's Go")):
+            opened(page, f"{base}/index.html?kernel=hello&{q}", "hello")
+            if q.startswith("paused"):
+                step_n(page, 300)
+            else:
+                wait_for(lambda: page.evaluate("MKB.runState === 'paused' && !!MKB.stepper.end"), 120, 0.3)
+            click_row(page, run, "bmgo")
+            wait_for(lambda: status(page).startswith("At “R run”"), 30, 0.2)
+            page.wait_for_timeout(500)
+            where_said(page, problems, r, what, 600)
+            bm_close_menu(page)
+        c2 = browser.new_context(viewport={"width": 390, "height": 844}, service_workers="block", **PHONE)
+        try:
+            p2 = c2.new_page()
+            p2.goto(href)
+            wait_for(lambda: p2.evaluate("!!(window.MKB && MKB.stepper && MKB.emuReady && MKB.BM && !MKB.BM.pending)") and status(p2).startswith("At “"), 300, 0.3)
+            p2.wait_for_timeout(3000)
+            where_said(p2, problems, r, "its link in a fresh tab (390x844)", 600)
+        finally:
+            c2.close()
+    finally:
+        ctx.close()
+
+
+REPLAYGO_CASES = (dl_replaygo, dl_replaylate, dl_replaynote, dl_replayrestore, dl_diskname, dl_replayswitch, dl_switchpassed)

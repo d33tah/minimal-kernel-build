@@ -117,7 +117,7 @@ const REV = {
 // Instructions between two stepped checkpoints. sparse: the count stepping a
 // kernel at full speed, where each one costs the boot time (A3b).
 const revEvery = (sparse) => REV.kFixed || (sparse ? REV.k * REV_COUNT_SPARSE : REV.k);
-const revKText = () => (REV.kFixed || REV.kUsed || REV.k).toLocaleString("en");
+const revKText = () => num(REV.kFixed || REV.kUsed || REV.k);
 
 // " every k stepped, n at JIT speed (every ...)" for the history line.
 function revEveryText() {

@@ -3,7 +3,7 @@
 // The bzImage's boot header (the Machine tab's header table), the status
 // line, and the guest's RAM.
 
-import { V86_KERNEL_ADDR, hex, kib, V86_INITRD_ADDR } from "./util.js";
+import { V86_KERNEL_ADDR, hex, kib, num, V86_INITRD_ADDR } from "./util.js";
 import { initrd, image } from "./page.js";
 import { MSET, MHEAD, RAM_SIZES, ramHas, ramSizes } from "./machtab.js";
 
@@ -147,8 +147,8 @@ function showHeader() {
 		return;
 	}
 	const h = image.hdr;
-	const parts = [h.size.toLocaleString("en") + " B", "proto " + verStr(h.version),
-		"setup " + h.setup_size + " B", "32-bit " + (h.syssize * 16).toLocaleString("en") + " B @ " + hex(h.code32_start),
+	const parts = [num(h.size) + " B", "proto " + verStr(h.version),
+		"setup " + h.setup_size + " B", "32-bit " + num(h.syssize * 16) + " B @ " + hex(h.code32_start),
 		h.loaded_high ? "LOADED_HIGH" : "low"];
 	if (h.has_init_size)
 		parts.push("init_size " + kib(h.init_size));

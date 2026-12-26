@@ -19,9 +19,30 @@ const withV = (url) => (VERSION ? url + (url.includes("?") ? "&" : "?") + "v=" +
 
 const $ = (id) => document.getElementById(id);
 const hex = (n) => "0x" + n.toString(16);
-const kib = (n) => (n < 1024 ? n + " bytes" :
-	(n / 1024).toLocaleString("en", { maximumFractionDigits: 1 }) + " KiB");
-const num = (n) => (n === null || n === undefined ? "-" : n.toLocaleString("en"));
+// A whole number with the thousands separated ("1,234,567"), as
+// toLocaleString("en") writes it. B1: without ICU for whole numbers: the
+// page's first toLocaleString takes 13 to 23 ms (ICU's number formats are
+// made then), and the boot's own status lines are all whole numbers.
+// test_numfmt.mjs holds both to toLocaleString's text.
+function groups(n) {
+	const s = String(n < 0 ? -n : n);
+	let out = s.length > 3 ? s.slice(0, (s.length - 1) % 3 + 1) : s;
+	for (let k = out.length; k < s.length; k += 3)
+		out += "," + s.slice(k, k + 3);
+	return n < 0 ? "-" + out : out;
+}
+const num = (n) => (n === null || n === undefined ? "-" :
+	Number.isSafeInteger(n) && !Object.is(n, -0) ? groups(n) : n.toLocaleString("en"));
+// Bytes, from 1 KiB on in KiB with one decimal at most (rounded half up:
+// toLocaleString's halfExpand; a whole n gives the KiB exactly in a double).
+function kib(n) {
+	if (n < 1024)
+		return n + " bytes";
+	if (!Number.isSafeInteger(n) || !Number.isSafeInteger(n * 10 + 512))
+		return (n / 1024).toLocaleString("en", { maximumFractionDigits: 1 }) + " KiB";
+	const tenths = Math.floor((n * 10 + 512) / 1024);
+	return groups(Math.floor(tenths / 10)) + (tenths % 10 ? "." + (tenths % 10) : "") + " KiB";
+}
 const h8 = (n) => (n >>> 0).toString(16).padStart(8, "0");
 const h4 = (n) => n.toString(16).padStart(4, "0");
 

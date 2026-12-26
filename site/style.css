@@ -1049,8 +1049,13 @@ button.bmadd { font: inherit; white-space: nowrap; }
    loaded with the chat on the first click. */
 .chatdock { position: fixed; z-index: 6; right: max(8px, env(safe-area-inset-right)); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 50px); }
 .srcpanel:not([hidden]) ~ .chatdock { right: calc(min(46rem, 50vw) + 8px); }
+/* The room below the page's end covers both buttons (the toggle's 60 px
+   left the end's last line under the chat button: a watch's x at the
+   Debugger's end). */
+body { padding-bottom: 110px; }
 @media (max-width: 640px) {
 	.srcpanel:not([hidden]) ~ .chatdock { right: max(8px, env(safe-area-inset-right)); bottom: calc(65vh + 58px); }
+	body:has(> .srcpanel:not([hidden])) { padding-bottom: calc(65vh + 110px); }
 }
 .chattog { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 48px; min-height: 44px;
 	padding: 4px 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); box-shadow: 0 1px 8px rgba(0, 0, 0, 0.25); }

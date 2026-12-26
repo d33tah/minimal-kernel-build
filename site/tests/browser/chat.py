@@ -162,6 +162,22 @@ def dock_check(st, tag, problems):
         problems.append(f"{tag}: something lies over the chat button")
 
 
+END_JS = """() => { window.scrollTo(0, document.documentElement.scrollHeight); const b = document.body, cs = getComputedStyle(b);
+  const end = b.getBoundingClientRect().bottom - parseFloat(cs.paddingBottom) - parseFloat(cs.borderBottomWidth);
+  return [Math.round(end), Math.round(document.getElementById('chat_open').getBoundingClientRect().top)]; }"""
+
+
+def end_check(page, tag, problems):
+    """Scrolled to its end, the page's last line ends above the chat button: the room the page keeps below
+    its end covers the whole column (both buttons), so nothing at the end stays under the chat button (the
+    types suite's last watch's x at 1280x1000 did, with the 60 px the toggle alone needs)."""
+    end, top = page.evaluate(END_JS)
+    if end > top + 1:
+        problems.append(f"{tag}: scrolled to its end, the page ends at y={end}, under the chat button (top {top})")
+    page.evaluate("window.scrollTo(0, 0)")
+    return [end, top]
+
+
 def chat_lazy(ctx, mock):
     problems, r, errors = [], {}, []
     # Without the service worker: a request it answers never reaches the route that refuses chat.js below.
@@ -174,6 +190,7 @@ def chat_lazy(ctx, mock):
         if st["loaded"] or page.evaluate("document.getElementById('chat_root').childElementCount"):
             problems.append(f"at boot: chat files fetched or the panel made before any click: {st['loaded']}")
         dock_check(st, "1280", problems)
+        r["end 1280"] = end_check(page, "1280", problems)
         # The first click's chat.js does not load: the button says so; the next click loads it.
         fail = {"n": 0}
 
@@ -212,6 +229,7 @@ def chat_lazy(ctx, mock):
         time.sleep(0.5)
         st = chat_state(page)
         dock_check(st, "1280 Source panel open", problems)
+        r["end 1280 Source panel"] = end_check(page, "1280 Source panel open", problems)
         if st["button"][2] > page.evaluate("document.getElementById('src_panel').getBoundingClientRect().left") + 1:
             problems.append(f"1280 Source panel open: the chat button {st['button']} is under the panel")
         open_chat(page)
@@ -228,11 +246,13 @@ def chat_lazy(ctx, mock):
     try:
         if boot(ctx, page, problems, "390"):
             dock_check(chat_state(page), "390", problems)
+            r["end 390"] = end_check(page, "390", problems)
             page.evaluate("(p) => MKB.openSourceFile(p)", "boot/hello.c")
             wait_for(lambda: page.get_attribute("#src_body", "data-state") == "ok", 30)
             time.sleep(0.5)
             st = chat_state(page)
             dock_check(st, "390 Source sheet open", problems)
+            r["end 390 Source sheet"] = end_check(page, "390 Source sheet open", problems)
             top = page.evaluate("document.getElementById('src_panel').getBoundingClientRect().top")
             if st["toggle"][3] > top + 1:
                 problems.append(f"390 Source sheet open: the buttons {st['button']} {st['toggle']} are not above the sheet (top {top})")

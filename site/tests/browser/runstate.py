@@ -104,6 +104,16 @@ RUN_FUZZ_KERNELS = ["hello", "hello-os", "minified-linux", "minified-linux-os"]
 RUN_FUZZ_THROTTLE = 4
 
 
+def close_tip(page):
+    """A popover a random click pinned open ("?" marks) can lie over the tab
+    bar, where the actions below click: a user closes it first (Esc, as
+    tips.js offers). C1: the chat button changed which element a seed's
+    random click picks, and seed 3 pinned the Memory tab's map help over
+    the Machine tab."""
+    if page.is_visible("#tip_pop"):
+        page.keyboard.press("Escape")
+
+
 def run_fuzz_action(page, rng, touch):
     """One random action, as a short description."""
     r = rng.random()
@@ -125,14 +135,17 @@ def run_fuzz_action(page, rng, touch):
         return "key " + k
     if r < 0.22:
         v = rng.choice(["1", "1", "1", "10", "10", "100", "1000", "full"])
+        close_tip(page)
         machine_do(page, "select_option", "#dbg_speed", v)
         return "speed " + v
     if r < 0.25:
         v = rng.choice(["10", "100", "1000", "real"])
+        close_tip(page)
         machine_do(page, "select_option", "#clock_mips", v)
         return "clock " + v
     if r < 0.28:
         v = rng.choice(RUN_FUZZ_KERNELS)
+        close_tip(page)
         show_tab(page, "machine")
         page.select_option("#kernel", v)
         return "kernel " + v

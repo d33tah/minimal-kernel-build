@@ -52,6 +52,7 @@ import { loadKernel, loading, linkLineDone, urlLoadFailed } from "./kernel.js";
 import { SPEEDS, CLOCKS, setSettings, addRam } from "./machtab.js";
 import { mountShell } from "./shell.jsx";
 import { rsLoad } from "./replayset.js";
+import { initChat } from "./chatbutton.js";
 import { urlGet, urlHas } from "./urlparams.js";
 
 async function init() {
@@ -129,6 +130,7 @@ async function init() {
 	initPhoneLayout();
 	initBookmarks(); // before the menu: its keys in the dialog first
 	initRunBadge();
+	initChat(); // the chat button only: the chat loads on its first click
 	window.addEventListener("hashchange", () => {
 		readHash();
 		linkInTab();

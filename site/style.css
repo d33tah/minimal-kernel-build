@@ -1041,3 +1041,24 @@ button.bmadd { font: inherit; white-space: nowrap; }
 /* The Source panel's Rebuild button sits in its own element (React mounts it there, shell.jsx); the element adds no box. */
 .rbslot { display: contents; }
 .rbwhy { order: 1; flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+
+/* C1: the AI chat's button, in the menu toggle's column right above it (the
+   column the page keeps free for the toggle), moved with it beside the
+   Source panel and above the phone's Source sheet. Under the toggle's menu
+   (z-index: the menu opens over it). The panel's own style is chat.css,
+   loaded with the chat on the first click. */
+.chatdock { position: fixed; z-index: 6; right: max(8px, env(safe-area-inset-right)); bottom: calc(max(8px, env(safe-area-inset-bottom)) + 50px); }
+.srcpanel:not([hidden]) ~ .chatdock { right: calc(min(46rem, 50vw) + 8px); }
+@media (max-width: 640px) {
+	.srcpanel:not([hidden]) ~ .chatdock { right: max(8px, env(safe-area-inset-right)); bottom: calc(65vh + 58px); }
+}
+.chattog { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; width: 48px; min-height: 44px;
+	padding: 4px 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); box-shadow: 0 1px 8px rgba(0, 0, 0, 0.25); }
+.chattog[aria-expanded="true"] { border-color: var(--accent); }
+.chattog:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chattog[data-state="loading"] { cursor: progress; }
+.chattog[data-state="failed"] .chatword { color: var(--err-fg); }
+/* A speech bubble: a rounded box with a tail at its bottom left. */
+.chatbub { position: relative; width: 16px; height: 11px; margin-bottom: 2px; border: 2px solid currentColor; border-radius: 4px; box-sizing: border-box; }
+.chatbub::after { content: ""; position: absolute; left: 1px; bottom: -5px; border: 3px solid transparent; border-top-color: currentColor; border-left-color: currentColor; }
+.chatword { font: 600 10px/1 system-ui, sans-serif; color: var(--muted); }

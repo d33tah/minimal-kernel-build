@@ -72,7 +72,7 @@ edit (the site job runs it with `--check`).
 
 Tests: `test_browser.py` (Playwright, suites per feature, screenshots at
 1280 and 390 px in light and dark), Node tests in the site job
-(`test_frames.mjs`, `test_store.mjs`, `test_srcedit.mjs`, `test_dbgmerge.mjs`, `test_numfmt.mjs`,
+(`test_frames.mjs`, `test_store.mjs`, `test_srcedit.mjs`, `test_dbgmerge.mjs`, `test_numfmt.mjs`, `test_chat.mjs`,
 `jscov/test_lines.js`) and in their jobs (`test_kit.mjs`), the Python
 checks of the generated data (`test_dwarf.py`, `test_jumps.py`,
 `test_kernel_data.py`), `test_pwa_install.py`, and the static checks:
@@ -111,11 +111,11 @@ follows the source map, so its lines and the list of lines the tests do
 not run are those of the source files, not of the bundle. The Workers load
 their modules themselves, unbundled. A module imports only from
 modules below it, so there is no import cycle (ESLint's import/no-cycle
-checks it). The bundle's 84 modules by depth (1 + the deepest module a
+checks it). The bundle's 85 modules by depth (1 + the deepest module a
 module imports; R4, scratchpad tool layers.mjs):
 
     0  clock dwarfread dwexpr edpatch frames mevregions store util v86patch
-    1  clang dwarffuncs dwarftables kit page stepbase tips unwind
+    1  chatbutton clang dwarffuncs dwarftables kit page stepbase tips unwind
     2  dbgmerge dwarf dwarflocals header pwa scan
     3  asmnames dbginfo dwarftypes
     4  dbgimport jumps livedis mevview srclinks srctext
@@ -186,6 +186,10 @@ does).
   after the load event.) A call to a module above the caller goes through the page API
   (`api.show.jumpTo`); state that a module below its owner reads or
   changes (the count, Run to, the scan's pages) is in `page.js`'s store.
+- The AI chat (C1, "AI chat" below): `chatbutton.js` is in the bundle
+  (the button; it imports the rest on its first click and hands it the
+  bundle's React and `Store`); `chat.js`, `chatview.js`, `chatapi.js`,
+  `chatpresets.js`, `chatmd.js` and `chat.css` are loaded unbundled then.
 - `debug.js`: `window.MKB`, the page's one global of its own. The tests
   and the browser's console read any module's export through it, live
   (`MKB.stepper.steps`, `MKB.runState`, `MKB.G.layout`, `MKB.state`,
@@ -3125,6 +3129,7 @@ browser-test matrix job named by its suites):
 | U1/U2 unoptimized builds | qemu boot of the -O0 hello and minified Linux with both gate lines on the screen (`qemu_screen_check.py`); `check-code-identity.py` for each -O0 and -Os pair; `test_dwarf.py` on both builds of each; suite hello (every instruction of hello_main and put_line), suite unoptimized (minified Linux: eight Run to stops, single steps into calls, no "optimized out" at any address read, values vs gdb at each stop; the -Os entry must show some) | kernels; tasks,operands,runto_phone,srclinks,unoptimized; boot,... |
 | E9b init.nasm found from the Source tab | suite srcfind (from the default page, no URL parameters and no page API: the Kernel menu's minified Linux, the Source tab, `init.nasm` typed in the filter, the `elo/init.nasm` row marked "no code" with no counts, a click on its name at 1280 px light and a tap on the row's middle at 390 px dark opens the Source panel on it with its text; at 390 px a tap on the middle of `init/`'s row, on its counts, opens and closes it; screenshots light and dark at both widths). On 6dd704043 it fails: no `elo/init.nasm` row, the tap on the row's middle does nothing | srcfind,panelfit |
 | A1b tabs beside the Source panel | suite panelfit (1280 px light: hello's `boot/hello.c` opened from the tree, then the Kernel menu's minified Linux closes the panel (it stayed on "boot/hello.c: not shipped"); with the panel open every element of the Machine tab (hello halted, the minified Linux counted at full speed) and of the Snapshots tab with a snapshot ends left of the panel and none runs past a box that clips or scrolls it, a snapshot's name at least 8 characters wide; 390 px dark, touch: the same for the Machine tab with the sheet closed and open and the Snapshots tab). On 6dd704043 it fails: 24 to 28 elements of the Machine tab under the panel (the counter table scrolled in its box, the run state's file:line cut), at 390 px the table's last column cut, the Snapshots table 958 px wide with the name 5 characters wide. The fix: the run box goes under the screen when less than 25rem is left, the counter headings wrap, the run state takes a line of its own when less than 14rem is left, and the Snapshots table becomes cards in a box under 60rem (container query) | srcfind,panelfit |
+| C1 AI chat panel | suite chat, against the local OpenAI-compatible server of `tests/browser/chat_mock.py` (another port: the requests are cross-origin, CORS applies; no real service or key). Lazy: after hello's boot no chat file was fetched and `#chat_root` is empty; a first click whose `chat.js` is refused marks the button "could not be loaded", the next click loads it; the button sits right above the menu toggle in its column at 1280 and 390 px, beside the Source panel and above the phone's sheet. Settings: the eleven presets; Custom URL's address, key and model and OpenRouter's key kept per preset across reloads; Load models (sorted, `models/` dropped; empty list, HTML, no CORS headers and a refused key each say so); Forget key removes the key from the field and from localStorage. 1280 light and 390 dark: an answer seen part way while it streams (Send turned into Stop) that ends as Markdown (bold, code, lists, a code block, a table, a heading, a quote, a rule, links; a `javascript:` link stays text); the request's key, model, `stream: true`, system message and earlier messages; Stop of a slow answer (text kept, "Stopped.", the server saw the connection close) and of one that has not started; 401, 403 with the hint, no CORS headers, a closed port; Clear; Esc; the panel inside the window (the whole screen on a phone), the buttons left free on a desktop. Edges (1280 light): broken settings in localStorage, incomplete settings open Settings and keep the question, Enter sends, one JSON answer, an empty answer, an error event, no `[DONE]`, 404 (plain text), 429, 500, a 502 whose body ends early, an address that is not a URL, storage that refuses (the note says so; Forget key does not claim it forgot). Keys: the OpenRouter and Anthropic presets' real addresses answered by a route in the browser get only their own key (Anthropic also as `x-api-key` with its browser header); no request carries another service's key. On 110310dc6 it fails: no chat button. `test_chat.mjs` (site job): presets and storage, headers, errors, the event-stream reader (lines cut across chunks, CRLF, comments, `[DONE]`, error events) and the Markdown renderer | quests,memtabs,chat |
 
 ## In-browser toolchain
 
@@ -4305,6 +4310,55 @@ stays across builds, with the edit's line shifts:
 
 Suite `rebuildmap` (job `kit`): the cases in the comment of
 `tests/browser/rebuildmap.py`.
+
+## AI chat
+
+The button above the menu toggle (bottom right, a speech bubble and
+"chat") opens a chat with a language model the user picks, through any
+OpenAI-compatible API, called by the browser itself: the page has no
+server of its own between the user and the service.
+
+- Settings: the service (presets OpenRouter, Refuseless, OpenAI,
+  Anthropic, Gemini through its OpenAI-compatible address, Groq, Mistral,
+  DeepSeek, xAI, Together, or Custom URL for any other address, a local
+  server included), the API key and the model. Load models fills the
+  model field's list from the service's `/models` where it has one.
+  Each service keeps its own key, model and (Custom URL) address in
+  localStorage (`mkb-chat`); a key is sent only to the address of the
+  service it was typed for (`chatpresets.js` keeps a preset's address in
+  code, never in storage). Forget key removes it from the field and from
+  storage. Settings opens by itself when something is missing and says
+  what.
+- The conversation: Enter sends (Shift+Enter: a new line), the answer
+  streams in (server-sent events; a service that answers with one JSON
+  body works too) and Send becomes Stop until it ends. Answers are
+  rendered as Markdown by `chatmd.js` (paragraphs, headings, code blocks,
+  lists, quotes, tables, links that open in a new tab; only http, https
+  and mailto links): the answer's text only ever becomes text nodes, so a
+  model cannot put markup or script into the page. Each question goes
+  with a system message saying what the page is and the last 40 messages.
+  Clear empties the conversation; Esc or the button closes the panel.
+- Errors say what to try (`chatapi.js`): no answer the page can read (a
+  wrong address, the service down, or no CORS headers for web pages),
+  401 (the key), 403 (the key's access, or the service blocks this
+  network or web pages; Refuseless answered 403 from data-center
+  addresses), 404, 429 and the service's own words for the rest. What is
+  known about the services from a browser: OpenRouter, Gemini, xAI,
+  DeepSeek and Anthropic (with its `anthropic-dangerous-direct-browser-access`
+  header, which the preset sends) answer web pages; OpenAI does not let a
+  page read its error bodies. None of this was tried with a real key here.
+- Loading: the page's bundle holds only `chatbutton.js`. The first click
+  imports `chat.js` (and through it `chatview.js`, `chatapi.js`,
+  `chatpresets.js`, `chatmd.js`) and `chat.css`, unbundled, and hands
+  them the bundle's React and `Store`: the boot fetches, parses and runs
+  none of the chat. If the files cannot be loaded, the button says so in
+  its title and the next click tries again.
+- Layout: on a desktop the panel opens left of the button column, above
+  the bottom edge (left of the Source panel when that is open); on a
+  phone (640 px or less) it takes the whole screen with its own close
+  button. Colours are the page's, light and dark.
+
+Tests: suite chat (row C1 in the table above) and `test_chat.mjs`.
 
 ## Testing
 

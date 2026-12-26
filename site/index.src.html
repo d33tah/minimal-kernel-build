@@ -67,6 +67,11 @@
 
 <aside id="src_panel" class="srcpanel" hidden aria-label="Source"></aside>
 
+<!-- C1: the AI chat's button above the menu toggle (chatbutton.js); its
+     panel goes into #chat_root on the first click (chat.js, loaded then). -->
+<div id="chatdock" class="chatdock"><button id="chat_open" class="chattog" type="button" aria-expanded="false" aria-controls="chat_root" aria-label="AI chat" title="AI chat: ask a language model with your own API key"><span class="chatbub" aria-hidden="true"></span><span class="chatword" aria-hidden="true">chat</span></button></div>
+<div id="chat_root"></div>
+
 <!-- H1: one small fixed toggle; its face shows whether the VM runs and how
      fast, its menu holds Back and Forward, the run state and Pause/Continue. -->
 <div id="runbadge" class="runbadge" data-state="off"></div>

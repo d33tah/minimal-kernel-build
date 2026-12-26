@@ -1,0 +1,177 @@
+"""A local OpenAI-compatible server for the chat suite (tests/browser/chat.py).
+
+No real service and no real key: the page talks to this server on another
+port of 127.0.0.1, so its requests are cross-origin and the browser applies
+CORS as it would to a real service. Paths under /v1 answer with CORS headers;
+paths under /nocors/v1 answer without them (the browser then gives the page
+no answer it can read). Every request is recorded (method, path, headers,
+body) and so is an answer the client stopped reading (Stop in the page).
+
+POST /v1/chat/completions streams server-sent events (with a comment and a
+data line that is not JSON among them). The last user message picks the
+answer: "slow" streams one numbered piece every 0.25 s for 60 s, "hold"
+waits 4 s before it answers at all, "forbid" is a 403, "gone" a 404 with a
+plain-text body, "limit" a 429, "crash" a 500 with no body, "cut" a 502
+whose body ends early, "plain" one JSON answer (not streamed), "empty" a stream
+with no text, "fail" a piece then an error event, "nodone" pieces and no
+[DONE]; an Authorization of "Bearer bad-key" is a 401; anything else
+streams REPLY in pieces (0.12 s apart) followed by "You asked: <the
+question>; earlier messages: N". GET /v1/models lists MODELS;
+/empty/v1/models lists none, /html/v1/models answers with HTML.
+"""
+
+import http.server
+import json
+import socketserver
+import threading
+import time
+
+MODELS = ["mock-small", "mock-large", "models/mock-gem"]
+REPLY = ("Here is **bold** and `code`.\n\n- first item\n- second item\n\n```c\nint main(void) { return 0; }\n```\n\n"
+         "| Name | Value |\n|---|---|\n| eax | 0x1 |\n\n### A heading\n\n> a quote\n\n---\n\n1. one\n   continued\n2. two\n\n"
+         "~~old~~ *new* [the docs](https://example.com/doc) https://example.org/x [no](javascript:alert(1))\n\n")
+ALLOW_HEADERS = "authorization, content-type, x-api-key, anthropic-version, anthropic-dangerous-direct-browser-access"
+
+
+class MockServer(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self):
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.log = []
+        self.lock = threading.Lock()
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    @property
+    def base(self):
+        return f"http://127.0.0.1:{self.server_address[1]}"
+
+    def record(self, entry):
+        with self.lock:
+            self.log.append(entry)
+            return len(self.log) - 1
+
+    def entries(self):
+        with self.lock:
+            return [dict(e) for e in self.log]
+
+    def mark(self, i, **kw):
+        with self.lock:
+            self.log[i].update(kw)
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def cors(self):
+        return not self.path.startswith("/nocors/")
+
+    def head(self, status, ctype, length=None):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        if self.cors():
+            self.send_header("Access-Control-Allow-Origin", "*")
+        if length is None:
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+        else:
+            self.send_header("Content-Length", str(length))
+        self.end_headers()
+
+    def json(self, status, obj):
+        body = json.dumps(obj).encode()
+        self.head(status, "application/json", len(body))
+        self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.server.record({"method": "OPTIONS", "path": self.path, "headers": dict(self.headers)})
+        self.send_response(204)
+        if self.cors():
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST")
+            self.send_header("Access-Control-Allow-Headers", ALLOW_HEADERS)
+            self.send_header("Access-Control-Max-Age", "0")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_GET(self):
+        self.server.record({"method": "GET", "path": self.path, "headers": dict(self.headers)})
+        if self.path.endswith("/v1/models"):
+            if self.headers.get("Authorization") == "Bearer bad-key":
+                return self.json(401, {"error": {"message": "Invalid API key"}})
+            if self.path.startswith("/html/"):
+                body = b"<html><body>a login page</body></html>"
+                self.head(200, "text/html", len(body))
+                return self.wfile.write(body)
+            ids = [] if self.path.startswith("/empty/") else MODELS
+            return self.json(200, {"object": "list", "data": [{"id": m, "object": "model"} for m in ids]})
+        self.json(404, {"error": {"message": "no such path " + self.path}})
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(n) if n else b""
+        try:
+            body = json.loads(raw or b"null")
+        except ValueError:
+            body = None
+        i = self.server.record({"method": "POST", "path": self.path, "headers": dict(self.headers), "body": body})
+        if not self.path.endswith("/v1/chat/completions"):
+            return self.json(404, {"error": {"message": "no such path " + self.path}})
+        if self.headers.get("Authorization") == "Bearer bad-key":
+            return self.json(401, {"error": {"message": "Invalid API key"}})
+        msgs = (body or {}).get("messages") or []
+        q = next((m.get("content", "") for m in reversed(msgs) if m.get("role") == "user"), "")
+        if "forbid" in q:
+            return self.json(403, {"error": {"message": "Blocked by the edge"}})
+        if "gone" in q:
+            body = b"no such model"
+            self.head(404, "text/plain", len(body))
+            return self.wfile.write(body)
+        if "limit" in q:
+            return self.json(429, {"error": {"message": "Rate limit reached"}})
+        if "crash" in q:
+            self.head(500, "text/plain", 0)
+            return None
+        if "cut" in q:
+            # An error answer whose body never comes whole: the page cannot read it.
+            self.head(502, "application/json", 100)
+            self.wfile.write(b'{"err')
+            self.wfile.flush()
+            self.close_connection = True
+            return None
+        if "plain" in q:
+            return self.json(200, {"choices": [{"index": 0, "message": {"role": "assistant", "content": "A plain answer."}}]})
+        if "hold" in q:
+            time.sleep(4)
+        if "slow" in q:
+            pieces = [f"piece {k}. " for k in range(240)]
+            gap = 0.25
+        elif "empty" in q:
+            pieces, gap = [], 0
+        elif "fail" in q or "nodone" in q:
+            pieces, gap = ["Partial ", "answer."], 0.05
+        else:
+            text = REPLY + f"You asked: {q}; earlier messages: {len(msgs) - 2}"
+            pieces = [text[k:k + 23] for k in range(0, len(text), 23)]
+            gap = 0.12
+        try:
+            self.head(200, "text/event-stream")
+            self.wfile.write(b": mock server\n\ndata: {not json\n\n")
+            for p in pieces:
+                ev = {"id": "x", "object": "chat.completion.chunk", "choices": [{"index": 0, "delta": {"content": p}}]}
+                self.wfile.write(b"data: " + json.dumps(ev).encode() + b"\n\n")
+                self.wfile.flush()
+                time.sleep(gap)
+            if "fail" in q:
+                self.wfile.write(b'data: {"error": {"message": "overloaded"}}\n\n')
+            if "nodone" not in q:
+                self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+            self.server.mark(i, done=True)
+        except (BrokenPipeError, ConnectionResetError):
+            self.server.mark(i, aborted=time.monotonic())
+        self.close_connection = True

@@ -45,11 +45,37 @@ const keepExternal = {
 // line); React's is minified before it goes in: V8 parses React's module
 // function on the main thread when the bundle first requires it, ~30 ms
 // of every page load for the unminified text.
+//
+// B1: react-dom-client makes five Error objects when its module function
+// runs (the sentinels it throws to unwind a render: SuspenseException, ...).
+// With DevTools attached (the tests' Playwright too) V8 records where each
+// Error is made, line and column, and for that parses again every function
+// on the stack: inside the bundle, its top level, all of app.bundle.js
+// (~36 ms of the boot on d-claude), and React's module function (~7 ms).
+// Here they are objects of Error's prototype with the same message and no
+// stack: React only compares them by identity. Five exactly, or the build
+// stops (another React: look again).
+const REACT_SENTINELS = /\b(HydrationMismatchException|SuspenseException|SuspenseyCommitException|SuspenseActionException|SelectiveHydrationException) = Error\(formatProdErrorMessage\((\d+)\)\)/g;
+const SENTINEL_FN = "function mkbSentinel(message) {\n" +
+	"  return Object.create(Error.prototype, { message: { value: message, writable: true, configurable: true } });\n}\n";
+function reactSource(file) {
+	const src = readFileSync(file, "utf8");
+	if (!file.endsWith(path.join("react-dom", "cjs", "react-dom-client.production.js")))
+		return src;
+	const n = [...src.matchAll(REACT_SENTINELS)].length;
+	// The helper goes after the file's "use strict" (a directive only
+	// while no statement comes before it).
+	const strict = '"use strict";\n';
+	if (n !== 5 || !src.includes(strict))
+		throw new Error(`${file}: ${n} of React's sentinel Errors found, want 5, and "use strict" (build.mjs, REACT_SENTINELS)`);
+	return src.replace(REACT_SENTINELS, "$1 = mkbSentinel(formatProdErrorMessage($2))").replace(strict, strict + SENTINEL_FN);
+}
+
 const minifyDeps = {
 	name: "mkb-minify-deps",
 	setup(build) {
 		build.onLoad({ filter: /[\\/]node_modules[\\/].*\.js$/ }, async (args) => {
-			const r = await esbuild.transform(readFileSync(args.path, "utf8"), { loader: "js", minify: true, charset: "utf8",
+			const r = await esbuild.transform(reactSource(args.path), { loader: "js", minify: true, charset: "utf8",
 				legalComments: "inline" });
 			return { contents: r.code, loader: "js" };
 		});

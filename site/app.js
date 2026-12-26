@@ -259,4 +259,10 @@ function linkInTab() {
 // window.MKB, the page's one global (debug.js).
 exposeMKB(app);
 
-init().catch((e) => setStatus(String(e)));
+// init() in a microtask, once the bundle's evaluation is over, not from
+// inside it (B1). With DevTools attached (the tests' Playwright too),
+// Chromium records the stack of each fetch, and V8 then collects the
+// source positions of every function on it: called from the bundle's top
+// level, that is all of app.bundle.js parsed again, ~36 ms on d-claude's
+// boot to "Hello, World!".
+queueMicrotask(() => init().catch((e) => setStatus(String(e))));

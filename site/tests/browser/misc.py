@@ -6,6 +6,7 @@ import re
 import time
 
 from tests.browser.common import counters, gate_on_screen, kernel_entries, report, show_canvas, show_tab, SITE, wait_for
+from tests.browser.evalstack import eval_stack_case
 from tests.browser.misc_import import import_case, import_edges
 from tests.browser.misc_initrd import header_check_case, initrd_case, third_party_case
 from tests.browser.misc_panic import distro_panic_case, panic_text_case
@@ -391,6 +392,7 @@ def suite_misc(ctx):
     """Symbol import, initrds, panic text, determinism, follow mode."""
     failed = report("globals", *globals_case(ctx.browser, ctx.base))
     failed |= report("store", *store_case(ctx.browser, ctx.base))
+    failed |= report("eval_stack", *eval_stack_case(ctx.browser, ctx.base))
     failed |= report("import", *import_case(ctx.browser, ctx.base, ctx.shots))
     failed |= report("import_edges", *import_edges(ctx.browser, ctx.base, ctx.shots))
     failed |= report("initrd", *initrd_case(ctx.browser, ctx.base, ctx.shots))

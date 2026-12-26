@@ -72,7 +72,7 @@ edit (the site job runs it with `--check`).
 
 Tests: `test_browser.py` (Playwright, suites per feature, screenshots at
 1280 and 390 px in light and dark), Node tests in the site job
-(`test_frames.mjs`, `test_store.mjs`, `test_srcedit.mjs`, `test_dbgmerge.mjs`,
+(`test_frames.mjs`, `test_store.mjs`, `test_srcedit.mjs`, `test_dbgmerge.mjs`, `test_numfmt.mjs`,
 `jscov/test_lines.js`) and in their jobs (`test_kit.mjs`), the Python
 checks of the generated data (`test_dwarf.py`, `test_jumps.py`,
 `test_kernel_data.py`), `test_pwa_install.py`, and the static checks:
@@ -609,6 +609,58 @@ React (`react`, `react-dom` 19.2.9) comes from npm through
 no global (the misc suite's `globals` case). ESLint runs
 `eslint-plugin-react-hooks` (rules of hooks, exhaustive deps and the
 React Compiler's checks) on the `*.jsx` files.
+
+### Boot time
+
+`bench_boot.py` loads two or more built sites in turn (a new browser
+context per load, `?speed=full`) and times page load to "Hello, World!"
+and to "Still alive" on the VGA screen, for hello and the minified
+Linux. It prints the median, quartiles and range per site and kernel,
+each against the first site, and fails when one is more than `--limit`
+(5%) slower. `--cpu` adds the renderer's CPU time (task and script) to
+each mark, which varies less than the wall time; a run during which
+other processes used more than `--busy` percent of a core is left out.
+Usage: `site/bench_boot.py --reps 10 --cpu base=DIR new=DIR`.
+
+B1 (2026-12-26, d-claude): 110310dc6 booted 6.7 to 9.6% slower than
+43308392f. Most of it was not the page's own work. With DevTools attached
+(Playwright, so every test and benchmark) Chromium records the stack of
+each Error made and each fetch started, and V8 collects the source
+positions of every function on that stack. While app.bundle.js is
+evaluated its top-level function is on the stack, so that is the whole
+1.6 MB bundle parsed again: 36 to 39 ms (V8.CollectSourcePositions in
+the bundle's v8.evaluateModule), plus ~7 ms for React's module function.
+43308392f (classic scripts) paid ~3 ms there. Now app.js calls init()
+from a microtask, after the evaluation, and build.mjs makes React's five
+sentinel Errors as plain objects of Error's prototype with no stack
+(REACT_SENTINELS). The misc suite's `eval_stack` case
+(tests/browser/evalstack.py) checks it with a trace: 45.9 ms before,
+0 ms after. Also, the first `toLocaleString` call costs 13 to 23 ms (ICU
+starts up), so util.js's `num()` and `kib()` group whole numbers
+themselves (test_numfmt.mjs checks the text against toLocaleString for
+547,154 numbers).
+
+Measured with uibench's emu.py (10 interleaved runs per site, the CI
+site artifacts of 43308392f and 110310dc6 and a build of these changes
+stamped as 110310dc6; d-claude with another agent's jobs running, runs
+where others used a core or more left out), medians:
+
+| kernel, mark | 43308392f | 110310dc6 | B1 |
+| --- | --- | --- | --- |
+| hello, Hello | 629 ms | 701 ms (+11.4%) | 650 ms (+3.3%) |
+| hello, Still alive | 633 ms | 718 ms (+13.4%) | 675 ms (+6.6%) |
+| minified Linux, Hello | 955 ms | 1074 ms (+12.4%) | 1000 ms (+4.6%) |
+| minified Linux, Still alive | 966 ms | 1088 ms (+12.6%) | 1015 ms (+5.1%) |
+
+On a quieter host, 20 runs of the boots alone: hello -0.5% / -0.5%,
+minified Linux +3.5% / +3.3% against 43308392f. The step rates in the
+same 10 runs: stepped minified Linux 3.62 / 3.76 M/s (110310dc6 / B1),
+stepped Debian 5.89 / 5.91 M/s, Debian under the JIT 341 / 342 MIPS.
+What is left for the minified Linux, from timings of the page's
+functions (8 runs): a reverse checkpoint every 2,000,000 instructions
+after the kernel entry (A3, ~6 ms that 43308392f did not take) and, at
+the stop, the run's RAM and screen hashes (A3, ~5 ms) with more garbage
+collection.
 
 ### UI interaction speed (bench_ui.py)
 

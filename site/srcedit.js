@@ -584,6 +584,22 @@ const srcOverlay = {
 		await edPut(edKernel(), path, base, text);
 		edChanged();
 	},
+	// Set a file's text from outside the editor (the page API, pageapi.js):
+	// stored as an edit, as typed would be; the editor, the Source tab's list
+	// and the rebuild's count show it.
+	async edit(path, text) {
+		edFlush();
+		const kernel = edKernel(), base = await edOriginal(path);
+		await edPut(kernel, path, base, text);
+		if (ED.cur && ED.cur.path === path && ED.cur.kernel === kernel) {
+			edTa().value = text === null ? "" : text;
+			edGutter(true);
+		}
+		edStatus("Changed " + path + " (from the page API).", "applied");
+		edChanged();
+		if (srcPanel && srcOpen())
+			renderSourcePanel();
+	},
 	revert: (path) => edRevert([path]),
 	// Every edit as one git patch (a/ b/ paths in the kernel's tree).
 	patch: () => edPatch(),

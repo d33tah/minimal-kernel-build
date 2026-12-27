@@ -42,8 +42,9 @@ from tests.browser.common import report, wait_for
 from tests.browser.chat import new_page, boot, open_chat, use_custom, ask, last, chat_state, layout_check, settings, press
 from tests.browser.chat_mock import MockServer
 
-TOOL_NAMES = ["read_page", "click", "type_text", "select", "run_js", "highlight", "present", "machine_state", "find_symbol",
-              "read_source", "open_tab", "open_source"]
+TOOL_NAMES = ["read_page", "click", "type_text", "select", "run_js", "highlight", "present", "machine_state", "list_kernels",
+              "select_kernel", "boot", "step", "pause", "resume", "find_symbol", "read_source", "grep_source", "list_edits",
+              "edit_source", "revert_edit", "build_status", "rebuild_and_boot", "wait_for", "open_tab", "open_source"]
 FRAME_HTML = ("<table id=t><tr><td>cell 42</td></tr></table><div style='height:220px'></div><script>document.body.dataset.ran = '1';"
               "try { parent.document.title = 'hacked'; } catch (e) { document.body.dataset.blocked = e.name; }</script>")
 PAGE_SCRIPT = [
@@ -534,7 +535,7 @@ def tools_edges(ctx, mock):
             problems.append(f"machine_state without a debugger: {out[:1]}")
         if len(out) != 5 or '"matches":7' not in out[1] or out[1].count('"source"') != 5:
             problems.append(f"find_symbol of 7 symbols (the first five with their line): {out[1:2]}")
-        if len(out) != 5 or "no C source list for this kernel: no source in this test" not in out[2]:
+        if len(out) != 5 or "no source list for this kernel: no source in this test" not in out[2]:
             problems.append(f"read_source without a source list: {out[2:3]}")
         if len(out) != 5 or "this kernel has no symbols loaded" not in out[4]:
             problems.append(f"find_symbol without symbols: {out[4:]}")

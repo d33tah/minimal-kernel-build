@@ -596,4 +596,4 @@ function RebuildPanelButton() {
 }
 
 provide({ rbSync });
-export { RB, initRebuild, RebuildPanel, RebuildPanelButton };
+export { RB, rbRun, initRebuild, RebuildPanel, RebuildPanelButton };

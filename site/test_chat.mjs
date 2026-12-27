@@ -210,7 +210,8 @@ assert.deepEqual(withTools.calls.map((c) => [c.name, /^c1$|^call_page_\d+$/.test
 	"a call the service gave no id gets one");
 assert.deepEqual(JSON.parse(f.calls[0].init.body).tools, tools, "the tools go with the request");
 assert.deepEqual(tools.map((t) => t.function.name), ["read_page", "click", "type_text", "select", "run_js", "highlight", "present",
-	"machine_state", "find_symbol", "read_source", "open_tab", "open_source"]);
+	"machine_state", "list_kernels", "select_kernel", "boot", "step", "pause", "resume", "find_symbol", "read_source", "grep_source",
+	"list_edits", "edit_source", "revert_edit", "build_status", "rebuild_and_boot", "wait_for", "open_tab", "open_source"]);
 const KEYS = new Set(["type", "description", "properties", "required", "enum", "items"]);
 const plain = (s) => Object.keys(s).every((k) => KEYS.has(k)) && (s.type !== "object" || (Object.keys(s.properties || {}).length > 0 &&
 	Object.values(s.properties).every(plain)));

@@ -20,16 +20,27 @@ import { loadSettings, saveSettings, serviceOf, withService, missing } from "./c
 import { listModels, streamChat } from "./chatapi.js";
 import { toolSpecs, runTool, unmark } from "./chattools.js";
 import { chatView } from "./chatview.js";
+import { makePageApi } from "./pageapi.js";
 
 const SYSTEM = "You are the assistant of the web page \"Kernel in the browser\". The page boots a Linux kernel (a minified " +
 	"Linux, Debian's 6.1 kernel) or a tiny hello kernel in v86, an x86 emulator compiled to WebAssembly, and lets the user " +
 	"step through it with a debugger, look at its memory map, call graph and C source, and edit and rebuild the kernel. " +
 	"Answer in the language of the user's question. Markdown is rendered.";
-const TOOL_SYSTEM = " You can use the page through tools: read it (read_page, outline first to find elements), click, type " +
-	"and select in it, run JavaScript in it (run_js; window.MKB has the page's modules), read the machine's state, symbols " +
-	"and C source, open tabs and source files, mark elements (highlight) and present answers as Markdown or HTML blocks " +
-	"(present). The user sees every call and its result. Look before you answer about what the page shows; show, do not " +
-	"only tell, when a part of the page answers the question.";
+const TOOL_SYSTEM = " You can use the page through tools: the page API's (pick and boot a kernel, step, pause, read the " +
+	"machine's state, symbols and source, search the source's text, edit the source, rebuild and boot, wait for something " +
+	"to show; they wait for what they start and return the result), the DOM's (read_page, outline first; click, type and " +
+	"select), run_js (JavaScript in the page; its argument api is the same page API, api.help() lists it), highlight to mark " +
+	"elements, and present to show answers as Markdown or HTML blocks. Prefer the API's tools to clicking; use wait_for, not " +
+	"sleeps. The user sees every call and its result. Look before you answer about what the page shows; show, do not only " +
+	"tell, when a part of the page answers the question.";
+// The page in short, with the kernels it has: what the model would
+// otherwise find by probing (an operator's session took 77 calls).
+const appMap = (kernels) => " The page: tabs #tab_machine, #tab_memory, #tab_page, #tab_debugger, #tab_calls, #tab_source, " +
+	"#tab_snapshots, #tab_events, #tab_quests, #tab_settings, #tab_about. Machine tab: the screen #screen_container, the Kernel " +
+	"menu #kernel (its values: " + (kernels.join(", ") || "none yet") + "), #boot, #dbg_pause, #dbg_continue, #dbg_stepn. Source " +
+	"tab: file filter #cov_filter, your edits #ed_list, Rebuild and boot #rb_go with its status #rb_status. Source panel " +
+	"#src_panel: Edit #src_edit, the editor #ed_text. Workflows: change the kernel's text = select_kernel, grep_source or " +
+	"read_source, edit_source, rebuild_and_boot (until the new text); step = step or pause/resume, then machine_state.";
 // How many earlier messages go with each question (a question's own tool
 // calls and results all go with it).
 const HISTORY = 40;
@@ -71,6 +82,8 @@ function apiMessages(log, tools) {
 
 function makeChat(host) {
 	const { React, createRoot, flushSync, Store, root, button, storage = localStorage, fetchImpl } = host;
+	if (host.page && !host.api)
+		host.api = makePageApi(host.page);
 	const store = new Store({ open: false, view: "log", settings: loadSettings(storage), log: [], busy: false,
 		models: { preset: "", ids: [], loading: false }, note: "" });
 	let nextId = 1, abort = null, modelsAbort = null;
@@ -105,7 +118,9 @@ function makeChat(host) {
 		for (let round = 1; ; round++) {
 			const id = push({ role: "assistant", content: "" });
 			let text = "";
-			const msgs = [{ role: "system", content: SYSTEM + (tools ? TOOL_SYSTEM : "") }, ...apiMessages(store.get("log"), tools)];
+			const kernels = host.page ? (host.page.state.getSnapshot().kernels || []).map((k) => k.name) : [];
+			const msgs = [{ role: "system", content: SYSTEM + (tools ? TOOL_SYSTEM + appMap(kernels) : "") },
+				...apiMessages(store.get("log"), tools)];
 			const a = await streamChat(s, msgs, { fetchImpl, signal, tools: tools ? toolSpecs() : null,
 				onDelta: (t) => {
 					text += t;
@@ -273,4 +288,4 @@ function openChat(host) {
 	return chat;
 }
 
-export { openChat, apiMessages, SYSTEM, TOOL_SYSTEM, MAX_ROUNDS };
+export { openChat, apiMessages, appMap, SYSTEM, TOOL_SYSTEM, MAX_ROUNDS };

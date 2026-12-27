@@ -121,6 +121,7 @@ from tests.browser.srcfind import suite_srcfind
 from tests.browser.panelfit import suite_panelfit
 from tests.browser.chat import suite_chat
 from tests.browser.chattools import suite_chattools
+from tests.browser.chatpageapi import suite_chatpageapi, suite_chatbuild
 
 
 def default_cases():
@@ -239,6 +240,8 @@ SUITES = {
     "panelfit": (suite_panelfit, True),
     "chat": (suite_chat, False),
     "chattools": (suite_chattools, False),
+    "chatpageapi": (suite_chatpageapi, False),
+    "chatbuild": (suite_chatbuild, False),
 }
 
 

@@ -39,8 +39,9 @@ const DOM_TOOLS = [
 		checked: bool("For a checkbox or radio button, default true"), text: str("For other elements: the text to select") },
 	required: ["selector"] } },
 	{ name: "run_js", description: "Run JavaScript in the page, as the body of an async function: use return to give a value " +
-		"(JSON-like values, elements and errors are described). window.MKB has the page's modules' exports, live (MKB.stepper, " +
-		"MKB.state.getSnapshot(), MKB.api.show.showTab(\"memory\"), MKB.symbols...). console.log output comes back too.",
+		"(JSON-like values, elements and errors are described). Its argument api is the page API, the same as the other tools " +
+		"(api.help() lists it; await api.grepSource({ pattern: \"x\" })...); window.MKB has the page's modules' exports, live, for " +
+		"what the API lacks. console.log output comes back too.",
 	parameters: { type: "object", properties: { code: str("The function body") }, required: ["code"] } },
 	{ name: "highlight", description: "Mark elements of the page for the user (a coloured frame, scrolled into view) with an " +
 		"optional note beside the first one. A new highlight replaces the old one; no selector clears it.",
@@ -270,7 +271,7 @@ function valueText(v) {
 
 const AsyncFunction = (async () => {}).constructor;
 
-async function runJs({ code }) {
+async function runJs({ code }, host) {
 	const logs = [], kept = {};
 	for (const k of ["log", "info", "warn", "error"]) {
 		kept[k] = console[k];
@@ -281,7 +282,7 @@ async function runJs({ code }) {
 	}
 	let out;
 	try {
-		out = "returned " + valueText(await new AsyncFunction(String(code))());
+		out = "returned " + valueText(await new AsyncFunction("api", String(code))(host && host.api));
 	} catch (e) {
 		out = "threw " + (e && e.name ? e.name + ": " + e.message + (e.stack ? "\n" + String(e.stack).split("\n").slice(1, 4).join("\n") :
 			"") : valueText(e));
@@ -368,7 +369,7 @@ async function runTool(call, host, signal) {
 	});
 	stop.catch(() => {}); // a Stop after the call ended rejects it with no one waiting
 	try {
-		const text = await Promise.race([fn ? fn(args) : runPageTool(call.name, args, host), stop]);
+		const text = await Promise.race([fn ? fn(args, host) : runPageTool(call.name, args, host, signal), stop]);
 		return { ok: true, text: String(text) || "(nothing)" };
 	} catch (e) {
 		if (e && e.name === "AbortError")

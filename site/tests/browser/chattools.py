@@ -588,8 +588,9 @@ def tools_network(ctx, mock):
         if not boot(ctx, page, problems, "1280"):
             return report("chattools network", problems, r)
         open_chat(page)
+        origin = "/".join(ctx.base.split("/")[:3])
         for url, want in ((mock.base + "/nocors/v1", ["The server answered, but it does not let web pages read its answers (CORS)",
-                                                      "OLLAMA_ORIGINS=" + ctx.base]),
+                                                      "OLLAMA_ORIGINS=" + origin]),
                           ("http://127.0.0.1:9/v1", ["No answer the page can read from 127.0.0.1:9. Nothing answered there"])):
             use_custom(page, url, "test-key-1", "mock-tools")
             n = len([m for m in chat_state(page)["msgs"] if m["role"] == "error"])
@@ -626,14 +627,19 @@ def tools_network(ctx, mock):
             problems.append(f"chatapi / chat.js in the page: {units}")
     finally:
         c.close()
-    # A page on a public host name (Chromium treats the test server as public): Local Network Access keeps it from 127.0.0.1.
-    port = ctx.base.rsplit(":", 1)[1]
-    b = ctx.browser.browser_type.launch(args=["--host-resolver-rules=MAP chat-public.test 127.0.0.1",
-                                              f"--ip-address-space-overrides=127.0.0.1:{port}=public"])
+    # A page on a public host name (Chromium treats the test server as public; --base: the deployed site is):
+    # Local Network Access keeps it from 127.0.0.1.
+    if ctx.base.startswith("https://"):
+        b, start = ctx.browser.browser_type.launch(), ctx.base + "/index.html?kernel=hello"
+    else:
+        port = ctx.base.rsplit(":", 1)[1]
+        b = ctx.browser.browser_type.launch(args=["--host-resolver-rules=MAP chat-public.test 127.0.0.1",
+                                                  f"--ip-address-space-overrides=127.0.0.1:{port}=public"])
+        start = f"http://chat-public.test:{port}/index.html?kernel=hello"
     try:
         bc = b.new_context(viewport={"width": 1280, "height": 900}, service_workers="block")
         page = bc.new_page()
-        page.goto(f"http://chat-public.test:{port}/index.html?kernel=hello")
+        page.goto(start)
         page.wait_for_selector("#chat_open", timeout=60000)
         open_chat(page)
         use_custom(page, mock.base + "/v1", "test-key-1", "mock-tools")

@@ -21,6 +21,7 @@
 //                                      picks the tool), cwd is the build directory (absolute), stdin
 //                                      bytes or text (default: empty), mem
 //                                      the wasm memory at the exit in bytes
+//                                      (clang trapping: code 134, see trapped)
 //   any failure                     -> { error }
 // Every answer but an error also has ms, the time the Worker took for it
 // (the page's own clock may be the virtual one of clock.js).
@@ -31,6 +32,29 @@ import { MemFS, wasiRun } from "./wasi.js";
 
 const fs = new MemFS();
 const modules = new Map();
+
+// clang.wasm stops at a wasm trap ("unreachable") after an #include it
+// cannot find, and wasi.js then has no exit code or stderr to give. The run
+// as exit 134 with clang's own message: the same compile again as -M -MG
+// (missing headers listed, not fatal) names the headers that are not on
+// the file system, and the #include line of each in the files it read.
+function trapped(mod, opts, err) {
+	const enc = new TextEncoder(), dec = new TextDecoder();
+	// Its own dependency outputs (kbuild's -Wp,-MMD,file) left out: -M writes the list to stdout.
+	const args = opts.args.filter((a, i, all) => !["-c", "-o", "-MF"].includes(a) && !["-o", "-MF"].includes(all[i - 1]) && !/^-(Wp,)?-?MM?D/.test(a));
+	const m = wasiRun(mod, fs, { ...opts, args: args.concat(["-M", "-MG"]) });
+	const deps = dec.decode(m.stdout).replace(/\\\n/g, " ").replace(/^[^:]*:/, "").trim().split(/\s+/);
+	const abs = (p) => new URL(p, "file://" + opts.cwd + "/").pathname;
+	const text = (p) => dec.decode(fs.readFile(abs(p)) || new Uint8Array(0)).split("\n");
+	const lines = deps.filter((p) => !fs.readFile(abs(p))).map((h) => {
+		const inc = new RegExp("^\\s*#\\s*include\\s*[<\"]" + h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[>\"]");
+		// Where it is included (a macro's #include: the source, line 0).
+		const [p, k] = deps.map((d) => [d, text(d).findIndex((l) => inc.test(l))]).filter((x) => x[1] >= 0).concat([[deps[0], -1]])[0];
+		return p + ":" + (k + 1) + ":" + (String(text(p)[k]).search(/[<"]/) + 1) + ": fatal error: '" + h + "' file not found";
+	});
+	lines.push("clang stopped: wasm trap (" + err.message + ")");
+	return { code: 134, stdout: new Uint8Array(0), stderr: enc.encode(lines.join("\n") + "\n"), mem: 0, instantiateMs: 0 };
+}
 
 const ops = {
 	async load({ url, name }) {
@@ -64,7 +88,15 @@ const ops = {
 		const mod = modules.get(module);
 		if (!mod)
 			throw new Error(module === "clang" ? "clang.wasm is not loaded" : "no module " + module + " is loaded");
-		const r = wasiRun(mod, fs, { args, cwd, env, stdin: typeof stdin === "string" ? new TextEncoder().encode(stdin) : stdin });
+		const opts = { args, cwd, env, stdin: typeof stdin === "string" ? new TextEncoder().encode(stdin) : stdin };
+		let r;
+		try {
+			r = wasiRun(mod, fs, opts);
+		} catch (err) {
+			if (!(err instanceof WebAssembly.RuntimeError) || module !== "clang")
+				throw err;
+			r = trapped(mod, opts, err);
+		}
 		const dec = new TextDecoder();
 		return {
 			code: r.code, stdout: dec.decode(r.stdout), stderr: dec.decode(r.stderr), stdoutBytes: r.stdout,

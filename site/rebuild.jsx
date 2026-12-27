@@ -33,7 +33,7 @@ import { srcPanel, closeSource } from "./source.js";
 import { srcOverlay, edFlush, ED, edState } from "./srcedit.js";
 import { parseSymbolFile, applySymbols } from "./symimport.js";
 import { ClangWorker } from "./clang.js";
-import { kitFetch, kitNow, kitSource, kitBuild } from "./kit.js";
+import { kitFetch, kitNow, kitSource, kitBuild, kitUsers, kitCompile } from "./kit.js";
 import { genImport, GEN } from "./genimport.js";
 import { LOAD_GONE, loadStep, loadDisasm, loadSymbols, shippedDebugFor } from "./kernel.js";
 import { Tip, DomNodes } from "./ui.jsx";
@@ -395,11 +395,12 @@ async function rbRun() {
 			(r.compileMs / 1000).toFixed(2) + " s (" + r.objects.length + " object" + (r.objects.length === 1 ? "" : "s") + "), linking " + (r.linkMs / 1000).toFixed(2) + " s (" +
 			r.steps.length + " steps). Products: " + r.products.map((p) => p[0] + " " + p[2] + " bytes, SHA-256 " + p[1]).join("; ") + ".");
 	} catch (e) {
+		const others = await rbOthers(cc, kit, edits, e);
 		RB.busy = false;
 		cc.terminate();
 		rbLogNote("Failed: " + e.message.replace(/\n[\s\S]*/, ""));
 		rbLogSum(false);
-		rbFailed(from, e);
+		rbFailed(from, e, others);
 		resumeIfFailed();
 		return;
 	}
@@ -417,11 +418,35 @@ async function rbRun() {
 	});
 }
 
-function rbFailed(from, e) {
+// kitBuild stops at the first object that does not compile: the other
+// objects of the edited files are compiled too, so that one build says what
+// is wrong in each (C2: a chat session rebuilt 18 times, one file's errors
+// each time). [[object, messages]] of those that fail too.
+async function rbOthers(cc, kit, edits, e) {
+	const m = /^(\S+\.o): clang exited with/.exec(e.message);
+	if (!m)
+		return [];
+	const objs = new Set(), out = [];
+	for (const [p, list] of kitUsers(kit))
+		if (p in edits)
+			list.forEach((o) => objs.add(o));
+	objs.delete(m[1]);
+	for (const o of kit.objects.filter((x) => objs.has(x.out) && x.argv[0] === "clang")) {
+		rbShow("Not built: " + m[1] + " did not compile; compiling " + o.out + " to see its errors too…", "running", 0.5);
+		const r = await kitCompile(cc, kit, kitSource("kits/"), o, o.argv, edits);
+		if (r.code !== 0)
+			out.push([o.out, r.stderr.slice(0, 2000)]);
+	}
+	return out;
+}
+
+function rbFailed(from, e, others) {
 	const m = /^(.*?) exited with (\d+): ([\s\S]*)$/.exec(e.message);
-	rbShow(m ? "Not built: " + m[1] + " failed (its messages below). The machine still runs " + image.name + "." :
+	const what = others.length ? others.length + 1 + " objects (" + [m[1].replace(/: \S+$/, ""), ...others.map((x) => x[0])].join(", ") +
+		"): clang" : m && m[1];
+	rbShow(m ? "Not built: " + what + " failed (its messages below). The machine still runs " + image.name + "." :
 		"Not built: " + e.message + ". The machine still runs " + image.name + ".", "failed");
-	RB.errors = m ? m[3] : null;
+	RB.errors = m ? (others.length ? "== " + m[1] + "\n" : "") + m[3] + others.map(([o, t]) => "\n== " + o + ": clang\n" + t).join("") : null;
 	rbSync();
 	// Where it says why: the Source tab (also when the editor's button was pressed).
 	api.show.showTab("source");

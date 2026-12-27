@@ -167,10 +167,8 @@ function memfsWrite(f, data, off) {
 // stdout (optional: called with each write's bytes, valid during the call
 // only, instead of collecting them: llvm-objdump of a distro kernel
 // writes ~150 MB).
-// Returns { code, stdout, stderr, mem, instantiateMs, trap }. A trap (clang
-// on an #include the file system does not have: "unreachable") is code 134,
-// as abort(), with what the program wrote before it and a last stderr line
-// that names the trap (trap: its message).
+// Returns { code, stdout, stderr, mem, instantiateMs }; a trap other
+// than proc_exit throws.
 function wasiRun(module, fs, opts) {
 	const E = WASI_ERRNO, enc = new TextEncoder(), dec = new TextDecoder();
 	const cwd = opts.cwd || "/";
@@ -580,20 +578,13 @@ function wasiRun(module, fs, opts) {
 	const inst = new WebAssembly.Instance(module, { wasi_snapshot_preview1: wasi });
 	const instantiateMs = performance.now() - t;
 	mem = inst.exports.memory;
-	let code = 0, trap;
+	let code = 0;
 	try {
 		inst.exports._start();
 	} catch (e) {
-		if (e instanceof WebAssembly.RuntimeError) {
-			trap = e.message;
-			code = 134;
-			const t = enc.encode((outLen[1] ? "\n" : "") + (opts.args || ["the program"])[0] + " stopped: wasm trap (" + trap + ")\n");
-			out[1].push(t);
-			outLen[1] += t.length;
-		} else if (!(e instanceof WasiExit))
+		if (!(e instanceof WasiExit))
 			throw e;
-		else
-			code = e.code;
+		code = e.code;
 	}
 	const join = (i) => {
 		const all = new Uint8Array(outLen[i]);
@@ -604,7 +595,7 @@ function wasiRun(module, fs, opts) {
 		}
 		return all;
 	};
-	return { code, stdout: join(0), stderr: join(1), mem: mem.buffer.byteLength, instantiateMs, trap };
+	return { code, stdout: join(0), stderr: join(1), mem: mem.buffer.byteLength, instantiateMs };
 }
 
 export { WASI_ERRNO, MemFS, wasiRun };

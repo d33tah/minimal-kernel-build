@@ -19,7 +19,9 @@ request carried, and the conversation's lines:
 - errors: an unknown tool, arguments that are not JSON, no such element, a bad selector; a service or
   model without tool calling (Ollama's 400, OpenRouter's 404) says so; tools turned off (no tools in
   the request, no tool messages, a model calling tools anyway); Stop while a tool runs; the round
-  limit; the conversation still valid for the service after each; Clear removes the marks;
+  limit (16 by default; Settings' "no limit", kept in localStorage, runs a 20-round script to its end
+  and Stop ends an endless one); the conversation still valid for the service after each; Clear
+  removes the marks;
 - edges: the DOM tools' other paths (a disabled button, contenteditable, readonly, Enter sending a
   form, text selections, html and outline cut), run_js's values (elements, errors, bigints, Maps,
   cycles, a throw of a number), and the page tools without a debugger, symbols or a source list, or
@@ -294,6 +296,47 @@ def msg_roles(req):
     return [m["role"] for m in (req.get("body") or {}).get("messages") or []]
 
 
+SETTINGS_ROUNDS_JS = """async () => (await import(new URL('chatpresets.js', document.baseURI).href)).loadSettings(localStorage).rounds"""
+
+
+def unlimited(page, mock, v1, problems, r):
+    """Settings' "no limit" rounds: kept in localStorage, a 20-round script runs to its end, Stop ends an endless one."""
+    settings(page)
+    r["rounds"] = [page.input_value("#chat_rounds"), page.eval_on_selector_all("#chat_rounds option", "os => os.map((o) => o.value)")]
+    page.select_option("#chat_rounds", "0")
+    stored = json.loads(chat_state(page)["stored"]).get("rounds")
+    note = chat_state(page)["note"]
+    press(page, "#chat_done", False)
+    page.wait_for_selector("#chat_text", timeout=5000)
+    if r["rounds"] != ["16", ["16", "32", "64", "128", "0"]] or stored != 0 or "Stop ends it at any time" not in note:
+        problems.append(f"the rounds setting: {r['rounds']}, stored {stored!r}, note {note!r}")
+    if page.evaluate(SETTINGS_ROUNDS_JS) != 0:
+        problems.append("rounds 0 is not read back from localStorage")
+    notes = len([m for m in chat_state(page)["msgs"] if m["role"] == "note"])
+    reqs, ended = run_script(page, mock, "long", [[("read_page", {"selector": "#tab_machine"})]] * 20, v1, timeout=120)
+    r["long"] = [len(reqs), ended, (last(page) or {}).get("text", "")]
+    if (len(reqs) != 21 or "Script long done after 20 rounds" not in r["long"][2] or
+            len([m for m in chat_state(page)["msgs"] if m["role"] == "note"]) != notes):
+        problems.append(f"no limit: a 20-round script: {r['long']}")
+    check_requests(reqs, "long", problems, 20)
+    # An endless one: Stop ends it whenever it is pressed, and no request follows.
+    mock.scripts["endless"] = [[("run_js", {"code": "await new Promise((r) => setTimeout(r, 30)); return 1;"})]] * 400
+    n0 = len(mock.entries())
+    ask(page, "script:endless")
+    wait_for(lambda: len(posts(mock, n0)) >= 25, 60)
+    press(page, "#chat_send", False)
+    stopped = wait_for(lambda: chat_state(page)["busy"] == "0", 3)
+    n1 = len(posts(mock, n0))
+    time.sleep(2)
+    r["endless"] = [stopped, n1, len(posts(mock, n0)), (last(page, "note") or {}).get("text", "")]
+    if not stopped or n1 < 25 or len(posts(mock, n0)) != n1:
+        problems.append(f"no limit: Stop in an endless script: {r['endless']}")
+    settings(page)
+    page.select_option("#chat_rounds", "16")
+    press(page, "#chat_done", False)
+    page.wait_for_selector("#chat_text", timeout=5000)
+
+
 def tools_errors(ctx, mock):
     problems, r, errors = [], {}, []
     c, page = new_page(ctx, errors=errors)
@@ -390,6 +433,7 @@ def tools_errors(ctx, mock):
         wait_for(lambda: chat_state(page)["busy"] == "0" and "after the limit" in (last(page) or {}).get("text", ""), 15)
         if not posts(mock, n0) or posts(mock, n0)[0].get("refused"):
             problems.append(f"the question after the limit: {last(page, 'error')}")
+        unlimited(page, mock, v1, problems, r)
     except PlaywrightError as e:
         page.screenshot(path=str(ctx.shots / "chattools-1280-light-errors-stopped.png"))
         problems.append(f"stopped by an error: {str(e)[:300]} (r: {r})")

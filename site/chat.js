@@ -13,7 +13,8 @@
 // offers the model the page's tools (chattools.js). An answer that calls
 // tools gets each call run in turn, shown in the conversation with its
 // result, and the results go back in the next request, until an answer
-// calls none (at most MAX_ROUNDS rounds), Stop, or an error.
+// calls none (at most the rounds chosen in Settings, MAX_ROUNDS unless
+// chosen; or no limit), Stop, or an error.
 
 import { loadSettings, saveSettings, serviceOf, withService, missing } from "./chatpresets.js";
 import { listModels, streamChat } from "./chatapi.js";
@@ -100,7 +101,7 @@ function makeChat(host) {
 	};
 
 	// One question's rounds: ask, run the tools the answer calls, ask again.
-	async function rounds(s, tools, signal) {
+	async function rounds(s, tools, limit, signal) {
 		for (let round = 1; ; round++) {
 			const id = push({ role: "assistant", content: "" });
 			let text = "";
@@ -123,10 +124,11 @@ function makeChat(host) {
 				return;
 			}
 			const ids = a.calls.map((c) => push({ role: "tool", callId: c.id, name: c.name, args: c.args, status: "waiting", text: "" }));
-			if (round >= MAX_ROUNDS) {
+			if (limit && round >= limit) {
 				for (const t of ids)
-					change(t, { status: "error", text: "not run: the chat stops after " + MAX_ROUNDS + " rounds of tool calls" });
-				push({ role: "note", content: "Stopped after " + MAX_ROUNDS + " rounds of tool calls: ask again to go on." });
+					change(t, { status: "error", text: "not run: the chat stops after " + limit + " rounds of tool calls" });
+				push({ role: "note", content: "Stopped after " + limit + " rounds of tool calls: ask again to go on, or allow more " +
+					"rounds in Settings." });
 				return;
 			}
 			for (let i = 0; i < a.calls.length; i++) {
@@ -180,6 +182,10 @@ function makeChat(host) {
 			keep({ ...store.get("settings"), tools: !!on }, () => (on ? "The model may use this page: read it, click, type and run " +
 				"JavaScript in it. Every call is shown in the conversation." : "The model gets no tools: it only answers in words."));
 		},
+		setRounds(n) {
+			keep({ ...store.get("settings"), rounds: n }, () => (n ? "The model may call tools in up to " + n + " rounds per " +
+				"question." : "The model may call tools until it answers without them; Stop ends it at any time."));
+		},
 		forgetKey() {
 			const s = store.get("settings");
 			keep(withService(s, s.preset, { key: "" }), () => "The " + svc().preset.name + " key is forgotten: it is no longer kept in this browser.");
@@ -214,7 +220,7 @@ function makeChat(host) {
 			push({ role: "user", content: q });
 			const mine = abort = new AbortController();
 			set("busy", true);
-			rounds(s, store.get("settings").tools, mine.signal).catch((e) => {
+			rounds(s, store.get("settings").tools, store.get("settings").rounds, mine.signal).catch((e) => {
 				const log = store.get("log"), a = [...log].reverse().find((m) => m.role === "assistant");
 				const empty = a && !a.content && !(a.calls && a.calls.length);
 				for (const m of log)

@@ -7,7 +7,7 @@
 // CORS: the chat and chattools suites (tests/browser/chat.py, chattools.py).
 // Usage: node site/test_chat.mjs
 import assert from "node:assert/strict";
-import { PRESETS, STORE_KEY, cleanUrl, loadSettings, saveSettings, serviceOf, withService, missing } from "./chatpresets.js";
+import { PRESETS, STORE_KEY, ROUND_CHOICES, cleanUrl, loadSettings, saveSettings, serviceOf, withService, missing } from "./chatpresets.js";
 import { ChatError, headersFor, listModels, sseChoices, mergeCalls, streamChat, reasonOf } from "./chatapi.js";
 import { mdRender, mdBlocks, safeHref } from "./chatmd.js";
 import { apiMessages, MAX_ROUNDS } from "./chat.js";
@@ -37,7 +37,11 @@ assert.equal(cleanUrl("https://h/v1///"), "https://h/v1");
 assert.equal(cleanUrl(null), "");
 
 const fresh = loadSettings(new Mem());
-assert.deepEqual(fresh, { preset: "openrouter", tools: true, services: {} }, "nothing kept: OpenRouter, no service, tools on");
+assert.deepEqual(fresh, { preset: "openrouter", tools: true, rounds: 16, services: {} },
+	"nothing kept: OpenRouter, no service, tools on, 16 rounds");
+const roundsOf = (v) => loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ rounds: v, services: {} }) })).rounds;
+assert.deepEqual([roundsOf(0), roundsOf(64), roundsOf(7), roundsOf("0"), roundsOf(null), roundsOf(-1)], [0, 64, 16, 16, 16, 16],
+	"rounds: one of the choices (0: no limit), else 16");
 assert.equal(loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ tools: false, services: {} }) })).tools, false, "tools off is kept");
 assert.equal(loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ tools: "no", services: {} }) })).tools, true, "only false turns them off");
 assert.deepEqual(loadSettings(new Mem({ [STORE_KEY]: "{not json" })), fresh, "broken JSON reads as nothing kept");
@@ -235,6 +239,7 @@ const short = apiMessages([...Array(20).keys()].flatMap((k) => turn(k).slice(0, 
 assert.deepEqual([short.length, short[0].role, short[0].content], [42, "user", "q6"], "a cut at a tool message moves to the next question");
 assert.deepEqual(apiMessages(turn(0), false), [{ role: "user", content: "q0" }, { role: "assistant", content: "a0" }], "without tools");
 assert.equal(MAX_ROUNDS, 16);
+assert.equal(ROUND_CHOICES[0], MAX_ROUNDS, "the default rounds are the chat's limit");
 
 // ---- chatmd.js ----
 const VOID = new Set(["br", "hr"]);

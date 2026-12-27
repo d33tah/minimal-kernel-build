@@ -35,9 +35,13 @@ function cleanUrl(url) {
 	return String(url || "").trim().replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, "");
 }
 
-// What is kept: { preset, tools, services: { id: { key, model, url } } };
-// tools (C2): the model may use the page, on unless turned off. A broken or
-// foreign value reads as nothing kept.
+// The rounds of tool calls one question may take (0: no limit, until the
+// model answers without calling tools, or Stop).
+const ROUND_CHOICES = [16, 32, 64, 128, 0];
+
+// What is kept: { preset, tools, rounds, services: { id: { key, model, url } } };
+// tools (C2): the model may use the page, on unless turned off; rounds: one of
+// ROUND_CHOICES, 16 unless chosen. A broken or foreign value reads as nothing kept.
 function loadSettings(storage) {
 	let v = null;
 	try {
@@ -52,7 +56,8 @@ function loadSettings(storage) {
 			if (s && typeof s === "object")
 				services[p.id] = { key: String(s.key || ""), model: String(s.model || ""), url: p.id === "custom" ? String(s.url || "") : "" };
 		}
-	return { preset: v && PRESETS.some((p) => p.id === v.preset) ? v.preset : PRESETS[0].id, tools: !(v && v.tools === false), services };
+	return { preset: v && PRESETS.some((p) => p.id === v.preset) ? v.preset : PRESETS[0].id, tools: !(v && v.tools === false),
+		rounds: v && ROUND_CHOICES.includes(v.rounds) ? v.rounds : ROUND_CHOICES[0], services };
 }
 
 function saveSettings(storage, settings) {
@@ -94,4 +99,4 @@ function missing(svc) {
 	return "";
 }
 
-export { PRESETS, STORE_KEY, presetOf, cleanUrl, loadSettings, saveSettings, serviceOf, withService, missing };
+export { PRESETS, STORE_KEY, ROUND_CHOICES, presetOf, cleanUrl, loadSettings, saveSettings, serviceOf, withService, missing };

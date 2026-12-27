@@ -292,6 +292,42 @@ memview.js	496	faf6d6d0	pageAt's guard for a column or row outside the grid: mou
 mevregions.js	115	83b8f4d4	a memory BAR whose base is still 0 when the regions are rebuilt: SeaBIOS assigns every memory BAR of v86's PCI devices before the kernel starts, and the regions are rebuilt only after a write of a base
 mevregions.js	298	558ba921	acpiTry finding neither ACPI nor an MP table: it runs at E820 answers, after v86's SeaBIOS has built its MP table, so it always finds that one
 mevview.js	157	13cb56bc	the Events tab's status line changing while the log and the filters stay the same: only the check mode's counters (?memcheck=N, which the memevents suite runs with the Events tab hidden) or recording switched off by another need with no new event do that; the table then keeps its rows and only the status is drawn again (R3: before, render() wrote the status every time)
+pageapi.js	249-250	4055063f	boot({ pause_at }) when the boot did not stop paused with a debugger: boot with pause_at starts the machine paused at the reset vector (setStartPaused), so the page is always there; a guard
+pageapi.js	405	5899dfd4	grep_source over more files than it reads at once: the suites search hello's tree or name a path
+pageapi.js	481-485	302b1d6f	revert_edit when the shipped file cannot be read to count the lines: the suites' server has every source file
+pageapi.js	568	fb0c252e	open_tab when the tab's panel does not show within 2 s: every tab of the page shows its panel; test_pageapi.mjs runs this branch on a fake page
+pageapi.js	589	cdd5375f	an API entry without its function: test_pageapi.mjs checks that every entry has one, so the page never gets here
+pageapicalls.js	58	de5c715d	the call tools with the debugger off: every chat suite boots with the debugger on
+pageapicalls.js	60-61	99b126ba	the recorded-call tools before any call was recorded: the suites ask after a stepped run
+pageapicalls.js	80	29f09e87	a kernel without disasm.json: every shipped kernel has one
+pageapicalls.js	91	06f63171	an instruction past the last code symbol: the shipped disassemblies end inside the last function
+pageapicalls.js	151	98380a41	calls of another task before the task switch on a path: in the minified boot every call before task 1's first one is task 0's
+pageapicalls.js	154	0a6bbc20	a call of the path's first task still running when the other task starts: the boot task's calls end at the switch (the page records continuations)
+pageapicalls.js	185-187	de90d831	callers or callees with no recorded calls: the suites ask after a stepped run
+pageapicalls.js	222	2668d1f2	calls with a root that was not called: the suites ask for roots the run called
+pageapicalls.js	244	5bbe0aee	a continuation frame of the function asked for: put_line and kernel_execve run without a task switch inside
+pageapicalls.js	252	07301463	a function whose frames are all continuations: as above
+pageapicalls.js	264	8874553f	an interrupt or continuation among the calls just before the function: none before put_line and kernel_execve in the suites' runs
+pageapicalls.js	296-297	aff621c9	a screen line asked for before it appeared or reached by the JIT: the suites step through the lines they ask for
+pageapicalls.js	375	cca8f7ff	a path end the recorded run never reached: the suites ask for ends the run stepped through
+pageapicalls.js	391	3f2b8850	a path start the recorded run never reached: as above
+pageapicalls.js	411-412	1690d473	a path inside one task to a line written after a system call, from a function that is not on that stack: the suites' paths start at startup_32 (another task) or at the system call
+pageapicalls.js	436	c5132de3	the static path search past 200,000 functions: the largest kernel has fewer
+pageapicalls.js	464-468	33648f3d	call_path whose recorded part fails while the static part goes on: the suites' recorded paths are found
+pageapidbg.js	53	219f16d9	run_to, back_to or breakpoints with the debugger off: the suites boot with the debugger on
+pageapidbg.js	72	744dd7d7	the machine switched off or replaced while a Run to waited: a race with Boot
+pageapidbg.js	87	9e6c8b30	run_to while a step back runs: the chat's tool calls run one after another, each waits for its stop
+pageapidbg.js	98	a02dc01f	a Run to that does not stop within its timeout: the suites' targets are reached in seconds
+pageapidbg.js	108	7676ceca	back_to while a step back runs: as for run_to
+pageapidbg.js	150-152	d0286a4b	Patch running kernel from the chat: patching needs the build kits and clang (kit job); the chat suites run without kits
+pageapidbg.js	160	198f2d82	snapshots save with no machine: the suites boot first
+pageapidbg.js	165	40aea1f8	a save that did not add a snapshot (storage refused): the test browser stores every snapshot
+pageapidbg.js	174	e1c45048	a snapshot that cannot be restored here (another kernel's): the suites restore their own
+pageapidbg.js	187	7439df5f	read_memory with no machine: the suites boot first
+pageapidbg.js	223-224	742216ad	build_log after a rebuild: the rebuild suites run in the kit job and do not ask the chat for the log
+pageapishow.js	100	e6771cec	drawing a hop after the walkthrough closed while its Run to here waited: a race between the close button and the stop
+pageapishow.js	142-144	72361491	the walkthrough's Run to here failing: its targets are the path's own functions, which Run to finds
+pagehost.js	57-58	c88bc5d4	pageapi.js failing to load: the suites' server has it (a network error)
 quests.jsx	138	b4091e2d	the loader quest on a v86 build without memory events (MEV.missing): the site ships only the gen-v86.sh build, which reports them
 quests.jsx	141-142	f7488a69	sometimes: no loader parts at instruction 0 in the log when the quests look the first time: a step back or a restore to instruction 0 empties the log before the quests' half-second tick saw the parts (ran in a coverage job of run 43628096699, not in the quests suite, which always sees them after the boot)
 quests.jsx	172	3444ec90	sometimes: no 0x55 0xAA at 0xC0000 when the quests look: v86 copies its VGA BIOS there before the first instruction, so only a look while memory is empty (a reset or a restore under way) gets here (ran in run 43649993796, not in 43637144717)
@@ -324,8 +360,6 @@ reverse.js	409	97d6f6d3	a boot during the worker's unpack of a checkpoint: a rac
 reverse.js	474	6250f926	the JIT running no instruction from a running CPU: v86's main_loop always runs at least one
 reverse.js	491-492	c8794090	as 434 for a stepped re-run
 reverse.js	498	97d6f6d3	a boot during a long reverse operation's yield: a race
-reverse.js	521-524	0febdef8	a reverse button without history: disabled then (revRender); only a click racing a revReset reaches it
-reverse.js	525	76a30678	the closing brace of the block 519-522 (no history), not run for the same reason; the report of CI run 47457326508 judged it apart from the block
 reverse.js	538-540	036f45b6	a reverse operation throwing: only the defensive errors listed here (lost base, replaced machine, JIT not getting on)
 reverse.js	562	7de4cda5	Step back at the history's start: the buttons are disabled when the count is not past the first checkpoint, and the count only grows between that render and a click
 reverse.js	602	eca7ac10	revStepTo with nothing ahead: doStep and Continue call it only when stepped back with the JIT ahead (revNeedsJit)
@@ -353,10 +387,10 @@ runto.js	46	0b4124ba	doStep when the machine went away while pausing: a race wit
 runto.js	80-82	eafb485c	Step's own 5 s check: stepper.run gets the time left as its own limit and returns "time" first; this only fires when a slice ends by count just after 5 s (the 5 s limit itself is tested: misc panic_text)
 runto.js	133	ac861e5a	endText without an end: every caller calls it once stepper.end is set (markHalt, the run's "end", the panic text) or checks it first; kept as a guard
 runto.js	206	1d380376	doRunTo without a stepper or during a reverse step: Run to is disabled then
-runto.js	218	0b4124ba	doRunTo when the machine went away while pausing: a race with Boot
-runto.js	220	56c3d169	a Run to while a replay plays: the replay suite stops replays with Pause and Step only
-runto.js	263	1371130d	the status text of a Run to into another section than the kernel entry's (start_kernel in .init.text) that is at its target right after the JIT to the entry: no suite's target is there; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
-runto.js	267-269	37a65175	a fast Run to aborted (Pause during the JIT to the kernel entry) that did not reach the target: a race between Pause and the fast-forward's last slice
+runto.js	224	0b4124ba	doRunTo when the machine went away while pausing: a race with Boot
+runto.js	226	56c3d169	a Run to while a replay plays: the replay suite stops replays with Pause and Step only
+runto.js	269	1371130d	the status text of a Run to into another section than the kernel entry's (start_kernel in .init.text) that is at its target right after the JIT to the entry: no suite's target is there; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
+runto.js	273-275	37a65175	a fast Run to aborted (Pause during the JIT to the kernel entry) that did not reach the target: a race between Pause and the fast-forward's last slice
 scan.js	32	7f4f045e	scan without a running machine: the Scan button and the autoscan timer are disabled or stopped while there is none
 snapdiff.js	44	a46686b9	Diff with a picker empty or no machine: the Diff button is disabled then (SnapDiffBox, snapshotspanel.jsx)
 snapdiff.js	79	7ff245a8	a register missing on one side of a diff: the worker's cpuOf gives every register but EFLAGS and the meta always has EFLAGS (snapMeta); only a record from before both had them

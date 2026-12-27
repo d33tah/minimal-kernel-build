@@ -10,15 +10,14 @@
 import * as app from "./app.js";
 
 import { PAGE, $, withV } from "./util.js";
-import { setStartPaused, setPrefSpeed, kernels, tab, selectedPage, setKernels, image, emulator, state, api } from "./page.js";
+import { setStartPaused, setPrefSpeed, kernels, tab, selectedPage, setKernels, image, emulator } from "./page.js";
 import { exposeMKB } from "./debug.js";
 import { initJumps } from "./jumpview.js";
 import { renderGraphInfo } from "./graph.js";
 import { initGraph } from "./graphinit.js";
 import { dbgOnChange } from "./dbginfo.js";
-import { initSource, openSourceFile, openSourceLine } from "./source.js";
-import { srcFile, SRC } from "./srctext.js";
-import { initSrcEdit, srcOverlay } from "./srcedit.js";
+import { initSource } from "./source.js";
+import { initSrcEdit } from "./srcedit.js";
 import { initCoverage } from "./coverage.js";
 import { initImport, setCmdlineFromUrl, showImported } from "./symimport.js";
 import { MEV } from "./memevents.js";
@@ -35,7 +34,7 @@ import { initBookmarks } from "./bminit.js";
 import { bmLinkDead } from "./bookmarks.js";
 import { BM } from "./bmdata.js";
 import { ramOfEntry } from "./header.js";
-import { initRebuild, rbRun, RB } from "./rebuild.jsx";
+import { initRebuild } from "./rebuild.jsx";
 import { initHotPatch } from "./hotpatch.jsx";
 import { MHEAD, setStatus } from "./machtab.js";
 import { setAutoscan, scan } from "./scan.js";
@@ -49,12 +48,12 @@ import { listingStale } from "./symview.js";
 import { onVisibility } from "./run.js";
 import { prefetchWasm } from "./boot.js";
 import { initTips } from "./tips.js";
-import { loadKernel, loading, linkLineDone, urlLoadFailed, chooseKernel, bootPressed } from "./kernel.js";
+import { loadKernel, loading, linkLineDone, urlLoadFailed } from "./kernel.js";
 import { SPEEDS, CLOCKS, setSettings, addRam } from "./machtab.js";
 import { mountShell } from "./shell.jsx";
 import { rsLoad } from "./replayset.js";
 import { initChat } from "./chatbutton.js";
-import { doStep, machPause, machContinue } from "./runto.js";
+import { PAGE_HOST, pageApi } from "./pagehost.js";
 import { urlGet, urlHas } from "./urlparams.js";
 
 async function init() {
@@ -133,9 +132,8 @@ async function init() {
 	initBookmarks(); // before the menu: its keys in the dialog first
 	initRunBadge();
 	// The chat button only: the chat loads on its first click. Its page API
-	// (pageapi.js, C2) and tools go through these: the UI's own functions.
-	initChat({ state, api, srcFile, srcInfo: () => SRC, openSourceFile, openSourceLine, chooseKernel, bootPressed, loading,
-		doStep, machPause, machContinue, srcOverlay, rebuild: rbRun, rb: () => RB });
+	// (pageapi.js, C2) and tools go through PAGE_HOST: the UI's own functions.
+	initChat(PAGE_HOST);
 	window.addEventListener("hashchange", () => {
 		readHash();
 		linkInTab();
@@ -263,7 +261,9 @@ function linkInTab() {
 	urlBoot(kernels.find((k) => k.name === asked) || kernels[0], null);
 }
 
-// window.MKB, the page's one global (debug.js).
+// window.MKB, the page's one global (debug.js); MKB.pageApi() gives the
+// page API (pagehost.js).
+export { pageApi };
 exposeMKB(app);
 
 // init() in a microtask, once the bundle's evaluation is over, not from

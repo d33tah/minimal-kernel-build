@@ -1,0 +1,31 @@
+/* The page API's narration box and walkthrough (pageapishow.js, C2b): over
+   the page on every tab, under the chat's panel (z-index 7) and over the
+   Source panel (5). Loaded with the first one, not at boot. Colours are
+   style.css's variables, so light and dark follow the page. */
+.mkbnarrate { position: fixed; z-index: 9; left: 50%; top: max(10px, env(safe-area-inset-top)); transform: translateX(-50%);
+	box-sizing: border-box; width: max-content; max-width: min(34rem, calc(100vw - 24px)); margin: 0; padding: 0.55rem 0.8rem;
+	border-radius: 8px; border: 1px solid var(--accent); background: var(--bg); color: var(--fg); font-size: 0.95rem;
+	line-height: 1.35; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); }
+.mkbnarrate strong { color: var(--accent); }
+.mkbwalk { position: fixed; z-index: 6; left: max(8px, env(safe-area-inset-left)); bottom: max(8px, env(safe-area-inset-bottom));
+	box-sizing: border-box; width: min(24rem, calc(100vw - 16px)); max-height: min(60vh, 32rem); display: flex; flex-direction: column;
+	gap: 0.35rem; padding: 0.5rem 0.6rem; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg);
+	font-size: 0.9rem; box-shadow: 0 3px 12px rgba(0, 0, 0, 0.3); }
+.mkbwalk-head { display: flex; gap: 0.4rem; align-items: flex-start; justify-content: space-between; }
+.mkbwalk-close { flex: none; min-width: 2rem; min-height: 2rem; font-size: 1.1rem; line-height: 1; }
+.mkbwalk-hops { margin: 0; padding-left: 1.6rem; overflow-y: auto; flex: 1 1 auto; min-height: 3rem; }
+.mkbwalk-hops li { margin: 0.1rem 0; }
+.mkbwalk-hops button { width: 100%; text-align: left; font: inherit; font-family: ui-monospace, monospace; font-size: 0.8rem;
+	color: var(--fg); background: none; border: 1px solid transparent; border-radius: 4px; padding: 0.2rem 0.3rem; overflow-wrap: anywhere;
+	cursor: pointer; }
+.mkbwalk-hops button:hover { border-color: var(--line); }
+.mkbwalk-hops button[aria-current="step"] { border-color: var(--accent); background: var(--mark-bg); color: var(--mark-fg); }
+.mkbwalk-detail, .mkbwalk-say { margin: 0; overflow-wrap: anywhere; }
+.mkbwalk-say:empty { display: none; }
+.mkbwalk-say { color: var(--muted); font-size: 0.85rem; }
+.mkbwalk-bar { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.mkbwalk-bar button { min-height: 2rem; }
+@media (max-width: 640px) {
+	.mkbwalk { top: max(8px, env(safe-area-inset-top)); bottom: auto; max-height: 45vh; }
+	.mkbnarrate { top: auto; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 104px); }
+}

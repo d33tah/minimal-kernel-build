@@ -35,6 +35,7 @@ import { toolSpecs, runTool, unmark } from "./chattools.js";
 import { chatView } from "./chatview.js";
 import { makePageApi } from "./pageapi.js";
 import { traceOf, downloadTrace } from "./chattrace.js";
+import { appMap } from "./pageapimap.js";
 
 const SYSTEM = "You are the assistant of the web page \"Kernel in the browser\". The page boots a Linux kernel (a minified " +
 	"Linux, Debian's 6.1 kernel) or a tiny hello kernel in v86, an x86 emulator compiled to WebAssembly, and lets the user " +
@@ -47,14 +48,8 @@ const TOOL_SYSTEM = " You can use the page through tools: the page API's (pick a
 	"elements, and present to show answers as Markdown or HTML blocks. Prefer the API's tools to clicking; use wait_for, not " +
 	"sleeps. The user sees every call and its result. Look before you answer about what the page shows; show, do not only " +
 	"tell, when a part of the page answers the question.";
-// The page in short, with the kernels it has: what the model would
-// otherwise find by probing (an operator's session took 77 calls).
-const appMap = (kernels) => " The page: tabs #tab_machine, #tab_memory, #tab_page, #tab_debugger, #tab_calls, #tab_source, " +
-	"#tab_snapshots, #tab_events, #tab_quests, #tab_settings, #tab_about. Machine tab: the screen #screen_container, the Kernel " +
-	"menu #kernel (its values: " + (kernels.join(", ") || "none yet") + "), #boot, #dbg_pause, #dbg_continue, #dbg_stepn. Source " +
-	"tab: file filter #cov_filter, your edits #ed_list, Rebuild and boot #rb_go with its status #rb_status. Source panel " +
-	"#src_panel: Edit #src_edit, the editor #ed_text. Workflows: change the kernel's text = select_kernel, grep_source or " +
-	"read_source, edit_source, rebuild_and_boot (until the new text); step = step or pause/resume, then machine_state.";
+// The page in short, with the kernels it has (pageapimap.js): what the
+// model would otherwise find by probing (an operator's session took 77 calls).
 // How many earlier messages go with each question (a question's own tool
 // calls and results all go with it).
 const HISTORY = 40;

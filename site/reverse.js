@@ -743,4 +743,4 @@ function initReverse() {
 
 provide({ revMark, revJit, revReset, REV, REV_JIT_MS_PER_INSN, REV_JIT_MS_PER_CALL, revBranch, revNeedsJit });
 export { REV, REVV, RESTORED_WHY, revView, revBackToField, revReset, revRate, revTick, revRoom, revStepRoom, revJitTick, revFind, revBlob, revStepBack,
-	revStepTo, revNeedsJit, revBranch, revRender, revBackPart, initReverse };
+	revStepTo, revBackTo, revNeedsJit, revBranch, revRender, revBackPart, initReverse };

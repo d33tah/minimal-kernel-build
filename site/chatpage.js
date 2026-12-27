@@ -5,6 +5,7 @@
 // has the DOM tools and the list.
 
 import { API, ApiError } from "./pageapi.js";
+import { pathText } from "./pageapicalls.js";
 
 const ToolError = ApiError;
 
@@ -27,6 +28,9 @@ const TEXT = {
 		r.lines.map((t, i) => String(r.from + i).padStart(5) + "  " + t).join("\n")),
 	open_tab: (r) => "showing the " + r.tab + " tab",
 	open_source: (r) => "opened " + r.path + (r.line ? " at line " + r.line : "") + " in the Source panel",
+	call_path: pathText,
+	present_path: (r) => "shown over the page: a walkthrough of " + r.shown + " (" + r.kind + "), " + r.title + ":\n" + r.hops +
+		(r.notes ? "\nnote: " + r.notes.join("; ") : ""),
 	edit_source: (r) => "edited " + r.path + ", now lines " + r.changed[0] + "-" + r.changed[1] + " (and two around):\n" + r.lines +
 		"\nchanged files: " + r.edits.join(", "),
 };

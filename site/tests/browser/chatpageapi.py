@@ -45,7 +45,7 @@ API_SCRIPT = [
 # when a kernel does not boot, a text does not show, a name is wrong, a file is deleted by an edit, a build does not end.
 FAKE_JS = """async () => {
   const { makePageApi, near, help } = await import(new URL('pageapi.js', document.baseURI).href);
-  const snap = { kernels: [], image: null, booted: null, runState: 'paused', stepper: null, emulator: null, symbols: { symbols: [
+  const snap = { kernels: [], image: null, booted: null, runState: 'paused', stepper: null, emulator: null, emuReady: true, symbols: { symbols: [
     { name: 'alpha', paddr: 16, size: 4, type: 'T' }] } };
   const rb = { can: { ok: true }, busy: false, state: '', status: 's' };
   const edits = new Map([['gone.c', null], ['a.c', 'x\\nx']]);
@@ -158,7 +158,7 @@ def chat_api(ctx, mock):
             problems.append(f"the script did not end: {len(out)} results, ended {ok}")
             return report("chatpageapi", problems, r)
         system = (reqs[0]["body"]["messages"][0] or {}).get("content", "")
-        if "#kernel (its values: hello, " not in system or "minified-linux" not in system or "api.help()" not in system:
+        if "Kernel menu (its values: hello, " not in system or "minified-linux" not in system or "api.help()" not in system:
             problems.append(f"the system message's map of the page: {system[-600:]}")
         want = {
             0: lambda o: '"name": "minified-linux"' in o and '"loaded": "hello"' in o,

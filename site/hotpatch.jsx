@@ -473,4 +473,4 @@ function HotPatchButton() {
 }
 
 provide({ hpSync });
-export { HP, HP_PA, HP_SIZE, initHotPatch, HotPatchPanel, HotPatchButton, hpPatches };
+export { HP, HP_PA, HP_SIZE, initHotPatch, HotPatchPanel, HotPatchButton, hpPatches, hpRun };

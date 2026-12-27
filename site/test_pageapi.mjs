@@ -39,11 +39,14 @@ assert.deepEqual(near("", ["a"]), []);
 
 // ---- a fake page ---------------------------------------------------------------
 // eslint-disable-next-line no-restricted-syntax -- Node has no document: the screen's element, faked
-globalThis.document = { getElementById: (id) => (id === "screen_container" ? { innerText: fake.screen } : null), querySelectorAll: () => [] };
+globalThis.document = { getElementById: (id) => (id === "screen_container" ? { innerText: fake.screen } : id === "panel_" + snapshot.tab &&
+	snapshot.tab !== "about" ? { hidden: false, getClientRects: () => [1] } : null), querySelectorAll: () => [] };
+// eslint-disable-next-line no-restricted-syntax -- and the style the panel is shown with
+globalThis.getComputedStyle = () => ({ visibility: "visible" });
 const HELLO = ["/* hello */", "void hello_main(void)", "{", "\tput_line(0, \"Hello, World!\");", "\tput_line(1, \"Still alive\");", "}"];
 const fake = { screen: "SeaBIOS\nHello, World!\nStill alive", calls: [], edits: new Map(), loadingLeft: 0 };
 const snapshot = { kernels: [{ name: "hello", label: "hello (-O0)" }, { name: "minified-linux", label: "minified Linux" }], image: null,
-	booted: null, runState: "paused", emuRam: 2097152, tab: "machine", stepper: null, emulator: null,
+	booted: null, runState: "paused", emuRam: 2097152, tab: "machine", stepper: null, emulator: null, emuReady: true,
 	symbols: { symbols: [{ name: "hello_main", paddr: 0x100010, size: 81, type: "T" }, { name: "put_line", paddr: 0x100070, size: 40, type: "t" }] } };
 const bootAs = (name) => {
 	snapshot.image = { name };
@@ -115,10 +118,17 @@ assert.deepEqual(api.kernels({ find: "minified" }).kernels.map((k) => k.name), [
 assert.equal(api.screen().text, "SeaBIOS\nHello, World!\nStill alive");
 const st0 = await api.state();
 assert.equal(st0.debugger, "no machine runs");
+assert.equal(st0.running, false, "C2b: running or the registers, always");
+assert.match(st0.machine, /^none: boot a kernel/);
 assert.equal(st0.screen, fake.screen);
 assert.deepEqual(await api.readSource({ find: ".nasm" }), { find: ".nasm", count: 1, files: ["elo/init.nasm"], more: false });
 assert.deepEqual(await api.readSource({ path: "boot/hello.c", from: 4, to: 5 }), { path: "boot/hello.c", from: 4, to: 5, total: 6,
 	lines: HELLO.slice(3, 5) });
+// C2b item 12: with a path, find is a text in the file; a miss says so.
+const found = await api.readSource({ path: "boot/hello.c", find: "still ALIVE" });
+assert.deepEqual([found.found_at, found.from, found.lines.at(-1)], [5, 1, "}"]);
+await assert.rejects(api.readSource({ path: "boot/hello.c", find: "Still alve", from: 2 }),
+	/"Still alve" is not in boot\/hello\.c from line 2 \(6 lines\); did you mean: line 5: put_line\(1, "Still alive"\);\?/);
 await assert.rejects(api.readSource({ path: "boot/helo.c" }), (e) => e instanceof ApiError && /not shipped; did you mean: boot\/hello\.c/.test(e.message));
 const g = await api.grepSource({ pattern: "still ALIVE" });
 assert.deepEqual(g.matches, [{ path: "boot/hello.c", line: 5, text: "\tput_line(1, \"Still alive\");" },
@@ -126,21 +136,28 @@ assert.deepEqual(g.matches, [{ path: "boot/hello.c", line: 5, text: "\tput_line(
 assert.equal(g.searched, 2, "include/hello.h is not shipped: skipped");
 assert.deepEqual((await api.grepSource({ pattern: "put_line\\(\\d", regex: true, path: ".c" })).matches.map((m) => m.line), [4, 5]);
 await assert.rejects(api.grepSource({ pattern: "(", regex: true }), /not a regular expression/);
+// C2b item 10: a plain text that looks like a regular expression is said to.
+const reLike = await api.grepSource({ pattern: "put_line.*Still" });
+assert.deepEqual([reLike.matches.length, reLike.case_insensitive], [0, true]);
+assert.match(reLike.note, /looks like a regular expression: give regex: true/);
+assert.equal((await api.grepSource({ pattern: "Hello" })).note, undefined);
 await assert.rejects(api.grepSource({ pattern: "x", path: "zzz" }), /no source file's path contains "zzz"/);
 const sym = await api.symbols({ address: "0x100015" });
 assert.deepEqual(sym, { name: "hello_main", address: "0x100010", size: 81, offset: "0x5", type: "T", source: "hello_main at boot/hello.c:4" });
 const none = await api.symbols({ name: "put_lin3" });
 assert.equal(none.matches, 0);
 assert.match(none.note, /no symbol of this kernel contains "put_lin3" \(it may be compiled out of this kernel\); closest: put_line/);
-assert.throws(() => api.openTab({ tab: "sorce" }), /no tab sorce; the tabs: machine, .*; did you mean: source\?/);
-assert.deepEqual(api.openTab({ tab: "source" }), { tab: "source" });
+await assert.rejects(api.openTab({ tab: "sorce" }), /no tab sorce; the tabs: machine, .*; did you mean: source\?/);
+assert.deepEqual(await api.openTab({ tab: "source" }), { tab: "source", visible: true });
+// C2b item 14: a tab whose panel does not show is said not to (the fake about panel has none).
+await assert.rejects(api.openTab({ tab: "about" }), /the about tab was asked for, but its panel #panel_about is not shown/);
 assert.deepEqual(api.openSource({ path: "boot/hello.c", line: 4 }), { path: "boot/hello.c", line: 4 });
 
 // Actions: a kernel picked through the Kernel menu's function, waited for.
 await assert.rejects(api.selectKernel({ kernel: "minified" }),
 	/no kernel "minified" in the Kernel menu \(it has hello, minified-linux\); did you mean: minified-linux\?/);
 const sel = await api.selectKernel({ kernel: "hello", until: "Still alive", timeout: 5 });
-assert.deepEqual(sel, { kernel: "hello", booted: true, run_state: "paused", screen: fake.screen });
+assert.deepEqual(sel, { kernel: "hello", booted: true, run_state: "paused", debugger: "off", screen: fake.screen });
 assert.deepEqual(fake.calls.at(-1), ["chooseKernel", "hello"]);
 await assert.rejects(api.selectKernel({ kernel: "hello", until: "never", timeout: 1 }), /the screen did not show "never" within 1 s/);
 assert.equal((await api.boot({ timeout: 5 })).kernel, "hello");
@@ -165,6 +182,15 @@ assert.equal(fake.edits.get("boot/hello.c").split("\n").length, 7, "the edit bui
 assert.deepEqual((await api.readSource({ path: "boot/hello.c", from: 2, to: 2 })).lines, ["/* two */"], "read_source shows the edit");
 assert.deepEqual(api.edits({ diff: true }), { kernel: "hello", files: ["boot/hello.c"], patch: "--- a/boot/hello.c\n" });
 await assert.rejects(api.revertEdit({ path: "boot/hello" }), /boot\/hello has no edits \(changed: boot\/hello\.c\); did you mean: boot\/hello\.c\?/);
+// C2b item 12: revert_edit says which lines came back.
+fake.edits.set("include/x.h", null);
+const keep = fake.edits.get("boot/hello.c");
+fake.edits.set("boot/hello.c", HELLO.join("\n").replace("Hello, World!", "Hi"));
+const rv = await api.revertEdit({ path: "boot/hello.c" });
+assert.equal(rv.restored, "lines 4-4 restored (1 lines; the edit had 1 there)");
+assert.deepEqual(rv.files, ["include/x.h"]);
+fake.edits.delete("include/x.h");
+fake.edits.set("boot/hello.c", keep);
 
 // Rebuild and boot: waited for, its result and the screen; a failure with the compiler's messages.
 const rb = await api.rebuild({ until: "Still here", timeout: 10 });

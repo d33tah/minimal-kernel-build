@@ -13,118 +13,23 @@
 // API describes every entry (kind, arguments with their types, what it
 // does, an example); help() and describe() give it to whoever asks, and
 // the chat's tools are made from it (chatpage.js): the same names, the
-// same arguments. Loaded with the chat (chatbutton.js), not at boot.
+// same arguments. Loaded with the chat (chatbutton.js) or by MKB.pageApi()
+// (pagehost.js), not at boot; one API per page host, so both get the same.
+// C2b: its parts are pageapidbg.js (Run to, Back to, breakpoints, patches,
+// snapshots, memory, build log), pageapicalls.js (the call graph, the way
+// from A to B) and pageapishow.js (narration, walkthroughs).
 
-class ApiError extends Error {
-	constructor(message, suggestions = []) {
-		super(message + (suggestions.length ? "; did you mean: " + suggestions.join(", ") + "?" : ""));
-		this.name = "ApiError";
-		this.suggestions = suggestions;
-	}
-}
-
-const hex = (v) => "0x" + (v >>> 0).toString(16);
-const stopped = () => new DOMException("stopped", "AbortError");
-
-// ms of real time (setTimeout; performance.now is the machine's virtual
-// clock, clock.js, which stands still while it is paused).
-function sleep(ms, signal) {
-	return new Promise((resolve, reject) => {
-		if (signal && signal.aborted)
-			return reject(stopped());
-		const t = setTimeout(resolve, ms);
-		if (signal)
-			signal.addEventListener("abort", () => {
-				clearTimeout(t);
-				reject(stopped());
-			}, { once: true });
-	});
-}
-
-// cond() true within about ms (counted in sleeps of step ms).
-async function until(cond, ms, signal, step = 100) {
-	for (let waited = 0; ; waited += step) {
-		if (cond())
-			return true;
-		if (waited >= ms)
-			return false;
-		await sleep(step, signal);
-	}
-}
-
-// fn() until it is not { state: "loading" } (DWARF and source files load on
-// first use), at most about ms.
-async function settled(fn, ms, signal) {
-	let r = fn();
-	for (let waited = 0; r && r.state === "loading" && waited < ms; waited += 100) {
-		await sleep(100, signal);
-		r = fn();
-	}
-	return r;
-}
-
-function editDistance(a, b) {
-	let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-	for (let i = 1; i <= a.length; i++) {
-		const cur = [i];
-		for (let j = 1; j <= b.length; j++)
-			cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-		prev = cur;
-	}
-	return prev[b.length];
-}
-
-// The names of list closest to q: containing it first, then by edit
-// distance (of the same length give or take a few), at most n.
-function near(q, list, n = 5) {
-	const w = String(q || "").toLowerCase().trim();
-	if (!w)
-		return [];
-	const scored = [];
-	for (const name of list) {
-		const l = name.toLowerCase();
-		let score;
-		if (l.includes(w) || w.includes(l))
-			score = Math.abs(l.length - w.length) / 100;
-		else if (Math.abs(l.length - w.length) <= 3 && w.length <= 64) {
-			const d = editDistance(w, l);
-			if (d > Math.max(2, w.length / 3))
-				continue;
-			score = 1 + d;
-		} else
-			continue;
-		scored.push([score, name]);
-	}
-	return scored.sort((x, y) => x[0] - y[0] || (x[1] < y[1] ? -1 : 1)).slice(0, n).map((x) => x[1]);
-}
-
-// The lines of a file closest to a text not found in it: the longest run of
-// characters they share with it (a word of it at least), at most n.
-function closestLines(text, lines, n = 3) {
-	const w = String(text).trim().split("\n")[0].slice(0, 200).toLowerCase();
-	const common = (l) => {
-		let best = 0, prev = new Array(w.length + 1).fill(0);
-		for (let i = 1; i <= l.length; i++) {
-			const cur = [0];
-			for (let j = 1; j <= w.length; j++) {
-				cur[j] = l[i - 1] === w[j - 1] ? prev[j - 1] + 1 : 0;
-				best = Math.max(best, cur[j]);
-			}
-			prev = cur;
-		}
-		return best;
-	};
-	return lines.map((l, i) => [common(l.slice(0, 300).toLowerCase()), i]).filter(([c]) => c >= Math.min(5, w.length))
-		.sort((x, y) => y[0] - x[0] || x[1] - y[1]).slice(0, n).map(([, i]) => "line " + (i + 1) + ": " + lines[i].trim());
-}
-
-const TABS = ["machine", "memory", "page", "debugger", "calls", "source", "snapshots", "events", "quests", "settings", "about"];
+import { ApiError, hex, sleep, until, settled, near, closestLines } from "./pageapiutil.js";
+import { DBG_API, makeDbg } from "./pageapidbg.js";
+import { CALLS_API, makeCalls } from "./pageapicalls.js";
+import { SHOW_API, makeShow } from "./pageapishow.js";
+import { TAB_IDS as TABS } from "./pageapimap.js";
 
 // ---- the entries -------------------------------------------------------------
 
 // args: name -> [type, description] (type: string, integer, number,
 // boolean, or a list of strings: one of them).
-const API = [
+const CORE_API = [
 	{ name: "help", kind: "query", args: { name: ["string", "One entry's name, default all"] },
 		does: "This list: every query and action with its arguments, what it does and an example.", example: "api.help()" },
 	{ name: "state", tool: "machine_state", kind: "query", args: { screen: ["boolean", "Include the screen's text, default true"] },
@@ -137,18 +42,22 @@ const API = [
 		args: { kernel: ["string", "A kernel's name from list_kernels, like hello or minified-linux"],
 			wait: ["boolean", "Wait until it booted, default true"],
 			until: ["string", "Also wait until the screen shows this text"], timeout: ["number", "Seconds to wait, default 90"] },
-		required: ["kernel"], does: "Pick a kernel in the Kernel menu (Machine tab): it is loaded and booted, as by the user.",
+		required: ["kernel"], does: "Pick a kernel in the Kernel menu (Machine tab): it is loaded and booted, as by the user. " +
+			"Waits until its machine runs (or is paused) with the debugger on, not only until the load started.",
 		example: "await api.selectKernel({ kernel: \"minified-linux\", until: \"Still alive\" })" },
 	{ name: "boot", tool: "boot", kind: "action",
 		args: { wait: ["boolean", "Wait until it booted, default true"], until: ["string", "Also wait until the screen shows this text"],
-			timeout: ["number", "Seconds to wait, default 90"] },
-		does: "Press Boot (Machine tab): the loaded kernel boots again.", example: "await api.boot({ until: \"Hello\" })" },
+			pause_at: ["string", "Boot paused at the reset vector, then run to this (a function, hex address or file:line) and " +
+				"stay paused there"], timeout: ["number", "Seconds to wait, default 90"] },
+		does: "Press Boot (Machine tab): the loaded kernel boots again.", example: "await api.boot({ pause_at: \"start_kernel\" })" },
 	{ name: "step", tool: "step", kind: "action", args: { count: ["integer", "Instructions to execute, default 1"] },
 		does: "Pause the machine if it runs and execute instructions one by one (the debugger's Step).", example: "await api.step({ count: 10 })" },
 	{ name: "pause", tool: "pause", kind: "action", args: { screen: ["boolean", "Include the screen's text, default false"] },
 		does: "Pause the machine (the debugger's Pause): where it stopped.", example: "await api.pause()" },
-	{ name: "resume", tool: "resume", kind: "action", args: { wait: ["number", "Seconds to let it run before answering, default 0.2"] },
-		does: "Let the machine run again (the debugger's Continue).", example: "await api.resume({ wait: 2 })" },
+	{ name: "resume", tool: "resume", kind: "action", args: { wait: ["number", "Seconds to let it run before answering, default 0.2"],
+		speed: ["string", "The speed first (the Machine tab's menu): full (the JIT, records no calls), or instructions per second " +
+			"stepped (and recorded): 10000000, 1000000, 100000, 10000, 1000, 100, 10, 1"] },
+		does: "Let the machine run again (the debugger's Continue), at a speed if given.", example: "await api.resume({ speed: \"10000000\", wait: 2 })" },
 	{ name: "symbols", tool: "find_symbol", kind: "query",
 		args: { name: ["string", "Part of a symbol's name"], address: ["string", "An address, hex like 0x100010 or decimal"],
 			max: ["integer", "Most names listed, default 30"] },
@@ -157,11 +66,13 @@ const API = [
 	{ name: "readSource", tool: "read_source", kind: "query",
 		args: { path: ["string", "File path as the debugger names it, like boot/hello.c or elo/init.nasm"],
 			from: ["integer", "First line, default 1"], to: ["integer", "Last line, default from + 199"],
-			find: ["string", "Without a path: list only the files whose PATH contains this (it does not search their text: grep_source does)"] },
+			find: ["string", "Without a path: list only the files whose PATH contains this (it does not search their text: grep_source " +
+				"does). With a path: show the lines around the first line from \"from\" on that contains this text (case-insensitive)"] },
 		does: "The kernel's source as the page shows it (C, headers, assembly, nasm), with your edits: lines of a file, or without a " +
 			"path the list of files.", example: "await api.readSource({ path: \"boot/hello.c\", from: 1, to: 40 })" },
 	{ name: "grepSource", tool: "grep_source", kind: "query",
-		args: { pattern: ["string", "Text to look for in the files' contents"], regex: ["boolean", "pattern is a regular expression"],
+		args: { pattern: ["string", "Text to look for in the files' contents, case-insensitive; a plain text unless regex"],
+			regex: ["boolean", "pattern is a JavaScript regular expression (case-insensitive), default false"],
 			path: ["string", "Only files whose path contains this, like init/ or .nasm"], max: ["integer", "Most lines listed, default 100"] },
 		required: ["pattern"], does: "Search the contents of the kernel's source files (with your edits): matching lines with file and " +
 			"line number.", example: "await api.grepSource({ pattern: \"Still alive\" })" },
@@ -199,6 +110,8 @@ const API = [
 		example: "api.openSource({ path: \"boot/hello.c\", line: 30 })" },
 ];
 
+const API = [...CORE_API, ...DBG_API, ...CALLS_API, ...SHOW_API];
+
 const typeText = (t) => (Array.isArray(t) ? "one of " + t.join(", ") : t);
 
 function describe() {
@@ -217,7 +130,16 @@ function help({ name } = {}) {
 
 // ---- the machine ------------------------------------------------------------
 
+// One API per page host (the chat's and MKB.pageApi()'s are the same).
+const MADE = new WeakMap();
+
 function makePageApi(page) {
+	if (!MADE.has(page))
+		MADE.set(page, newPageApi(page));
+	return MADE.get(page);
+}
+
+function newPageApi(page) {
 	const snap = () => page.state.getSnapshot();
 	const symList = () => {
 		const s = snap().symbols;
@@ -245,6 +167,9 @@ function makePageApi(page) {
 		const s = snap(), st = s.stepper;
 		const out = { kernel: s.image ? s.image.name : null, powered_on: !!s.booted, run_state: s.runState, ram_mib: s.emuRam / 1048576,
 			tab: s.tab, loading: !!page.loading() };
+		out.running = s.runState !== "paused" && s.runState !== "off";
+		if (!s.emulator || !s.emuReady)
+			out.machine = s.emulator ? "loading: its BIOS and kernel are being set up" : "none: boot a kernel (boot or select_kernel)";
 		if (st) {
 			const r = st.regs(), pa = st.nextPhys();
 			out.instructions = st.steps;
@@ -257,7 +182,8 @@ function makePageApi(page) {
 				out.source_at_eip = await lineAt(pa, signal);
 			}
 		} else
-			out.debugger = s.emulator ? "off: " + (s.wasmPatchError || "it did not start") : "no machine runs";
+			out.debugger = !s.emulator ? "no machine runs" : !s.emuReady ? "not yet: the machine is loading" : "off: " +
+				(s.wasmPatchError || "it did not start");
 		if (withScreen && document.getElementById("screen_container"))
 			out.screen = screen().text;
 		return out;
@@ -270,17 +196,27 @@ function makePageApi(page) {
 	}
 
 	// Until the kernel shown has booted (booted is a new object at each boot,
-	// boot.js), then until the screen shows text.
+	// boot.js) and its machine is set up (emuReady, run state not "off": C2b,
+	// select_kernel of minified-linux said booted with run state "off" and an
+	// empty screen, booted being set before v86 has loaded), then until the
+	// screen shows text: the given one, or any (a running machine's BIOS
+	// writes at once; a paused one shows none).
 	async function booted(test, { until: text, timeout = 90 }, signal, what) {
 		const ms = Math.min(Math.max(1, Number(timeout) || 90), 1200) * 1000;
-		if (!await until(() => { const s = snap(); return !page.loading() && s.booted && test(s); }, ms, signal))
+		// (And past the boot's fast-forward to the kernel entry: paused while the
+		// JIT runs BIOS, setup and the decompressor, the screen not drawn yet.)
+		const ff = () => !!(page.ffActive && page.ffActive());
+		if (!await until(() => { const s = snap(); return !page.loading() && s.booted && test(s) && s.emuReady && s.runState !== "off" && !ff(); },
+			ms, signal))
 			throw new ApiError(what + " did not boot within " + ms / 1000 + " s (now: " + (snap().image ? snap().image.name : "no kernel") +
 				", " + snap().runState + ")");
+		if (!text && snap().runState !== "paused")
+			await until(() => screen().text !== "" || snap().runState === "paused", Math.min(ms, 10000), signal);
 		if (text && !await until(() => screen().text.includes(text), ms, signal))
 			throw new ApiError("booted, but the screen did not show " + JSON.stringify(text) + " within " + ms / 1000 + " s; it shows: " +
 				screen().text.slice(-300));
 		const s = snap();
-		return { kernel: s.image.name, booted: true, run_state: s.runState, screen: screen().text };
+		return { kernel: s.image.name, booted: true, run_state: s.runState, debugger: s.stepper ? "on" : "off", screen: screen().text };
 	}
 
 	async function selectKernel({ kernel, wait = true, until: text, timeout } = {}, { signal } = {}) {
@@ -296,14 +232,23 @@ function makePageApi(page) {
 			signal, kernel);
 	}
 
-	async function boot({ wait = true, until: text, timeout } = {}, { signal } = {}) {
+	async function boot({ wait = true, until: text, pause_at: at, timeout } = {}, { signal } = {}) {
 		if (!snap().image && !(snap().kernels || []).length)
 			throw new ApiError("no kernel to boot: pick one with select_kernel");
 		const before = snap().booted;
+		// (?paused=1's way: the machine stops at the reset vector, then Run to.)
+		if (at)
+			page.setStartPaused(true);
 		page.bootPressed();
-		if (!wait)
+		if (!wait && !at)
 			return { booting: true };
-		return booted((s) => s.booted !== before, { until: text, timeout }, signal, "the kernel");
+		const out = await booted((s) => s.booted !== before, { until: at ? undefined : text, timeout }, signal, "the kernel");
+		if (!at)
+			return out;
+		if (snap().runState !== "paused" || !snap().stepper)
+			throw new ApiError("booted, but not paused at the reset vector (" + snap().runState + (snap().stepper ? "" : ", no debugger") +
+				"): pause_at needs the debugger");
+		return { ...out, ...await parts.runTo({ target: at, timeout }, { signal }), screen: screen().text };
 	}
 
 	async function where(signal) {
@@ -327,10 +272,16 @@ function makePageApi(page) {
 		return out;
 	}
 
-	async function resume({ wait = 0.2 } = {}, { signal } = {}) {
+	async function resume({ wait = 0.2, speed } = {}, { signal } = {}) {
+		if (speed !== undefined && speed !== "") {
+			const v = String(speed).replace(/[_,]/g, "");
+			if (!page.speeds.includes(v))
+				throw new ApiError("no speed " + JSON.stringify(speed) + "; the speeds: " + page.speeds.join(", "));
+			page.chooseSpeed(v);
+		}
 		page.machContinue();
 		await sleep(Math.min(Math.max(0, Number(wait) || 0), 600) * 1000, signal);
-		return { run_state: snap().runState };
+		return { run_state: snap().runState, speed: page.speedNow ? page.speedNow() : undefined };
 	}
 
 	// ---- symbols and source ---------------------------------------------------
@@ -402,7 +353,19 @@ function makePageApi(page) {
 		const lines = await textOf(String(path), signal);
 		if (lines === null)
 			throw new ApiError(path + " is deleted by your edits");
-		const a = Math.max(1, from | 0), b = Math.min(lines.length, Math.max(a, to | 0 || a + 199), a + 399);
+		let a = Math.max(1, from | 0), b = Math.min(lines.length, Math.max(a, to | 0 || a + 199), a + 399);
+		// With a path, find is a text in it: the lines around its first line from
+		// "from" on (C2b: a miss said nothing, and lines 1-200 came back).
+		if (find) {
+			const q = String(find).toLowerCase(), i = lines.findIndex((l, k) => k >= a - 1 && l.toLowerCase().includes(q));
+			if (i < 0)
+				throw new ApiError(JSON.stringify(find) + " is not in " + path + (a > 1 ? " from line " + a : "") + " (" + lines.length +
+					" lines)", closestLines(find, lines));
+			const span = to ? Math.max(0, (to | 0) - (from | 0)) : 40;
+			a = Math.max(1, i + 1 - Math.min(10, span));
+			b = Math.min(lines.length, a + Math.min(399, Math.max(span, 20)));
+			return { path, find, found_at: i + 1, from: a, to: b, total: lines.length, lines: lines.slice(a - 1, b) };
+		}
 		return { path, from: a, to: b, total: lines.length, lines: lines.slice(a - 1, b) };
 	}
 
@@ -437,8 +400,15 @@ function makePageApi(page) {
 			if (hits.length >= limit)
 				break;
 		}
-		return { pattern, files: all.length, searched, matches: hits,
-			note: all.length > read.length ? "only the first " + read.length + " files searched: narrow it with path" : undefined };
+		const notes = [];
+		if (all.length > read.length)
+			notes.push("only the first " + read.length + " files searched: narrow it with path");
+		// A plain text that looks like a regular expression (C2b: ".*" and "\\s"
+		// searched for as such found nothing, and nothing said why).
+		if (!hits.length && !regex && /\.\*|\\[swdb().+?*|{}[\]]|\[[^\]]+\]|\(\?|\|\w|\^\w|\$$/.test(String(pattern)))
+			notes.push("no line has this text; it looks like a regular expression: give regex: true to search it as one");
+		return { pattern, case_insensitive: true, regex: !!regex, files: all.length, searched, matches: hits,
+			note: notes.length ? notes.join("; ") : undefined };
 	}
 
 	// ---- edits and the rebuild ------------------------------------------------
@@ -484,13 +454,36 @@ function makePageApi(page) {
 			edits: page.srcOverlay.paths() };
 	}
 
-	async function revertEdit({ path } = {}) {
+	// The lines an edit changed: the shipped file's and the edit's between
+	// their common start and end.
+	function changedSpan(was, now) {
+		let a = 0, b = 0;
+		while (a < was.length && a < now.length && was[a] === now[a])
+			a++;
+		while (b < was.length - a && b < now.length - a && was[was.length - 1 - b] === now[now.length - 1 - b])
+			b++;
+		return { from: a + 1, to: was.length - b, edited: now.length - b - a };
+	}
+
+	async function revertEdit({ path } = {}, { signal } = {}) {
 		const list = page.srcOverlay.paths();
 		if (!list.includes(path))
 			throw new ApiError(path + " has no edits (" + (list.length ? "changed: " + list.join(", ") : "nothing is changed") + ")",
 				near(path, list, 3));
+		const mine = await page.srcOverlay.read(path);
 		await page.srcOverlay.revert(path);
-		return edits();
+		const out = { path, ...edits() };
+		try {
+			const was = await textOf(path, signal), now = mine === null ? [] : mine.split("\n"), d = changedSpan(was, now);
+			out.restored = mine === null ? "the file (" + was.length + " lines) is back" : d.to < d.from ? "no lines were changed" :
+				"lines " + d.from + "-" + d.to + " restored (" + (d.to - d.from + 1) + " lines; the edit had " + d.edited + " there)";
+			out.lines = was.length;
+		} catch (e) {
+			if (e && e.name === "AbortError")
+				throw e;
+			out.restored = "reverted (the shipped file could not be read to count the lines: " + e.message + ")";
+		}
+		return out;
 	}
 
 	function buildStatus({ errors = true } = {}) {
@@ -560,11 +553,20 @@ function makePageApi(page) {
 		return { selector, text, gone: !!gone, waited_s: waited / 1000 };
 	}
 
-	function openTab({ tab } = {}) {
+	// The tab's panel shown, as the user sees it (C2b: it said a tab was shown
+	// without looking).
+	const panelShown = (tab) => {
+		const el = document.getElementById("panel_" + tab);
+		return !!el && !el.hidden && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+	};
+
+	async function openTab({ tab } = {}, { signal } = {}) {
 		if (!TABS.includes(tab))
 			throw new ApiError("no tab " + tab + "; the tabs: " + TABS.join(", "), near(tab, TABS, 2));
 		page.api.show.showTab(tab);
-		return { tab: snap().tab };
+		if (!await until(() => panelShown(tab), 2000, signal, 50))
+			throw new ApiError("the " + tab + " tab was asked for, but its panel #panel_" + tab + " is not shown (the tab now: " + snap().tab + ")");
+		return { tab: snap().tab, visible: true };
 	}
 
 	function openSource({ path, line } = {}) {
@@ -575,8 +577,16 @@ function makePageApi(page) {
 		return { path, line: line ? line | 0 : null };
 	}
 
+	const runNote = (st) => "recorded from the entry to instruction " + (st.steps - page.runStart()).toLocaleString("en") + ", " +
+		st.fr.n.toLocaleString("en") + " calls; the page records calls only while it steps: resume with a stepping speed, run_to or step";
+	const core = { snap, state, where, screen, symList, lineAt, symbolText, parseAddr, runNote };
+	const parts = { ...makeDbg(page, core), ...makeCalls(page, core) };
+	Object.assign(parts, makeShow(page, core, parts));
 	const api = { help, describe, state, screen, kernels, selectKernel, boot, step, pause, resume, symbols, readSource, grepSource, edits,
-		edit, revertEdit, buildStatus, rebuild, waitFor, openTab, openSource };
+		edit, revertEdit, buildStatus, rebuild, waitFor, openTab, openSource, ...parts };
+	for (const e of API)
+		if (typeof api[e.name] !== "function")
+			throw new Error("page API: no function for " + e.name);
 	return Object.freeze(api);
 }
 

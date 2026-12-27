@@ -210,7 +210,13 @@ async function doRunTo() {
 		updateDebugUi(); // the paused screen's overlay says it too
 		return;
 	}
-	const { targets, label } = want;
+	await runToGo(want);
+}
+
+// Run to targets (physical addresses) found by runToTargets, or a set of
+// them (the page API's breakpoints, C2b): the Run to button's run. (The
+// caller checked that a stepper runs and no step back does.)
+async function runToGo({ targets, label }) {
 	api.show.placeFree();
 	const at = new Set(targets);
 	await pauseAll();
@@ -362,4 +368,4 @@ function chooseCount(on) {
 // The page API's entries of this module (page.js).
 provide({ runToStopped, runToLine, pauseAll, runToTargets });
 
-export { pauseAll, doStep, doRunTo, machPause, machContinue, chooseSpeed, chooseClock, chooseCount };
+export { pauseAll, doStep, doRunTo, runToGo, machPause, machContinue, chooseSpeed, chooseClock, chooseCount };

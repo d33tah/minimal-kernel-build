@@ -212,7 +212,10 @@ assert.deepEqual(withTools.calls.map((c) => [c.name, /^c1$|^call_page_\d+$/.test
 assert.deepEqual(JSON.parse(f.calls[0].init.body).tools, tools, "the tools go with the request");
 assert.deepEqual(tools.map((t) => t.function.name), ["read_page", "click", "type_text", "select", "run_js", "highlight", "present",
 	"machine_state", "list_kernels", "select_kernel", "boot", "step", "pause", "resume", "find_symbol", "read_source", "grep_source",
-	"list_edits", "edit_source", "revert_edit", "build_status", "rebuild_and_boot", "wait_for", "open_tab", "open_source"]);
+	"list_edits", "edit_source", "revert_edit", "build_status", "rebuild_and_boot", "wait_for", "open_tab", "open_source",
+	// C2b
+	"run_to", "back_to", "breakpoints", "hot_patch", "snapshots", "read_memory", "memory_map", "build_log", "callers", "callees", "calls",
+	"call_path", "select_call", "narrate", "present_path", "walkthrough"]);
 const KEYS = new Set(["type", "description", "properties", "required", "enum", "items"]);
 const plain = (s) => Object.keys(s).every((k) => KEYS.has(k)) && (s.type !== "object" || (Object.keys(s.properties || {}).length > 0 &&
 	Object.values(s.properties).every(plain)));

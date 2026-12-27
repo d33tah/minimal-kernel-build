@@ -4434,8 +4434,37 @@ server of its own between the user and the service.
   closest names (a kernel, a tab, a file, a symbol, the lines nearest a
   text to replace). The chat's tools are made from it (`chatpage.js`: the
   entries with a tool name, same arguments); run_js gets it as its `api`
-  argument. Not yet in it: hot patches, snapshots, bookmarks, the memory
-  map, breakpoints and run-to, reverse stepping, the build log.
+  argument. C2b added, in its parts: `pageapidbg.js`: `runTo` and
+  `backTo` (the Debugger's Run to and Back to, `runto.js runToGo` and
+  `reverse.js revBackTo`: the same refusals and status line; they wait for
+  the stop and say where it is and whether the target was reached),
+  `breakpoints` (targets for `runTo` without one), `boot({ pause_at })`
+  (paused at the reset vector, then Run to), `resume({ speed })`,
+  `hotPatch`, `snapshots` (list, save, restore), `readMemory`,
+  `memoryMap`, `buildLog`; `pageapicalls.js`: `callers` and `callees`
+  (static call sites from `disasm.json` through `jumps.js jumpsFor`, with
+  C file:line, and the counts recorded in this run), `calls` (the
+  recorded call tree, the stacks that led to a function, the calls just
+  before one), `callPath` (the way from A to B: a function, file:line, an
+  address or a text on the screen; the recorded path through returns,
+  task switches and system calls from user mode, and the shortest static
+  path over direct calls), `selectCall` (the Calls tab at that call);
+  `pageapishow.js`: `narrate` (a box over every tab), `presentPath` and
+  `walkthrough` (the path as a list over the page: each hop opens its line
+  in the Source panel, Run to or Back to takes the debugger there;
+  `pageapi.css`, loaded with the first one). `pageapimap.js` is the page's
+  map in the chat's system message; suite chatdebug checks that every id it
+  names is on the page. `selectKernel` and `boot` wait until v86 is set up
+  and the boot's fast-forward is over, `state` always says `running`,
+  `readSource` with a path and `find` shows the lines around the text (a
+  miss names the closest lines), `grepSource` says it is case-insensitive
+  and when a plain text looks like a regular expression, `revertEdit`
+  says which lines came back, `openTab` checks that the panel shows.
+- The page API for page scripts: `await MKB.pageApi()` (`pagehost.js`,
+  in the bundle) loads `pageapi.js` and gives the same API object the chat
+  and run_js use (one per page: the same breakpoints, narration and
+  walkthrough). `MKB.api` is a different object: the modules' own registry
+  (`page.js`).
 - No answer the page can read (`chatnet.js`): the browser only says the
   request failed, so the chat asks the address again with a `no-cors` GET
   of `/models` (no key, nothing read). Answered: the server is up but

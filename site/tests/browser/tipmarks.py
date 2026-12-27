@@ -131,6 +131,21 @@ def tipmarks_case(browser, base, shots, name="hello"):
     anchored = page.evaluate("!!document.querySelector('#listing .jnone[aria-expanded=true]')")
     if not st["shown"] or not anchored:
         problems.append(f"{name}: the pinned ⊘ popover did not survive a redraw of the listing (shown {st['shown']}, anchored {anchored})")
+    # Another mark clicked while one is pinned: the popover moves to it and
+    # the first mark says it is closed; then back to ⊘, pinned as before.
+    head = page.locator("h1 .tip")
+    head.click()
+    st = tip_wait(page, True)
+    moved = [st["text"][:20], page.evaluate("document.querySelectorAll('#listing .jnone[aria-expanded=true]').length"),
+             head.get_attribute("aria-expanded")]
+    r["second mark"] = moved
+    if not moved[0].startswith("Boots a bzImage") or moved[1] != 0 or moved[2] != "true":
+        problems.append(f"{name}: the title's ? clicked while ⊘ is pinned: popover, ⊘ marks still open, ? expanded = {moved}")
+    page.locator("#listing .jnone").first.click()
+    tip_wait(page, True)
+    if head.get_attribute("aria-expanded") != "false":
+        problems.append(f"{name}: ⊘ clicked while the title's ? is open: the ? still says it is open")
+    page.mouse.move(5, 990)
     # The page's own drawing (new lines, no aria-expanded copied over, the
     # listing scrolled to EIP): the popover moves to the new mark, or closes
     # when the mark is out of view; it never stays over a mark that is gone

@@ -7,11 +7,11 @@
 // CORS: the chat and chattools suites (tests/browser/chat.py, chattools.py).
 // Usage: node site/test_chat.mjs
 import assert from "node:assert/strict";
-import { PRESETS, STORE_KEY, ROUND_CHOICES, cleanUrl, loadSettings, saveSettings, serviceOf, withService, missing } from "./chatpresets.js";
+import { PRESETS, STORE_KEY, ROUND_CHOICES, DEFAULT_ROUNDS, cleanUrl, loadSettings, saveSettings, serviceOf, withService, missing } from "./chatpresets.js";
 import { ChatError, headersFor, listModels, sseChoices, mergeCalls, streamChat, reasonOf } from "./chatapi.js";
 import { mdRender, mdBlocks, safeHref } from "./chatmd.js";
 import { apiMessages, MAX_ROUNDS } from "./chat.js";
-import { toolSpecs } from "./chattools.js";
+import { toolSpecs, hideKeys, RESULT_MAX } from "./chattools.js";
 
 class Mem {
 	constructor(v = {}) {
@@ -37,11 +37,11 @@ assert.equal(cleanUrl("https://h/v1///"), "https://h/v1");
 assert.equal(cleanUrl(null), "");
 
 const fresh = loadSettings(new Mem());
-assert.deepEqual(fresh, { preset: "openrouter", tools: true, rounds: 16, services: {} },
-	"nothing kept: OpenRouter, no service, tools on, 16 rounds");
+assert.deepEqual(fresh, { preset: "openrouter", tools: true, rounds: 64, services: {} },
+	"nothing kept: OpenRouter, no service, tools on, 64 rounds");
 const roundsOf = (v) => loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ rounds: v, services: {} }) })).rounds;
-assert.deepEqual([roundsOf(0), roundsOf(64), roundsOf(7), roundsOf("0"), roundsOf(null), roundsOf(-1)], [0, 64, 16, 16, 16, 16],
-	"rounds: one of the choices (0: no limit), else 16");
+assert.deepEqual([roundsOf(0), roundsOf(64), roundsOf(7), roundsOf("0"), roundsOf(null), roundsOf(-1)], [0, 64, 64, 64, 64, 64],
+	"rounds: one of the choices (0: no limit), else 64");
 assert.equal(loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ tools: false, services: {} }) })).tools, false, "tools off is kept");
 assert.equal(loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ tools: "no", services: {} }) })).tools, true, "only false turns them off");
 assert.deepEqual(loadSettings(new Mem({ [STORE_KEY]: "{not json" })), fresh, "broken JSON reads as nothing kept");
@@ -239,8 +239,24 @@ assert.deepEqual(sent.slice(-4), [{ role: "user", content: "q11" }, { role: "ass
 const short = apiMessages([...Array(20).keys()].flatMap((k) => turn(k).slice(0, 3)), true);
 assert.deepEqual([short.length, short[0].role, short[0].content], [42, "user", "q6"], "a cut at a tool message moves to the next question");
 assert.deepEqual(apiMessages(turn(0), false), [{ role: "user", content: "q0" }, { role: "assistant", content: "a0" }], "without tools");
-assert.equal(MAX_ROUNDS, 16);
-assert.equal(ROUND_CHOICES[0], MAX_ROUNDS, "the default rounds are the chat's limit");
+assert.equal(MAX_ROUNDS, 64);
+assert.equal(DEFAULT_ROUNDS, MAX_ROUNDS, "the default rounds are the chat's limit");
+assert.ok(ROUND_CHOICES.includes(DEFAULT_ROUNDS));
+// "Go on" after a long question: the question it continues goes with it although HISTORY left it out.
+const longTask = [{ role: "user", content: "Change the hello string and rebuild" }, ...[...Array(30).keys()].flatMap((k) => turn(k).slice(1, 3)),
+	{ role: "note", content: "Stopped after 64 rounds" }, { role: "user", content: "go on" }];
+const goOn = apiMessages(longTask, true);
+assert.equal(goOn.at(-1).content, "(This goes on with my earlier question: Change the hello string and rebuild)\n\ngo on", "go on keeps the task");
+assert.equal(apiMessages([...turn(0), { role: "user", content: "go on" }], true).at(-1).content, "go on",
+	"the task still in the history is not repeated");
+assert.equal(apiMessages([...longTask.slice(0, -1), { role: "user", content: "now something else" }], true).at(-1).content,
+	"now something else", "a new question is its own task");
+// Tool results: API keys hidden in every form, then cut at RESULT_MAX.
+const key = "sk-or-v1-0123456789abcdef";
+assert.equal(hideKeys(`a ${key} b ${btoa(key)} c ${[...key].reverse().join("")} d ${encodeURIComponent(key)} e`, [key, "", "short"]),
+	"a [an API key, hidden from the model] b [an API key, hidden from the model] c [an API key, hidden from the model] d " +
+	"[an API key, hidden from the model] e");
+assert.equal(RESULT_MAX, 8000);
 
 // ---- chatmd.js ----
 const VOID = new Set(["br", "hr"]);

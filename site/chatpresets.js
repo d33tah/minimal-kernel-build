@@ -38,10 +38,13 @@ function cleanUrl(url) {
 // The rounds of tool calls one question may take (0: no limit, until the
 // model answers without calling tools, or Stop).
 const ROUND_CHOICES = [16, 32, 64, 128, 0];
+// The default: 64 (C2: a real session to change and rebuild a kernel took 77
+// calls, another 271, with 16 the user had to say "go on" again and again).
+const DEFAULT_ROUNDS = 64;
 
 // What is kept: { preset, tools, rounds, services: { id: { key, model, url } } };
 // tools (C2): the model may use the page, on unless turned off; rounds: one of
-// ROUND_CHOICES, 16 unless chosen. A broken or foreign value reads as nothing kept.
+// ROUND_CHOICES, DEFAULT_ROUNDS unless chosen. A broken or foreign value reads as nothing kept.
 function loadSettings(storage) {
 	let v = null;
 	try {
@@ -57,7 +60,7 @@ function loadSettings(storage) {
 				services[p.id] = { key: String(s.key || ""), model: String(s.model || ""), url: p.id === "custom" ? String(s.url || "") : "" };
 		}
 	return { preset: v && PRESETS.some((p) => p.id === v.preset) ? v.preset : PRESETS[0].id, tools: !(v && v.tools === false),
-		rounds: v && ROUND_CHOICES.includes(v.rounds) ? v.rounds : ROUND_CHOICES[0], services };
+		rounds: v && ROUND_CHOICES.includes(v.rounds) ? v.rounds : DEFAULT_ROUNDS, services };
 }
 
 function saveSettings(storage, settings) {
@@ -99,4 +102,4 @@ function missing(svc) {
 	return "";
 }
 
-export { PRESETS, STORE_KEY, ROUND_CHOICES, presetOf, cleanUrl, loadSettings, saveSettings, serviceOf, withService, missing };
+export { PRESETS, STORE_KEY, ROUND_CHOICES, DEFAULT_ROUNDS, presetOf, cleanUrl, loadSettings, saveSettings, serviceOf, withService, missing };

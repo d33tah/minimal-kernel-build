@@ -44,8 +44,10 @@ const appMap = (kernels) => " The page: tabs #tab_machine, #tab_memory, #tab_pag
 // How many earlier messages go with each question (a question's own tool
 // calls and results all go with it).
 const HISTORY = 40;
+// A question that only asks the model to go on with the one before.
+const GO_ON = /^\s*(please\s+)?(go on|continue|keep going|carry on|proceed|resume|next|ok(ay)?|yes|dalej|kontynuuj|rób dalej|jedź dalej|tak)\W*$/i;
 // Rounds of tool calls per question before the chat stops asking.
-const MAX_ROUNDS = 16;
+const MAX_ROUNDS = 64;
 
 let chat = null;
 
@@ -77,13 +79,25 @@ function apiMessages(log, tools) {
 	const earlier = out.slice(0, last).slice(-HISTORY);
 	while (earlier.length && earlier[0].role !== "user")
 		earlier.shift();
-	return [...earlier, ...out.slice(last)];
+	const now = out.slice(last);
+	// "Go on" after the round limit: the question it continues goes with it,
+	// also when HISTORY left it out (a question's tool calls fill HISTORY
+	// fast, and the model then forgot what it was doing).
+	if (now.length && GO_ON.test(now[0].content)) {
+		const task = out.slice(0, last).filter((m) => m.role === "user" && !GO_ON.test(m.content)).pop();
+		if (task && !earlier.includes(task))
+			now[0] = { role: "user", content: "(This goes on with my earlier question: " + task.content + ")\n\n" + now[0].content };
+	}
+	return [...earlier, ...now];
 }
 
 function makeChat(host) {
 	const { React, createRoot, flushSync, Store, root, button, storage = localStorage, fetchImpl } = host;
 	if (host.page && !host.api)
 		host.api = makePageApi(host.page);
+	// The API keys (kept and in the settings now): never in what a tool
+	// returns to the model (chattools.js runTool).
+	host.secrets = () => [...Object.values(loadSettings(storage).services), ...Object.values(store.get("settings").services)].map((s) => s.key);
 	const store = new Store({ open: false, view: "log", settings: loadSettings(storage), log: [], busy: false,
 		models: { preset: "", ids: [], loading: false }, note: "" });
 	let nextId = 1, abort = null, modelsAbort = null;
@@ -142,8 +156,8 @@ function makeChat(host) {
 			if (limit && round >= limit) {
 				for (const t of ids)
 					change(t, { status: "error", text: "not run: the chat stops after " + limit + " rounds of tool calls" });
-				push({ role: "note", content: "Stopped after " + limit + " rounds of tool calls: ask again to go on, or allow more " +
-					"rounds in Settings." });
+				push({ role: "note", content: "Stopped after " + limit + " rounds of tool calls (not run: " +
+					a.calls.map((x) => x.name).join(", ") + "): ask again to go on, or allow more rounds in Settings." });
 				return;
 			}
 			for (let i = 0; i < a.calls.length; i++) {

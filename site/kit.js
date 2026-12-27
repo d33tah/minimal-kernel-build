@@ -657,10 +657,13 @@ async function kitBuild(cc, kit, src, opts = {}) {
 		if (g.tool === "cpio")
 			await cc.write(g.outputs.map(([p], k) => [abs(p), out[k]]));
 	}
+	// An object that does not compile does not stop the others: the error
+	// names every one that failed, with its messages.
+	const failed = [];
 	for (const o of objects) {
 		const tool = o.argv[0] === "nasm" ? "nasm" : "clang";
 		if (opts.onstep)
-			opts.onstep({ kind: "compile", out: o.out, done: res.objects.length, of: objects.length });
+			opts.onstep({ kind: "compile", out: o.out, done: res.objects.length + failed.length, of: objects.length });
 		await load(tool);
 		const ro = { cwd: dir, env, module: tool, outputs: [abs(o.out)] };
 		say({ kind: "command", argv: o.argv });
@@ -668,8 +671,10 @@ async function kitBuild(cc, kit, src, opts = {}) {
 		const r = tool === "clang" ? await kitClang(cc, o.argv, ro) : await cc.run(o.argv, ro);
 		peak(r);
 		say({ kind: "output", code: r.code, ms: kitNow() - tc, stdout: r.stdout || "", stderr: r.stderr || "" });
-		if (r.code !== 0)
-			fail(o.out + ": " + o.argv[0], r);
+		if (r.code !== 0) {
+			failed.push([o.out + ": " + o.argv[0], r]);
+			continue;
+		}
 		let b = r.files[0][1];
 		// What kbuild runs on the object after the compile (recordmcount:
 		// it rewrites the object in place).
@@ -688,6 +693,12 @@ async function kitBuild(cc, kit, src, opts = {}) {
 		if (opts.onstep)
 			opts.onstep({ kind: "object", out: o.out, done: res.objects.length, of: objects.length });
 	}
+	if (failed.length === 1)
+		fail(...failed[0]);
+	if (failed.length)
+		throw new Error(failed.length + " objects (" + failed.map((f) => f[0].replace(/: \S+$/, "")).join(", ") + "): " +
+			"the compiler exited with " + failed[0][1].code + ": " + failed.map(([w, r]) => "== " + w + " (exit " + r.code + ")\n" +
+			(r.stderr || "").slice(0, 2000)).join("\n"));
 	res.compileMs = kitNow() - t1;
 
 	const t2 = kitNow();

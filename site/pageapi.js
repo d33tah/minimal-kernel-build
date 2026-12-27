@@ -495,8 +495,15 @@ function makePageApi(page) {
 
 	function buildStatus({ errors = true } = {}) {
 		const rb = page.rb();
+		// A header the build kit does not have: the kit holds only the files the
+		// shipped build read (kbuild's deps), so an #include of another fails.
+		const missing = [...new Set([...String(rb.errors || "").matchAll(/^(\S+?):\d+:\d+: fatal error: '([^']+)' file not found/gm)]
+			.map((m) => m[2] + " (included by " + m[1] + ")"))];
 		return { kernel: snap().image ? snap().image.name : null, can: rb.can.ok, why: rb.can.ok ? undefined : rb.can.why, busy: rb.busy,
 			state: rb.state || "", status: rb.status, errors: errors && rb.errors ? String(rb.errors).slice(0, 4000) : undefined,
+			missing_headers: missing.length ? missing : undefined,
+			note: missing.length ? "not in the build kit: it has only the files the shipped build read, so include only headers the file " +
+				"already includes (or that another file of this kernel includes), or declare what you need in the file itself" : undefined,
 			edits: page.srcOverlay.paths() };
 	}
 

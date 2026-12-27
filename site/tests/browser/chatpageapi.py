@@ -22,7 +22,7 @@ import json
 from playwright.sync_api import Error as PlaywrightError
 
 from tests.browser.common import report, wait_for
-from tests.browser.chat import new_page, boot, open_chat, use_custom, chat_state, settings, press, layout_check
+from tests.browser.chat import new_page, boot, open_chat, use_custom, chat_state, settings, press, layout_check, ask
 from tests.browser.chat_mock import MockServer
 from tests.browser.chattools import results, check_requests, posts, run_script
 
@@ -254,10 +254,72 @@ def chat_api_phone(ctx, mock):
     return report("chatpageapi phone", problems, r)
 
 
+KEYS_SCRIPT = [[("run_js", {"code": "return localStorage.getItem('mkb-chat');"}),
+                ("run_js", {"code": "return window.localStorage.getItem('mkb-chat');"}),
+                ("run_js", {"code": "return btoa(JSON.parse(window.localStorage.getItem('mkb-chat')).services.custom.key);"}),
+                ("run_js", {"code": "document.title = JSON.parse(window.localStorage.getItem('mkb-chat')).services.custom.key; return 1;"}),
+                ("read_page", {"selector": "title"}),
+                ("run_js", {"code": "return 'x'.repeat(20000);"}),
+                ("run_js", {"code": "localStorage.setItem('mkb-x', '1'); const ks = [...Array(localStorage.length).keys()]"
+                                    ".map((i) => localStorage.key(i)); localStorage.removeItem('mkb-x'); localStorage.removeItem('mkb-chat'); "
+                                    "return [ks.includes('mkb-chat'), ks.includes('mkb-x'), localStorage.getItem('mkb-x'), "
+                                    "window.localStorage.getItem('mkb-chat') !== null];"}),
+                ("run_js", {"code": "localStorage.setItem('mkb-chat', '{}');"})]]
+# One round of 45 calls: the question falls out of the history (40 messages); "go on" then carries it.
+FILL_SCRIPT = [[("run_js", {"code": "return 1;"})] * 45]
+
+
+def chat_keys(ctx, mock):
+    """The API key never goes back to the model (run_js read it from localStorage in a real session), a result is cut at
+    8,000 characters (one was 80 KB), and "go on" carries the question the history has left out."""
+    problems, r, errors = [], {}, []
+    c, page = new_page(ctx, errors=errors)
+    try:
+        if not boot(ctx, page, problems, "1280"):
+            return report("chatpageapi keys", problems, r)
+        open_chat(page)
+        use_custom(page, mock.base + "/v1", "test-key-1", "mock-tools")
+        reqs, ended = run_script(page, mock, "keys", KEYS_SCRIPT, None)
+        check_requests(reqs, "keys", problems, 1)
+        out = [x[2] or "" for x in results(reqs[-1]["body"])] if reqs else []
+        r["results"] = [o[:120] for o in out]
+        hidden = "[an API key, hidden from the model]"
+        if len(out) != 8 or out[0] != "returned null" or hidden not in out[1] or out[2] != "returned \"" + hidden + "\"" or \
+                hidden not in out[4] or "... (cut: 20011 characters in all" not in out[5] or len(out[5]) > 8200:
+            problems.append(f"the keys and the cut: {[o[:300] for o in out]}")
+        if len(out) != 8 or out[6] != "returned [\n false,\n true,\n null,\n true\n]" or \
+                "the chat's settings are not for page code" not in out[7]:
+            problems.append(f"run_js's localStorage: {out[6:]}")
+        reqs2, ended = run_script(page, mock, "fill", FILL_SCRIPT, None)
+        n0 = len(mock.entries())
+        ask(page, "go on")
+        wait_for(lambda: chat_state(page)["busy"] == "0", 20)
+        q = posts(mock, n0)
+        sent = q[0]["body"]["messages"][-1]["content"] if q else ""
+        r["go on"] = sent[:200]
+        if sent != "(This goes on with my earlier question: Please script:fill)\n\ngo on":
+            problems.append(f"go on after a long question: {sent[:300]!r}")
+        leaked = [k for k, q in enumerate(reqs + reqs2 + q) if "test-key-1" in json.dumps(q.get("body"))]
+        if leaked:
+            problems.append(f"the key went to the model in requests {leaked}")
+        shown = page.evaluate("document.querySelector('#chat_log').innerText")
+        if "test-key-1" in shown:
+            problems.append("the key is shown in the conversation")
+    except PlaywrightError as e:
+        problems.append(f"stopped by an error: {str(e)[:300]}")
+    finally:
+        c.close()
+    if errors:
+        problems.append(f"page errors: {errors[:3]}")
+    return report("chatpageapi keys", problems, r)
+
+
 BUILD_SCRIPT = [
     [("edit_source", {"path": "boot/hello.c", "find": "\"Still alive\"", "replace": "\"Still rebuilt\""})],
     [("rebuild_and_boot", {"until": "Still rebuilt", "timeout": 900})],
     [("edit_source", {"path": "boot/hello.c", "find": "\"Still rebuilt\");", "replace": "\"Still rebuilt\") +;"})],
+    [("rebuild_and_boot", {"timeout": 900})],
+    [("edit_source", {"path": "boot/hello.c", "find": "#define VGA_TEXT", "replace": "#include <linux/kernel.h>\n#define VGA_TEXT"})],
     [("rebuild_and_boot", {"timeout": 900})],
     [("revert_edit", {"path": "boot/hello.c"})],
 ]
@@ -293,13 +355,13 @@ def chat_build(ctx, mock):
         res = results(reqs[-1]["body"]) if reqs else []
         out = [x[2] or "" for x in res]
         r["results"] = [o[:160] for o in out]
-        if not ok or len(out) != 5:
+        if not ok or len(out) != len(BUILD_SCRIPT):
             problems.append(f"the build script did not end: {len(out)} results")
             return report("chatbuild", problems, r)
         try:
-            built, failed = json.loads(out[1]), json.loads(out[3])
+            built, failed, header = json.loads(out[1]), json.loads(out[3]), json.loads(out[5])
         except ValueError:
-            built, failed = {}, {}
+            built, failed, header = {}, {}, {}
         if built.get("state") != "done" or "Still rebuilt" not in built.get("screen", "") or "rebuilt here" not in built.get("kernel", ""):
             problems.append(f"rebuild_and_boot: {out[1][:500]}")
         good = [s for s in shown if "Still rebuilt" in s["screen"] and s["state"] == "done" and "rebuilt here" in s["kernel"]]
@@ -307,10 +369,15 @@ def chat_build(ctx, mock):
             problems.append(f"the page never showed the rebuilt kernel's screen with Rebuild and boot done: {shown[-1:]}")
         if not shown or shown[-1]["shown"] != "failed":
             problems.append(f"#rb_status after the compile error: {shown[-1:]}")
-        if failed.get("state") != "failed" or "error" not in (failed.get("errors") or ""):
-            problems.append(f"rebuild_and_boot of a compile error: {out[3][:500]}")
-        if '"files": []' not in out[4]:
-            problems.append(f"revert_edit: {out[4][:200]}")
+        if failed.get("state") != "failed" or "boot/hello.c:32:38: error: expected expression" not in (failed.get("errors") or ""):
+            problems.append(f"rebuild_and_boot of a compile error: {out[3][:900]}")
+        # A header the kit does not have: clang's message names it (not a bare "unreachable executed").
+        if header.get("state") != "failed" or "fatal error: 'linux/kernel.h' file not found" not in (header.get("errors") or "") or \
+                header.get("missing_headers") != ["linux/kernel.h (included by boot/hello.c)"] or "not in the build kit" not in \
+                header.get("note", ""):
+            problems.append(f"rebuild_and_boot with a header the kit lacks: {out[5][:900]}")
+        if '"files": []' not in out[6]:
+            problems.append(f"revert_edit: {out[6][:200]}")
         page.screenshot(path=str(ctx.shots / "chatbuild-1280-light.png"))
     except PlaywrightError as e:
         problems.append(f"stopped by an error: {str(e)[:300]}")
@@ -319,6 +386,50 @@ def chat_build(ctx, mock):
     if errors:
         problems.append(f"page errors: {errors[:3]}")
     return report("chatbuild", problems, r)
+
+
+TWO_SCRIPT = [
+    [("select_kernel", {"kernel": "minified-linux", "timeout": 300})],
+    [("edit_source", {"path": "init/main.c", "line": 1, "text": "#error broken one"}),
+     ("edit_source", {"path": "kernel/panic.c", "line": 1, "text": "#error broken two"})],
+    [("rebuild_and_boot", {"timeout": 900})],
+    [("revert_edit", {"path": "init/main.c"}), ("revert_edit", {"path": "kernel/panic.c"})],
+]
+
+
+def chat_build_two(ctx, mock):
+    """Two broken files of the minified Linux: one rebuild says both, each with clang's messages (a real session rebuilt 18
+    times, one file's errors each time)."""
+    problems, r, errors = [], {}, []
+    c, page = new_page(ctx, errors=errors)
+    try:
+        if not boot(ctx, page, problems, "1280"):
+            return report("chatbuild two", problems, r)
+        open_chat(page)
+        use_custom(page, mock.base + "/v1", "test-key-1", "mock-tools")
+        reqs, ended = run_script(page, mock, "two", TWO_SCRIPT, None, timeout=1500)
+        check_requests(reqs, "two", problems, len(TWO_SCRIPT))
+        out = [x[2] or "" for x in results(reqs[-1]["body"])] if reqs else []
+        r["results"] = [o[:160] for o in out]
+        try:
+            failed = json.loads(out[3])
+        except (ValueError, IndexError):
+            failed = {}
+        errs = failed.get("errors") or ""
+        if failed.get("state") != "failed" or "2 objects (init/main.o, kernel/panic.o)" not in failed.get("status", "") or \
+                "init/main.c:1:2: error: broken one" not in errs or "kernel/panic.c:1:2: error: broken two" not in errs:
+            problems.append(f"rebuild_and_boot of two broken files: {out[3:4]}")
+        if len(out) != 6 or '"files": []' not in out[5]:
+            problems.append(f"revert_edit: {out[4:]}")
+        page.click("#tab_source")
+        page.screenshot(path=str(ctx.shots / "chatbuild-two-1280-light.png"))
+    except PlaywrightError as e:
+        problems.append(f"stopped by an error: {str(e)[:300]}")
+    finally:
+        c.close()
+    if errors:
+        problems.append(f"page errors: {errors[:3]}")
+    return report("chatbuild two", problems, r)
 
 
 def run_cases(ctx, cases):
@@ -336,8 +447,8 @@ def run_cases(ctx, cases):
 
 
 def suite_chatpageapi(ctx):
-    return run_cases(ctx, [("chatpageapi", chat_api), ("chatpageapi phone", chat_api_phone)])
+    return run_cases(ctx, [("chatpageapi", chat_api), ("chatpageapi phone", chat_api_phone), ("chatpageapi keys", chat_keys)])
 
 
 def suite_chatbuild(ctx):
-    return run_cases(ctx, [("chatbuild", chat_build)])
+    return run_cases(ctx, [("chatbuild", chat_build), ("chatbuild two", chat_build_two)])

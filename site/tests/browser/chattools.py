@@ -19,7 +19,7 @@ request carried, and the conversation's lines:
 - errors: an unknown tool, arguments that are not JSON, no such element, a bad selector; a service or
   model without tool calling (Ollama's 400, OpenRouter's 404) says so; tools turned off (no tools in
   the request, no tool messages, a model calling tools anyway); Stop while a tool runs; the round
-  limit (16 by default; Settings' "no limit", kept in localStorage, runs a 20-round script to its end
+  limit (64 by default, 16 chosen; Settings' "no limit", kept in localStorage, runs a 20-round script to its end
   and Stop ends an endless one); the conversation still valid for the service after each; Clear
   removes the marks;
 - edges: the DOM tools' other paths (a disabled button, contenteditable, readonly, Enter sending a
@@ -422,12 +422,21 @@ def tools_errors(ctx, mock):
         q = posts(mock, n0)
         if not q or q[0].get("refused") or "You asked: after the stop" not in (last(page) or {}).get("text", ""):
             problems.append(f"the question after Stop: {q[:1]} {last(page, 'error')}")
-        # The round limit: 16 rounds, then the chat stops asking; the conversation stays valid.
+        # The round limit (64 by default, 16 chosen here): then the chat stops asking, the note names the calls not run;
+        # the conversation stays valid.
+        settings(page)
+        r["default rounds"] = page.input_value("#chat_rounds")
+        page.select_option("#chat_rounds", "16")
+        press(page, "#chat_done", False)
+        page.wait_for_selector("#chat_text", timeout=5000)
         reqs, ended = run_script(page, mock, "loop", [[("read_page", {"selector": "#tab_machine"})]] * 20, v1, timeout=90)
         note = (last(page, "note") or {}).get("text", "")
         tail = page.evaluate(TOOL_LINES)[-1]
         r["loop"] = [len(reqs), note, tail["out"]]
-        if len(reqs) != 16 or "Stopped after 16 rounds of tool calls" not in note or "not run: the chat stops after 16" not in tail["out"]:
+        if r["default rounds"] != "64":
+            problems.append(f"the default rounds: {r['default rounds']}")
+        if len(reqs) != 16 or "Stopped after 16 rounds of tool calls (not run: read_page)" not in note or \
+                "not run: the chat stops after 16" not in tail["out"]:
             problems.append(f"the round limit: {r['loop']}")
         n0 = len(mock.entries())
         ask(page, "after the limit")

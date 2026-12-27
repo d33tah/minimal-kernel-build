@@ -12,6 +12,7 @@
 // answer blocks that present draws are chatview.js's.
 
 import { PAGE_TOOLS, runPageTool, ToolError } from "./chatpage.js";
+import { STORE_KEY } from "./chatpresets.js";
 
 const str = (description) => ({ type: "string", description });
 const int = (description) => ({ type: "integer", description });
@@ -271,6 +272,53 @@ function valueText(v) {
 
 const AsyncFunction = (async () => {}).constructor;
 
+// The storage run_js's code sees as localStorage and sessionStorage: the
+// page's, without the chat's own entry (its API keys). Code that goes
+// around it (window.localStorage) still gets no key back to the model:
+// runTool hides the keys in every result.
+function keyless(st) {
+	const mine = (k) => String(k) === STORE_KEY;
+	const keys = () => Object.keys(st).filter((k) => !mine(k));
+	return {
+		getItem: (k) => (mine(k) ? null : st.getItem(k)),
+		setItem: (k, v) => {
+			if (mine(k))
+				throw new ToolError("the chat's settings are not for page code");
+			st.setItem(k, v);
+		},
+		removeItem: (k) => (mine(k) ? undefined : st.removeItem(k)),
+		key: (i) => keys()[i] ?? null,
+		get length() {
+			return keys().length;
+		},
+		clear: () => keys().forEach((k) => st.removeItem(k)),
+	};
+}
+
+// What one tool result may be at most (characters); more is cut, with a
+// note (one run_js result was 80 KB).
+const RESULT_MAX = 8000;
+const HIDDEN = "[an API key, hidden from the model]";
+
+// Text with every key in keys (8 characters or more) replaced, also as
+// JSON, URI, base64 or reversed text.
+function hideKeys(text, keys) {
+	let out = text;
+	for (const k of (keys || []).filter((x) => x && x.length >= 8)) {
+		const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(k)));
+		for (const f of [k, JSON.stringify(k).slice(1, -1), encodeURIComponent(k), [...k].reverse().join(""), b64, b64.replace(/=+$/, "")])
+			out = out.split(f).join(HIDDEN);
+	}
+	return out;
+}
+
+// A result as it goes to the model: keys hidden, then cut at RESULT_MAX.
+function guard(text, host) {
+	const t = hideKeys(text, host && host.secrets ? host.secrets() : []);
+	return t.length > RESULT_MAX ? t.slice(0, RESULT_MAX) + "\n... (cut: " + t.length + " characters in all; ask for less, e.g. a part or a " +
+		"line range)" : t;
+}
+
 async function runJs({ code }, host) {
 	const logs = [], kept = {};
 	for (const k of ["log", "info", "warn", "error"]) {
@@ -282,7 +330,8 @@ async function runJs({ code }, host) {
 	}
 	let out;
 	try {
-		out = "returned " + valueText(await new AsyncFunction("api", String(code))(host && host.api));
+		out = "returned " + valueText(await new AsyncFunction("api", "localStorage", "sessionStorage", String(code))(host && host.api,
+			keyless(globalThis.localStorage), keyless(globalThis.sessionStorage)));
 	} catch (e) {
 		out = "threw " + (e && e.name ? e.name + ": " + e.message + (e.stack ? "\n" + String(e.stack).split("\n").slice(1, 4).join("\n") :
 			"") : valueText(e));
@@ -370,12 +419,12 @@ async function runTool(call, host, signal) {
 	stop.catch(() => {}); // a Stop after the call ended rejects it with no one waiting
 	try {
 		const text = await Promise.race([fn ? fn(args, host) : runPageTool(call.name, args, host, signal), stop]);
-		return { ok: true, text: String(text) || "(nothing)" };
+		return { ok: true, text: guard(String(text) || "(nothing)", host) };
 	} catch (e) {
 		if (e && e.name === "AbortError")
 			throw e;
-		return { ok: false, text: "error: " + (e instanceof ToolError ? e.message : (e && e.name) + ": " + (e && e.message)) };
+		return { ok: false, text: guard("error: " + (e instanceof ToolError ? e.message : (e && e.name) + ": " + (e && e.message)), host) };
 	}
 }
 
-export { TOOLS, toolSpecs, runTool, unmark };
+export { TOOLS, toolSpecs, runTool, unmark, hideKeys, RESULT_MAX };

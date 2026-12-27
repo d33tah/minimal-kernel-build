@@ -13,7 +13,7 @@
 // Markdown, or HTML in a sandboxed frame (scripts run there, with no access
 // to the page: no allow-same-origin) whose height follows its content.
 
-import { PRESETS, ROUND_CHOICES, serviceOf } from "./chatpresets.js";
+import { PRESETS, ROUND_CHOICES, DEFAULT_ROUNDS, serviceOf } from "./chatpresets.js";
 import { mdRender } from "./chatmd.js";
 
 const argsText = (t) => {
@@ -146,7 +146,7 @@ function chatView(React, chat) {
 			h("label", null, "Tool rounds per question ",
 				h("select", { id: "chat_rounds", value: String(s.settings.rounds), disabled: !s.settings.tools,
 					onChange: (ev) => chat.setRounds(Number(ev.target.value)) },
-				ROUND_CHOICES.map((n) => h("option", { key: n, value: String(n) }, n ? String(n) + (n === ROUND_CHOICES[0] ? " (default)" : "") :
+				ROUND_CHOICES.map((n) => h("option", { key: n, value: String(n) }, n ? String(n) + (n === DEFAULT_ROUNDS ? " (default)" : "") :
 					"no limit: until the model answers without tools (Stop ends it)")))),
 			h("p", { id: "chat_note", className: "chatnoteline", role: "status" }, s.note),
 			h("p", { className: "chathelp" }, "The key is kept in this browser (localStorage), one per service, and is sent only to " +

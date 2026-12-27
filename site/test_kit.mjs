@@ -178,6 +178,24 @@ async function errors() {
   let e = null;
   try { await kit.kitBuild(fake, tk, src, {}); } catch (x) { e = x.message; }
   if (!e || !e.includes('no module mkpiggy')) fail('a step of a module the kit lacks: ' + e);
+  // Two edited objects that do not compile (compile "changed"): one error
+  // names both, with each one's messages (C2: the chat had to rebuild once
+  // per broken file).
+  const two = { format: 1, name: 't', dir: '/b', files: [['a.c', 'x', 1, 0], ['b.c', 'y', 1, 0]], products: [], modules: {}, steps: [],
+                objects: [{ out: 'a.o', argv: ['clang', '-c', '-o', 'a.o', 'a.c'], deps: [0] },
+                          { out: 'b.o', argv: ['clang', '-c', '-o', 'b.o', 'b.c'], deps: [1] }] };
+  fake.run = async (args) => ({ code: 1, stderr: args[args.length - 1] + ":1:1: error: broken", stdoutBytes: new Uint8Array(0), files: [] });
+  e = null;
+  try { await kit.kitBuild(fake, two, src, { compile: 'changed', edits: { 'a.c': 'x', 'b.c': 'y' } }); } catch (x) { e = x.message; }
+  if (!e || !e.startsWith('2 objects (a.o, b.o): the compiler exited with 1: ') || !e.includes('a.c:1:1: error: broken') ||
+      !e.includes('b.c:1:1: error: broken')) fail('two broken objects: ' + e);
+  // A wasm trap (clang.wasm on an #include it cannot find stops at
+  // "unreachable"): exit 134 and a stderr line that names it, not a throw.
+  const trapMod = new WebAssembly.Module(new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 5, 3, 1, 0, 1,
+    7, 0x13, 2, 6, 0x6d, 0x65, 0x6d, 0x6f, 0x72, 0x79, 2, 0, 6, 0x5f, 0x73, 0x74, 0x61, 0x72, 0x74, 0, 0, 10, 5, 1, 3, 0, 0, 0x0b]));
+  const tr = wasiRun(trapMod, new MemFS(), { args: ['clang'] });
+  if (tr.code !== 134 || tr.trap !== 'unreachable' || dec.decode(tr.stderr) !== 'clang stopped: wasm trap (unreachable)\n')
+    fail(`a trap: ${tr.code} ${tr.trap} ${JSON.stringify(dec.decode(tr.stderr))}`);
   console.log('kitBuild errors checked');
 }
 

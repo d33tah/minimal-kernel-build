@@ -12,9 +12,21 @@
 // tool, its arguments, then its result), and what it presents a block:
 // Markdown, or HTML in a sandboxed frame (scripts run there, with no access
 // to the page: no allow-same-origin) whose height follows its content.
+//
+// C2c: Settings is chatsettings.js's. Tool calls show in full, as one
+// line each (the rest folded), or not at all (a count under the answer),
+// as chosen there. Each answer ends with its tokens; under the
+// conversation the status line (what the chat waits for, the time, rounds
+// and tokens so far) and the conversation's total. A failed request's line
+// has Retry; messages sent while the model works are listed as queued
+// (each can be taken back). Send stays Send; Stop is its own button. The
+// panel is see-through (chat.css), more so with Peek or, with a pointer,
+// while the model's marks are on the page and the pointer is outside it.
 
-import { PRESETS, ROUND_CHOICES, DEFAULT_ROUNDS, serviceOf } from "./chatpresets.js";
+import { serviceOf } from "./chatpresets.js";
 import { mdRender } from "./chatmd.js";
+import { settingsView } from "./chatsettings.js";
+import { addUsage, usageText, statusText, statusPhase, ZERO } from "./chatusage.js";
 
 const argsText = (t) => {
 	try {
@@ -36,10 +48,40 @@ const frameDoc = (html) => "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><
 
 const STATUS = { waiting: "waiting...", running: "running..." };
 
+// The usage and the hidden tool calls of each question's last answer: for
+// each assistant message id that ends a question (the next message is a
+// question, or the log ends and nothing runs), the sum of its question's
+// requests and how many tool calls it made.
+function answerSums(log, busy) {
+	const out = new Map();
+	let u = ZERO, calls = 0, lastAnswer = null;
+	const close = () => {
+		if (lastAnswer !== null && u.requests)
+			out.set(lastAnswer, { usage: u, calls });
+		u = ZERO;
+		calls = 0;
+		lastAnswer = null;
+	};
+	for (const m of log) {
+		if (m.role === "user" && !m.injected)
+			close();
+		else if (m.role === "assistant") {
+			u = addUsage(u, m.usage);
+			if (m.content)
+				lastAnswer = m.id;
+		} else if (m.role === "tool")
+			calls++;
+	}
+	if (!busy)
+		close();
+	return out;
+}
+
 function chatView(React, chat) {
 	const h = React.createElement;
 	const { useSyncExternalStore, useLayoutEffect, useEffect, useRef, useState } = React;
 	const useChat = () => useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
+	const Settings = settingsView(React, chat);
 
 	function Frame({ html, title }) {
 		const ref = useRef(null), [height, setHeight] = useState(120);
@@ -55,29 +97,48 @@ function chatView(React, chat) {
 			"Presented by the model", style: { height: height + "px" } });
 	}
 
-	function Tool({ m }) {
-		return h("li", { className: "chatmsg chattool", "data-role": "tool", "data-tool": m.name, "data-status": m.status },
-			h("div", { className: "chattoolhead" }, h("b", null, "Tool: " + m.name), " ", h("code", null, argsText(m.args).slice(0, 400))),
-			h("pre", { className: "chattoolout" }, STATUS[m.status] || m.text));
+	function Tool({ m, mode }) {
+		const head = [h("b", { key: "b" }, "Tool: " + m.name), " ", h("code", { key: "c" }, argsText(m.args).slice(0, mode === "line" ? 80 : 400))];
+		const out = h("pre", { className: "chattoolout" }, STATUS[m.status] || m.text);
+		const li = { className: "chatmsg chattool", "data-role": "tool", "data-tool": m.name, "data-status": m.status, "data-mode": mode };
+		if (mode === "line")
+			return h("li", li, h("details", null, h("summary", { className: "chattoolhead" }, ...head, " ",
+				h("span", { className: "chattoolst" }, m.status === "ok" ? "\u2713" : m.status === "error" ? "failed" : STATUS[m.status])), out));
+		return h("li", li, h("div", { className: "chattoolhead" }, ...head), out);
 	}
 
-	function Message({ m, busy }) {
+	function Foot({ sum, mode }) {
+		if (!sum)
+			return null;
+		const bits = [(sum.usage.requests > 1 ? sum.usage.requests + " requests, " : "") + usageText(sum.usage)];
+		if (mode === "none" && sum.calls)
+			bits.push(sum.calls + (sum.calls === 1 ? " tool call" : " tool calls") + " (hidden: Settings shows them)");
+		return h("p", { className: "chatusage", "data-usage": JSON.stringify(sum.usage), title: sum.usage.estimate ?
+			"The service sent no counts: estimated at 4 characters a token" : "As the service counted them" }, bits.join(" \u00b7 "));
+	}
+
+	function Message({ m, busy, sum, mode, lastOne }) {
 		if (m.role === "user")
-			return h("li", { className: "chatmsg chatuser", "data-role": "user" }, m.content);
+			return h("li", { className: "chatmsg chatuser", "data-role": "user", "data-injected": m.injected ? "1" : null }, m.content,
+				m.injected ? h("span", { className: "chatinj" }, "sent while the model worked") : null);
 		if (m.role === "error")
-			return h("li", { className: "chatmsg chaterr", "data-role": "error", role: "alert" }, m.content);
+			return h("li", { className: "chatmsg chaterr", "data-role": "error", role: "alert" }, h("span", null, m.content),
+				lastOne && !busy ? h("span", { className: "chaterrbtns" },
+					h("button", { id: "chat_retry", type: "button", onClick: () => chat.retry() }, "Retry"),
+					m.setup ? h("button", { id: "chat_err_setup", type: "button", onClick: () => chat.showView("settings") }, "Settings") : null) :
+					null);
 		if (m.role === "note")
 			return h("li", { className: "chatmsg chatnote", "data-role": "note" }, m.content);
 		if (m.role === "tool")
-			return h(Tool, { m });
+			return mode === "none" ? null : h(Tool, { m, mode });
 		if (m.role === "present")
 			return h("li", { className: "chatmsg chatbot chatpresent", "data-role": "present" }, m.title ? h("h4", null, m.title) : null,
 				m.markdown ? mdRender(m.markdown, h) : null, m.html ? h(Frame, { html: m.html, title: m.title }) : null);
 		if (!m.content && m.calls && m.calls.length)
 			return null;
-		return h("li", { className: "chatmsg chatbot", "data-role": "assistant", "data-done": busy ? "0" : "1" },
+		return h("li", { className: "chatmsg chatbot", "data-role": "assistant", "data-done": busy && lastOne ? "0" : "1" },
 			m.content ? mdRender(m.content, h) : h("p", { className: "chatwait" }, "Waiting for the answer..."),
-			m.stopped ? h("p", { className: "chatstopped" }, "Stopped.") : null);
+			m.stopped ? h("p", { className: "chatstopped" }, "Stopped.") : null, h(Foot, { sum, mode }));
 	}
 
 	function Log() {
@@ -91,11 +152,36 @@ function chatView(React, chat) {
 			const el = ev.currentTarget;
 			atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
 		};
-		const last = s.log.length - 1;
+		const last = s.log.length - 1, sums = answerSums(s.log, s.busy), mode = s.settings.toolLog;
 		return h("ol", { id: "chat_log", className: "chatlog", ref, onScroll, "aria-live": "polite", "aria-label": "Conversation" },
-			s.log.length ? s.log.map((m, i) => h(Message, { key: m.id, m, busy: s.busy && i === last })) :
+			s.log.length || s.queue.length ? [...s.log.map((m, i) => h(Message, { key: m.id, m, busy: s.busy, sum: sums.get(m.id), mode,
+				lastOne: i === last })),
+			...s.queue.map((q) => h("li", { key: "q" + q.id, className: "chatmsg chatuser chatqueued", "data-role": "queued" }, q.content,
+				h("span", { className: "chatinj" }, "queued: goes to the model with its next request"),
+				h("button", { type: "button", className: "chatunq", "aria-label": "Take this message back", title: "Take it back",
+					onClick: () => chat.unqueue(q.id) }, "\u2715")))] :
 				h("li", { className: "chatmsg chatnote chatempty" }, "Ask about the kernel, the emulator or anything this page shows. " +
 					"The answer comes from the service picked in Settings."));
+	}
+
+	// The status line: the phase for screen readers (it changes now and
+	// then), the time and counts for the eye (every second).
+	function Status() {
+		const s = useChat(), [, tick] = useState(0);
+		useEffect(() => {
+			if (!s.run)
+				return undefined;
+			const t = setInterval(() => tick((n) => n + 1), 1000);
+			return () => clearInterval(t);
+		}, [!!s.run]);
+		const total = s.log.reduce((u, m) => addUsage(u, m.usage), ZERO);
+		return h("div", { className: "chatfoot" },
+			s.run ? h("p", { id: "chat_status", className: "chatstatus", "data-phase": s.run.phase },
+				h("span", { className: "chatspin", "aria-hidden": "true" }),
+				h("span", { className: "chatsr", role: "status" }, statusPhase(s.run)),
+				h("span", { "aria-hidden": "true" }, statusText(s.run, Date.now()))) : null,
+			total.requests ? h("p", { id: "chat_usage", className: "chattotal", "data-usage": JSON.stringify(total) },
+				"Conversation: " + usageText(total)) : null);
 	}
 
 	function Composer() {
@@ -107,51 +193,17 @@ function chatView(React, chat) {
 		const onKey = (ev) => {
 			if (ev.key === "Enter" && !ev.shiftKey && !ev.nativeEvent.isComposing) {
 				ev.preventDefault();
-				if (!s.busy)
-					send();
+				send();
 			}
 		};
-		return h("form", { className: "chatform", onSubmit: (ev) => { ev.preventDefault(); if (s.busy) chat.stop(); else send(); } },
-			h("textarea", { id: "chat_text", ref, rows: 2, placeholder: "Ask something (Enter sends, Shift+Enter: new line)",
-				"aria-label": "Message", onKeyDown: onKey, defaultValue: chat.draft, onInput: (ev) => { chat.draft = ev.target.value; } }),
-			h("button", { id: "chat_send", type: "submit", className: s.busy ? "chatstop" : "chatgo" }, s.busy ? "Stop" : "Send"));
-	}
-
-	function Settings() {
-		const s = useChat(), svc = serviceOf(s.settings), custom = svc.preset.id === "custom";
-		const field = (name) => (ev) => chat.setField(name, ev.target.value);
-		const models = s.models.preset === svc.preset.id ? s.models.ids : [];
-		return h("form", { className: "chatsettings", noValidate: true, onSubmit: (ev) => { ev.preventDefault(); chat.showView("log"); } },
-			h("label", null, "Service ",
-				h("select", { id: "chat_preset", value: svc.preset.id, onChange: (ev) => chat.setPreset(ev.target.value) },
-					PRESETS.map((p) => h("option", { key: p.id, value: p.id }, p.name)))),
-			h("label", null, "Address (OpenAI-compatible API) ",
-				h("input", { id: "chat_url", type: "url", inputMode: "url", value: svc.typed, readOnly: !custom, autoComplete: "off",
-					spellCheck: false, placeholder: custom ? "https://host/v1" : "", onChange: field("url") })),
-			h("label", null, "API key ",
-				h("span", { className: "chatrow" },
-					h("input", { id: "chat_key", type: "password", value: svc.key, autoComplete: "off", spellCheck: false,
-						placeholder: custom ? "none, or the server's key" : "your " + svc.preset.name + " key", onChange: field("key") }),
-					h("button", { id: "chat_forget", type: "button", disabled: !svc.key, onClick: () => chat.forgetKey() }, "Forget key"))),
-			h("label", null, "Model ",
-				h("span", { className: "chatrow" },
-					h("input", { id: "chat_model", list: "chat_models", value: svc.model, autoComplete: "off", spellCheck: false,
-						autoCapitalize: "none", placeholder: "a model id", onChange: field("model") }),
-					h("button", { id: "chat_load", type: "button", disabled: !svc.url || s.models.loading, onClick: () => chat.loadModels() },
-						s.models.loading ? "Loading..." : "Load models"))),
-			h("datalist", { id: "chat_models" }, models.map((id) => h("option", { key: id, value: id }))),
-			h("label", { className: "chatcheck" }, h("input", { id: "chat_tools", type: "checkbox", checked: s.settings.tools,
-				onChange: (ev) => chat.setTools(ev.target.checked) }), " Let the model use this page: read it, click, type, run " +
-				"JavaScript, and show its answers in it (needs a model with tool calling)"),
-			h("label", null, "Tool rounds per question ",
-				h("select", { id: "chat_rounds", value: String(s.settings.rounds), disabled: !s.settings.tools,
-					onChange: (ev) => chat.setRounds(Number(ev.target.value)) },
-				ROUND_CHOICES.map((n) => h("option", { key: n, value: String(n) }, n ? String(n) + (n === DEFAULT_ROUNDS ? " (default)" : "") :
-					"no limit: until the model answers without tools (Stop ends it)")))),
-			h("p", { id: "chat_note", className: "chatnoteline", role: "status" }, s.note),
-			h("p", { className: "chathelp" }, "The key is kept in this browser (localStorage), one per service, and is sent only to " +
-				"the address above. The conversation, and what the model reads of this page, goes to that service too."),
-			h("button", { id: "chat_done", type: "submit" }, "Done"));
+		return h("form", { className: "chatform", onSubmit: (ev) => { ev.preventDefault(); send(); } },
+			h("textarea", { id: "chat_text", ref, rows: 2, placeholder: s.busy ? "Add a message: it goes in with the next request" :
+				"Ask something (Enter sends, Shift+Enter: new line)", "aria-label": "Message", onKeyDown: onKey, defaultValue: chat.draft,
+			onInput: (ev) => { chat.draft = ev.target.value; } }),
+			h("span", { className: "chatbtns" },
+				h("button", { id: "chat_send", type: "submit", className: "chatgo", title: s.busy ? "Queue the message: the model gets it " +
+					"with its next request, without stopping" : "Send" }, s.busy ? "Queue" : "Send"),
+				s.busy ? h("button", { id: "chat_stop", type: "button", className: "chatstop", onClick: () => chat.stop() }, "Stop") : null));
 	}
 
 	function Panel() {
@@ -159,25 +211,32 @@ function chatView(React, chat) {
 		const onKey = (ev) => {
 			if (ev.key === "Escape") {
 				ev.preventDefault();
-				chat.close(true);
+				if (settings)
+					chat.showView("log");
+				else
+					chat.close(true);
 			}
 		};
 		return h("section", { id: "chat_panel", className: "chatpanel", role: "dialog", "aria-label": "AI chat", hidden: !s.open,
-			"data-view": s.view, "data-busy": s.busy ? "1" : "0", onKeyDown: onKey },
+			"data-view": s.view, "data-busy": s.busy ? "1" : "0", "data-peek": s.peek ? "1" : s.marked ? "auto" : "0", onKeyDown: onKey },
 		h("header", { className: "chathead" },
 			h("b", { className: "chattitle" }, settings ? "AI chat: settings" : "AI chat"),
 			h("span", { id: "chat_service", className: "chatsvc" }, svc.preset.name + (svc.model ? ": " + svc.model : "")),
 			h("span", { className: "chattools" },
 				settings ? null : h("button", { id: "chat_clear", type: "button", onClick: () => chat.clear(), disabled: !s.log.length },
 					"Clear"),
+				settings ? null : h("button", { id: "chat_trace", type: "button", onClick: () => chat.trace(), disabled: !s.log.length,
+					title: "Download the conversation as JSON: messages, tool calls and results, times, tokens (never the API key)" }, "Trace"),
+				h("button", { id: "chat_peek", type: "button", "aria-pressed": s.peek ? "true" : "false", onClick: () => chat.peek(),
+					title: "See the page through the chat" }, "Peek"),
 				h("button", { id: "chat_setup", type: "button", "aria-pressed": settings ? "true" : "false",
 					onClick: () => chat.showView(settings ? "log" : "settings") }, "Settings"),
 				h("button", { id: "chat_close", type: "button", "aria-label": "Close the chat", title: "Close the chat (Esc)",
 					onClick: () => chat.close(true) }, "\u2715"))),
-		settings ? h(Settings) : h(React.Fragment, null, h(Log), h(Composer)));
+		settings ? h(Settings) : h(React.Fragment, null, h(Log), h(Status), h(Composer)));
 	}
 
 	return Panel;
 }
 
-export { chatView };
+export { chatView, answerSums };

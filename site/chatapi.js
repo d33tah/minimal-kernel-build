@@ -15,8 +15,16 @@
 // (OpenAI: by index, the arguments a few characters at a time) or whole
 // (Gemini: each call in one piece, without an index), and are put together
 // here.
+//
+// C2c: a streamed request asks for the token counts (stream_options
+// include_usage); a service that refuses that field (a 400 or 422 naming
+// it) is asked again without it, and not asked with it again while the
+// page is open. The answer carries the counts the service sent, or an
+// estimate (chatusage.js). transient() says which errors are worth sending
+// again as they are.
 
 import { whyNoAnswer } from "./chatnet.js";
+import { usageOf, estimate } from "./chatusage.js";
 
 class ChatError extends Error {
 	constructor(message, kind, status = 0) {
@@ -124,7 +132,8 @@ async function listModels(svc, { fetchImpl = fetch, signal, net } = {}) {
 // are cut on \n (a \r before it dropped); "data: [DONE]" ends it; a data line
 // with an error object throws; lines that are not data (comments, event:),
 // data that is not JSON and events without a choice are skipped.
-async function* sseChoices(stream, svc) {
+// onUsage(usage) gets the token counts of an event that has them.
+async function* sseChoices(stream, svc, onUsage = null) {
 	const reader = stream.getReader(), dec = new TextDecoder();
 	let buf = "";
 	try {
@@ -148,6 +157,9 @@ async function* sseChoices(stream, svc) {
 				}
 				if (j && j.error)
 					throw new ChatError(svc.preset.name + " stopped the answer with an error: " + (reasonOf(j) || "no reason given"), "stream");
+				const u = onUsage && usageOf(j);
+				if (u)
+					onUsage(u);
 				const c = j && Array.isArray(j.choices) && j.choices[0];
 				if (c && typeof c === "object")
 					yield c;
@@ -199,18 +211,34 @@ let callSeq = 0;
 const finishCalls = (calls) => calls.filter((c) => c.name).map((c) => ({ id: c.id || "call_page_" + ++callSeq, name: c.name,
 	args: c.args }));
 
+// The addresses that refused stream_options (while the page is open).
+const plainStream = new Set();
+
 // Send the conversation, with tools (OpenAI's "tools" list) when given;
 // onDelta(text) gets each piece of the answer's text as it comes (a service
 // that does not stream gives it all at once). Resolves with { content,
-// calls: [{ id, name, args }] }; throws a ChatError, or an AbortError after
-// signal's abort (the text so far went to onDelta).
+// calls: [{ id, name, args }], usage: { prompt, completion, estimate } };
+// throws a ChatError, or an AbortError after signal's abort (the text so
+// far went to onDelta).
 async function streamChat(svc, messages, { fetchImpl = fetch, signal, onDelta = () => {}, tools = null, net } = {}) {
 	const body = { model: svc.model, messages, stream: true };
 	if (tools && tools.length)
 		body.tools = tools;
-	const r = await call(svc, "/chat/completions", { method: "POST", headers: headersFor(svc, true), signal,
-		body: JSON.stringify(body) }, fetchImpl, net, !!body.tools);
-	let content = "";
+	const send = (b) => call(svc, "/chat/completions", { method: "POST", headers: headersFor(svc, true), signal,
+		body: JSON.stringify(b) }, fetchImpl, net, !!b.tools);
+	let r;
+	if (plainStream.has(svc.url))
+		r = await send(body);
+	else
+		try {
+			r = await send({ ...body, stream_options: { include_usage: true } });
+		} catch (e) {
+			if (!(e instanceof ChatError) || (e.status !== 400 && e.status !== 422) || !/stream_options|include_usage/i.test(e.message))
+				throw e;
+			plainStream.add(svc.url);
+			r = await send(body);
+		}
+	let content = "", usage = null;
 	const calls = [];
 	const take = (c) => {
 		const m = (c.delta && typeof c.delta === "object" ? c.delta : c.message) || {};
@@ -226,13 +254,22 @@ async function streamChat(svc, messages, { fetchImpl = fetch, signal, onDelta = 
 		const c = j && Array.isArray(j.choices) && j.choices[0];
 		if (c && typeof c === "object")
 			take(c);
+		usage = usageOf(j);
 	} else
-		for await (const c of sseChoices(r.body, svc))
+		for await (const c of sseChoices(r.body, svc, (u) => { usage = u; }))
 			take(c);
 	const done = finishCalls(calls);
 	if (!content && !done.length)
 		throw new ChatError(svc.preset.name + " sent an empty answer. Try another model.", "empty");
-	return { content, calls: done };
+	return { content, calls: done, usage: usage ? { ...usage, estimate: false } : estimate(messages, body.tools, content, done) };
 }
 
-export { ChatError, headersFor, reasonOf, httpError, listModels, sseChoices, mergeCalls, streamChat };
+// Whether sending the same request again may well work: no answer the page
+// could read, a stream that broke, a server error (5xx) or 408. Not: the
+// key, access, the address or model, no tools, or a 429 (too many or no
+// credit: sending again at once does not help).
+function transient(e) {
+	return !!e && (e.kind === "network" || e.kind === "stream" || (e.kind === "http" && (e.status >= 500 || e.status === 408)));
+}
+
+export { ChatError, headersFor, reasonOf, httpError, listModels, sseChoices, mergeCalls, streamChat, transient, plainStream };

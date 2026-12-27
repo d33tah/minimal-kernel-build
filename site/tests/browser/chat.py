@@ -17,7 +17,7 @@ mock server and the browser saw:
   fills the model list (sorted, Gemini's models/ prefix dropped); Forget
   key removes the key from the field and from localStorage;
 - stream (1280 light and 390 dark): an answer arrives in pieces (seen part
-  way, Send turned into Stop) and ends rendered as Markdown (bold, code,
+  way, Send turned into Queue beside a Stop button) and ends rendered as Markdown (bold, code,
   list, code block, table), the request had the key, the model, stream:
   true, the system message and the earlier messages; Stop ends a slow
   answer (its text kept, "Stopped.", the server saw the connection close)
@@ -45,13 +45,16 @@ PRESET_NAMES = ["OpenRouter", "Refuseless", "OpenAI", "Anthropic", "Gemini (Open
 CHAT_JS = """() => { const p = document.getElementById('chat_panel'), b = document.getElementById('chat_open');
   const t = document.getElementById('runbadge_toggle'), rect = (e) => { const r = e.getBoundingClientRect();
     return [r.left, r.top, r.right, r.bottom].map((v) => Math.round(v)); };
+  // An answer's text without its token line (C2c), which chatux reads on its own.
+  const text = (m) => { const t = m.innerText.trim(), u = m.querySelector(':scope > .chatusage');
+    return u && t.endsWith(u.innerText.trim()) ? t.slice(0, t.length - u.innerText.trim().length).trim() : t; };
   const msgs = p ? [...p.querySelectorAll('.chatmsg[data-role]')].map((m) => ({ role: m.dataset.role, done: m.dataset.done || '',
-    text: m.innerText.trim(), html: m.innerHTML })) : [];
+    text: text(m), html: m.innerHTML })) : [];
   const on = (e) => !!e && e.getClientRects().length > 0;
-  const send = document.getElementById('chat_send');
+  const send = document.getElementById('chat_send'), stop = document.getElementById('chat_stop');
   const res = performance.getEntriesByType('resource').map((e) => e.name.split('?')[0].split('/').pop());
   return { loaded: res.filter((n) => /^chat|^store\\.js$/.test(n)), open: on(p), view: p ? p.dataset.view : '', busy: p ? p.dataset.busy : '',
-    msgs, send: send ? send.textContent : '', button: rect(b), toggle: rect(t), panel: on(p) ? rect(p) : null,
+    msgs, send: send ? send.textContent : '', stop: stop ? stop.textContent : '', button: rect(b), toggle: rect(t), panel: on(p) ? rect(p) : null,
     expanded: b.getAttribute('aria-expanded'), state: b.dataset.state || '', title: b.title, vw: innerWidth, vh: innerHeight,
     hscroll: document.documentElement.scrollWidth > innerWidth + 1, focus: document.activeElement ? document.activeElement.id : '',
     note: (document.getElementById('chat_note') || {}).textContent || '',
@@ -286,8 +289,8 @@ def chat_settings(ctx, mock):
         page.fill("#chat_url", v1 + "/")
         page.fill("#chat_key", "test-key-1")
         page.click("#chat_load")
-        wait_for(lambda: page.locator("#chat_models option").count() == len(MODELS), 10)
-        opts = page.eval_on_selector_all("#chat_models option", "os => os.map((o) => o.value)")
+        wait_for(lambda: page.locator("#chat_models [role=option]").count() == len(MODELS), 10)
+        opts = page.eval_on_selector_all("#chat_models [role=option]", "os => os.map((o) => o.dataset.value)")
         r["models"] = [opts, chat_state(page)["note"]]
         if opts != ["mock-gem", "mock-large", "mock-small"] or "3 models" not in r["models"][1]:
             problems.append(f"Load models: {r['models']}")
@@ -296,7 +299,7 @@ def chat_settings(ctx, mock):
             problems.append(f"/models was not asked with the Custom URL's key: {got[-1:]}")
         page.fill("#chat_model", "mock-large")
         page.select_option("#chat_preset", "groq")
-        if page.locator("#chat_models option").count():
+        if page.locator("#chat_models [role=option]").count():
             problems.append("Groq shows the Custom URL's model list")
         page.select_option("#chat_preset", "openrouter")
         if page.input_value("#chat_key") != "or-key-123":
@@ -372,8 +375,8 @@ def chat_stream(ctx, mock, phone, scheme):
         ask(page, "What is **v86**?", phone)
         part = wait_for(lambda: (last(page) or {}).get("text", "").startswith("Here is"), 10, step=0.05)
         st = chat_state(page)
-        r["part"] = [st["busy"], st["send"], (last(page) or {}).get("text", "")[:60]]
-        if not part or st["busy"] != "1" or st["send"] != "Stop" or "You asked" in r["part"][2]:
+        r["part"] = [st["busy"], st["send"], st["stop"], (last(page) or {}).get("text", "")[:60]]
+        if not part or st["busy"] != "1" or st["send"] != "Queue" or st["stop"] != "Stop" or "You asked" in r["part"][3]:
             problems.append(f"{tag}: no answer seen part way while it streams: {r['part']}")
         shot("streaming")
         if not done(page):
@@ -413,7 +416,7 @@ def chat_stream(ctx, mock, phone, scheme):
         n1 = len(mock.entries())
         ask(page, "slow please", phone)
         wait_for(lambda: "piece 2." in (last(page) or {}).get("text", ""), 10, step=0.05)
-        press(page, "#chat_send", phone)
+        press(page, "#chat_stop", phone)
         t0 = time.monotonic()
         stopped = wait_for(lambda: chat_state(page)["busy"] == "0", 5, step=0.05)
         a = last(page)
@@ -423,13 +426,13 @@ def chat_stream(ctx, mock, phone, scheme):
         slow = [e for e in mock.entries()[n1:] if e["method"] == "POST"]
         if not wait_for(lambda: any("aborted" in e for e in mock.entries()[n1:] if e["method"] == "POST"), 5):
             problems.append(f"{tag}: the server did not see the stopped answer's connection close: {slow}")
-        if chat_state(page)["send"] != "Send":
-            problems.append(f"{tag}: after Stop the button says {chat_state(page)['send']!r}")
+        if chat_state(page)["send"] != "Send" or chat_state(page)["stop"]:
+            problems.append(f"{tag}: after Stop the buttons say {chat_state(page)['send']!r} {chat_state(page)['stop']!r}")
         shot("stopped")
         # Stop before the answer starts.
         ask(page, "hold on", phone)
         time.sleep(0.5)
-        press(page, "#chat_send", phone)
+        press(page, "#chat_stop", phone)
         wait_for(lambda: chat_state(page)["busy"] == "0", 5)
         notes = [m["text"] for m in chat_state(page)["msgs"] if m["role"] == "note"]
         if not notes or notes[-1] != "Stopped before an answer came.":

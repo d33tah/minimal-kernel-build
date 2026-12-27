@@ -325,7 +325,7 @@ def unlimited(page, mock, v1, problems, r):
     n0 = len(mock.entries())
     ask(page, "script:endless")
     wait_for(lambda: len(posts(mock, n0)) >= 25, 60)
-    press(page, "#chat_send", False)
+    press(page, "#chat_stop", False)
     stopped = wait_for(lambda: chat_state(page)["busy"] == "0", 3)
     n1 = len(posts(mock, n0))
     time.sleep(2)
@@ -405,7 +405,7 @@ def tools_errors(ctx, mock):
         n0 = len(mock.entries())
         ask(page, "script:wait")
         wait_for(lambda: any(x["status"] == "running" for x in page.evaluate(TOOL_LINES)), 10)
-        press(page, "#chat_send", False)
+        press(page, "#chat_stop", False)
         stopped = wait_for(lambda: chat_state(page)["busy"] == "0", 3)
         lines = page.evaluate(TOOL_LINES)[-2:]
         r["stop"] = [stopped, [x["status"] + ": " + x["out"][:40] for x in lines], (last(page, "note") or {}).get("text")]

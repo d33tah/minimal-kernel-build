@@ -28,6 +28,13 @@ assistant tool calls after it); after the last round the answer is the text
 calls come, as the services send them (TOOL_VARIANTS): /v1 OpenAI's way,
 /anthropic/v1, /gemini/v1, /zeroidx/v1, /json/v1; /notools/v1 and
 /notools404/v1 refuse a request with tools as Ollama and OpenRouter do.
+Token counts (C2c, suite chatux): a request with stream_options.include_usage
+gets a last event with usage and no choice (usage() below: prompt 1000 + 10
+per message, completion 7 per piece, 20 for a round of tool calls), unless
+its path starts /nousage/ (a service that never counts); /strict/v1 refuses
+a request with stream_options (a 400 naming it, as some services do).
+"brief" streams 12 pieces 0.25 s apart.
+
 Every request with tools or tool messages is checked (check_tools) the way
 the services are known to refuse them, and refused with a 400 that says
 why, so the chat shows it.
@@ -103,6 +110,15 @@ MODELS = ["mock-small", "mock-large", "models/mock-gem"]
 REPLY = ("Here is **bold** and `code`.\n\n- first item\n- second item\n\n```c\nint main(void) { return 0; }\n```\n\n"
          "| Name | Value |\n|---|---|\n| eax | 0x1 |\n\n### A heading\n\n> a quote\n\n---\n\n1. one\n   continued\n2. two\n\n"
          "~~old~~ *new* [the docs](https://example.com/doc) https://example.org/x [no](javascript:alert(1))\n\n")
+def usage(body, msgs, completion):
+    """The usage event the request asked for (stream_options.include_usage), or None."""
+    if not ((body or {}).get("stream_options") or {}).get("include_usage"):
+        return None
+    p = 1000 + 10 * len(msgs)
+    return {"id": "x", "object": "chat.completion.chunk", "choices": [],
+            "usage": {"prompt_tokens": p, "completion_tokens": completion, "total_tokens": p + completion}}
+
+
 ALLOW_HEADERS = "authorization, content-type, x-api-key, anthropic-version, anthropic-dangerous-direct-browser-access"
 
 
@@ -205,13 +221,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.json(400, {"error": {"message": "registry.ollama.ai/library/tiny:1b does not support tools"}})
         if body and body.get("tools") and variant == "notools404":
             return self.json(404, {"error": {"message": "No endpoints found that support tool use.", "code": 404}})
+        if self.path.startswith("/strict/") and body and "stream_options" in body:
+            return self.json(400, {"error": {"message": "Unrecognized request argument supplied: stream_options"}})
+        if self.path.startswith("/nousage/") and body:
+            body.pop("stream_options", None)
         why = check_tools(variant, body or {})
         if why:
             self.server.mark(i, refused=why)
             return self.json(400, {"error": {"message": why}})
         script = re.search(r"script:(\w+)", q)
         if script and script.group(1) in self.server.scripts:
-            return self.play(i, variant, script.group(1), msgs)
+            return self.play(i, variant, script.group(1), msgs, body)
         if "forbid" in q:
             return self.json(403, {"error": {"message": "Blocked by the edge"}})
         if "gone" in q:
@@ -237,6 +257,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if "slow" in q:
             pieces = [f"piece {k}. " for k in range(240)]
             gap = 0.25
+        elif "brief" in q:
+            pieces = [f"bit {k}. " for k in range(12)]
+            gap = 0.25
         elif "empty" in q:
             pieces, gap = [], 0
         elif "fail" in q or "nodone" in q:
@@ -255,6 +278,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 time.sleep(gap)
             if "fail" in q:
                 self.wfile.write(b'data: {"error": {"message": "overloaded"}}\n\n')
+            u = usage(body, msgs, 7 * len(pieces))
+            if u and "fail" not in q:
+                self.wfile.write(b"data: " + json.dumps(u).encode() + b"\n\n")
             if "nodone" not in q:
                 self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
@@ -263,7 +289,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.server.mark(i, aborted=time.monotonic())
         self.close_connection = True
 
-    def play(self, i, variant, name, msgs):
+    def play(self, i, variant, name, msgs, body=None):
         """One round of a tool script, sent the way the variant's service sends tool calls."""
         last_user = max(k for k, m in enumerate(msgs) if m.get("role") == "user")
         k = sum(1 for m in msgs[last_user:] if m.get("role") == "assistant" and m.get("tool_calls"))
@@ -272,7 +298,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if k >= len(rounds):
             events = [{"choices": [{"index": 0, "delta": {"content": f"Script {name} done after {k} rounds."}}]},
                       {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}]
-            return self.events(i, events)
+            return self.events(i, events + [e for e in [usage(body, msgs, 7)] if e])
         calls = [(t, a if isinstance(a, str) else json.dumps(a)) for t, a in rounds[k]]
         ids = [f"{variant}_{k}_{n}" for n in range(len(calls))]
         if variant == "json":
@@ -295,7 +321,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 for p in range(0, len(a), step):
                     events.append(ev({"tool_calls": [{"index": n, "function": {"arguments": a[p:p + step]}}]}))
         events.append(ev({}, "stop" if variant == "gemini" else "tool_calls"))
-        return self.events(i, events)
+        return self.events(i, events + [e for e in [usage(body, msgs, 20)] if e])
 
     def events(self, i, events):
         try:

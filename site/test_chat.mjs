@@ -37,8 +37,8 @@ assert.equal(cleanUrl("https://h/v1///"), "https://h/v1");
 assert.equal(cleanUrl(null), "");
 
 const fresh = loadSettings(new Mem());
-assert.deepEqual(fresh, { preset: "openrouter", tools: true, rounds: 64, services: {} },
-	"nothing kept: OpenRouter, no service, tools on, 64 rounds");
+assert.deepEqual(fresh, { preset: "openrouter", tools: true, rounds: 64, toolLog: "all", services: {} },
+	"nothing kept: OpenRouter, no service, tools on, 64 rounds, every tool call shown");
 const roundsOf = (v) => loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ rounds: v, services: {} }) })).rounds;
 assert.deepEqual([roundsOf(0), roundsOf(64), roundsOf(7), roundsOf("0"), roundsOf(null), roundsOf(-1)], [0, 64, 64, 64, 64, 64],
 	"rounds: one of the choices (0: no limit), else 64");
@@ -166,11 +166,12 @@ await assert.rejects(listModels(groq, { fetchImpl: fake(badBody) }), /\(502\)/, 
 const got = [];
 f = fake(new Response(stream([ev("Hi"), ev(" there"), "data: [DONE]\n\n"]), { headers: { "content-type": "text/event-stream; charset=utf-8" } }));
 assert.deepEqual(await streamChat(groq, [{ role: "user", content: "q" }], { fetchImpl: f, onDelta: (t) => got.push(t) }),
-	{ content: "Hi there", calls: [] });
+	{ content: "Hi there", calls: [], usage: { prompt: 8, completion: 2, estimate: true } }, "no counts sent: an estimate (C2c)");
 assert.deepEqual(got, ["Hi", " there"]);
 assert.equal(f.calls[0].url, "https://api.groq.com/openai/v1/chat/completions");
 assert.equal(f.calls[0].init.method, "POST");
-assert.deepEqual(JSON.parse(f.calls[0].init.body), { model: "llama", messages: [{ role: "user", content: "q" }], stream: true });
+assert.deepEqual(JSON.parse(f.calls[0].init.body), { model: "llama", messages: [{ role: "user", content: "q" }], stream: true,
+	stream_options: { include_usage: true } });
 assert.equal(f.calls[0].init.headers["Content-Type"], "application/json");
 got.length = 0;
 assert.equal((await streamChat(groq, [], { fetchImpl: fake(json(200, { choices: [{ message: { content: "whole" } }] })),

@@ -15,12 +15,26 @@
 // result, and the results go back in the next request, until an answer
 // calls none (at most the rounds chosen in Settings, MAX_ROUNDS unless
 // chosen; or no limit), Stop, or an error.
+//
+// C2c (the operator's requests): the chat button shows that the chat
+// works (also with the panel closed); the status line under the
+// conversation says what it waits for, for how long, the rounds and the
+// tokens so far; each answer says its tokens and the conversation its
+// total; a request that fails in a way that may pass (chatapi.js
+// transient) is sent once more by itself, then the error stays in the
+// conversation with Retry (the view never switches to Settings; a service
+// that answered before in this page is not blamed for its network); a
+// message sent while the model works waits in a queue and goes with the
+// next request (after the tool results of the round that runs, without
+// stopping it), or starts the next question when the answer came first;
+// Download trace saves the conversation as JSON without the key.
 
-import { loadSettings, saveSettings, serviceOf, withService, missing } from "./chatpresets.js";
-import { listModels, streamChat } from "./chatapi.js";
+import { loadSettings, saveSettings, serviceOf, withService, missing, TOOL_LOG_CHOICES } from "./chatpresets.js";
+import { listModels, streamChat, transient } from "./chatapi.js";
 import { toolSpecs, runTool, unmark } from "./chattools.js";
 import { chatView } from "./chatview.js";
 import { makePageApi } from "./pageapi.js";
+import { traceOf, downloadTrace } from "./chattrace.js";
 
 const SYSTEM = "You are the assistant of the web page \"Kernel in the browser\". The page boots a Linux kernel (a minified " +
 	"Linux, Debian's 6.1 kernel) or a tiny hello kernel in v86, an x86 emulator compiled to WebAssembly, and lets the user " +
@@ -48,8 +62,8 @@ const HISTORY = 40;
 const GO_ON = /^\s*(please\s+)?(go on|continue|keep going|carry on|proceed|resume|next|ok(ay)?|yes|dalej|kontynuuj|rób dalej|jedź dalej|tak)\W*$/i;
 // Rounds of tool calls per question before the chat stops asking.
 const MAX_ROUNDS = 64;
-
-let chat = null;
+// The wait before a failed request is sent once more by itself (ms).
+const RETRY_WAIT = 2000;
 
 // The conversation as the API takes it: earlier questions (the last
 // HISTORY messages, from a question on) and the last question with all its
@@ -91,30 +105,54 @@ function apiMessages(log, tools) {
 	return [...earlier, ...now];
 }
 
+let chat = null;
+
+// A wait of ms that an abort of signal ends (with an AbortError).
+const pause = (ms, signal) => new Promise((resolve, reject) => {
+	const t = setTimeout(resolve, ms);
+	signal.addEventListener("abort", () => {
+		clearTimeout(t);
+		reject(new DOMException("stopped", "AbortError"));
+	}, { once: true });
+});
+
 function makeChat(host) {
-	const { React, createRoot, flushSync, Store, root, button, storage = localStorage, fetchImpl } = host;
+	const { React, createRoot, flushSync, Store, root, button, storage = localStorage, fetchImpl, now = () => Date.now() } = host;
 	if (host.page && !host.api)
 		host.api = makePageApi(host.page);
 	// The API keys (kept and in the settings now): never in what a tool
-	// returns to the model (chattools.js runTool).
+	// returns to the model (chattools.js runTool), nor in a trace.
 	host.secrets = () => [...Object.values(loadSettings(storage).services), ...Object.values(store.get("settings").services)].map((s) => s.key);
-	const store = new Store({ open: false, view: "log", settings: loadSettings(storage), log: [], busy: false,
-		models: { preset: "", ids: [], loading: false }, note: "" });
+	const store = new Store({ open: false, view: "log", settings: loadSettings(storage), kept: true, log: [], queue: [], busy: false,
+		run: null, marked: false, peek: false, models: { preset: "", ids: [], loading: false }, note: "" });
 	let nextId = 1, abort = null, modelsAbort = null;
+	// The addresses that answered in this page: a failure there is a
+	// temporary one, not a wrong address or a network the service refuses.
+	const worked = new Set();
 	const set = (k, v) => flushSync(() => store.set(k, v));
 	const svc = () => serviceOf(store.get("settings"));
 	const push = (m) => {
-		const msg = { id: nextId++, ...m };
+		const msg = { id: nextId++, t: now(), ...m };
 		set("log", [...store.get("log"), msg]);
 		return msg.id;
 	};
 	const change = (id, fields) => set("log", store.get("log").map((m) => (m.id === id ? { ...m, ...fields } : m)));
 	const drop = (id) => set("log", store.get("log").filter((m) => m.id !== id));
+	const run = (fields) => set("run", { ...store.get("run"), ...fields });
+	// Busy: the panel's Send/Stop, and the chat button (seen with the panel closed too).
+	const busy = (on) => {
+		set("busy", on);
+		button.dataset.busy = on ? "1" : "0";
+		button.setAttribute("aria-busy", on ? "true" : "false");
+		button.setAttribute("aria-label", on ? "AI chat (working on an answer)" : "AI chat");
+	};
 	// New settings, kept in localStorage; the note says what happened (or
 	// that this browser does not let the page keep them).
 	const keep = (settings, note) => {
 		set("settings", settings);
-		set("note", saveSettings(storage, settings) ? note() :
+		const ok = saveSettings(storage, settings);
+		set("kept", ok);
+		set("note", ok ? note() :
 			"This browser does not let the page keep the settings (or forget a key it kept): they last until the page is closed.");
 	};
 	const focus = () => {
@@ -126,31 +164,79 @@ function makeChat(host) {
 		const s = svc();
 		return !s.url || !/^https?:\/\//i.test(s.url) ? "chat_url" : !s.key && s.preset.id !== "custom" ? "chat_key" : !s.model ? "chat_model" : "";
 	};
+	// The queued messages go into the conversation as questions (in order).
+	const inject = () => {
+		const q = store.get("queue");
+		if (!q.length)
+			return false;
+		set("queue", []);
+		for (const m of q)
+			push({ role: "user", content: m.content, injected: true });
+		return true;
+	};
 
-	// One question's rounds: ask, run the tools the answer calls, ask again.
+	// One request, sent once more after RETRY_WAIT when it failed in a way
+	// that may pass and nothing of the answer came.
+	async function ask(s, msgs, tools, signal, id) {
+		let text = "";
+		for (let attempt = 0; ; attempt++) {
+			try {
+				const a = await streamChat(s, msgs, { fetchImpl, signal, tools: tools ? toolSpecs() : null,
+					onDelta: (t) => {
+						text += t;
+						if (store.get("run").phase !== "write")
+							run({ phase: "write" });
+						change(id, { content: text });
+					} });
+				worked.add(s.url);
+				return a;
+			} catch (e) {
+				if (attempt || text || !transient(e))
+					throw e;
+				run({ phase: "retry" });
+				const n = push({ role: "note", content: "The request failed (" + (e.message || String(e)).split(". ")[0] +
+					"): sending it again in " + RETRY_WAIT / 1000 + " s." });
+				try {
+					await pause(RETRY_WAIT, signal);
+				} catch (x) {
+					change(n, { content: store.get("log").find((m) => m.id === n).content.replace(/sending it again in .*$/, "stopped before sending it again.") });
+					throw x;
+				}
+				change(n, { content: store.get("log").find((m) => m.id === n).content.replace(/sending it again in .*$/, "sent it again.") });
+				run({ phase: "wait" });
+			}
+		}
+	}
+
+	// One question's rounds: ask, run the tools the answer calls, ask again;
+	// queued messages go in before each request; one queued when the answer
+	// came starts the next question.
 	async function rounds(s, tools, limit, signal) {
 		for (let round = 1; ; round++) {
+			inject();
+			run({ round, phase: "wait", tool: "" });
 			const id = push({ role: "assistant", content: "" });
-			let text = "";
 			const kernels = host.page ? (host.page.state.getSnapshot().kernels || []).map((k) => k.name) : [];
 			const msgs = [{ role: "system", content: SYSTEM + (tools ? TOOL_SYSTEM + appMap(kernels) : "") },
 				...apiMessages(store.get("log"), tools)];
-			const a = await streamChat(s, msgs, { fetchImpl, signal, tools: tools ? toolSpecs() : null,
-				onDelta: (t) => {
-					text += t;
-					change(id, { content: text });
-				} });
-			change(id, { content: a.content, calls: a.calls });
-			if (!a.calls.length)
-				return;
-			if (!tools) {
-				// Not kept as calls: a later request with tools would carry calls without results.
-				if (a.content)
-					change(id, { calls: [] });
-				else
-					drop(id);
-				push({ role: "note", content: "The model asked to use the page's tools, which are off in Settings." });
-				return;
+			const a = await ask(s, msgs, tools, signal, id);
+			change(id, { content: a.content, calls: a.calls, usage: a.usage, end: now() });
+			const r0 = store.get("run");
+			run({ usage: { prompt: r0.usage.prompt + a.usage.prompt, completion: r0.usage.completion + a.usage.completion,
+				requests: r0.usage.requests + 1, estimate: r0.usage.estimate || a.usage.estimate } });
+			if (!a.calls.length || !tools) {
+				if (a.calls.length) {
+					// Not kept as calls: a later request with tools would carry calls without results.
+					if (a.content)
+						change(id, { calls: [] });
+					else
+						drop(id);
+					push({ role: "note", content: "The model asked to use the page's tools, which are off in Settings." });
+				}
+				if (!store.get("queue").length)
+					return;
+				round = 0; // the queued messages: the next question
+				continue;
 			}
 			const ids = a.calls.map((c) => push({ role: "tool", callId: c.id, name: c.name, args: c.args, status: "waiting", text: "" }));
 			if (limit && round >= limit) {
@@ -161,13 +247,68 @@ function makeChat(host) {
 				return;
 			}
 			for (let i = 0; i < a.calls.length; i++) {
-				change(ids[i], { status: "running" });
+				change(ids[i], { status: "running", t: now() });
+				run({ phase: "tool", tool: a.calls[i].name });
 				const r = await runTool(a.calls[i], host, signal);
-				change(ids[i], { status: r.ok ? "ok" : "error", text: r.text });
+				change(ids[i], { status: r.ok ? "ok" : "error", text: r.text, end: now() });
+				run({ calls: store.get("run").calls + 1 });
 				if (r.block)
 					push({ role: "present", ...r.block });
 			}
+			set("marked", !!document.querySelector("[data-chat-mark]"));
 		}
+	}
+
+	// The error line of a failed request: Retry, and a Settings button when
+	// the settings may be what is wrong (never a switch to Settings).
+	function failed(e, s) {
+		const again = e.kind === "network" && worked.has(s.url);
+		const text = again ? "No answer from " + s.preset.name + " this time, though it answered earlier in this conversation: " +
+			"most likely a passing failure of the service or of the network. Retry sends the question again." : e.message || String(e);
+		const setup = !again && (["auth", "forbidden", "notools"].includes(e.kind) || e.status === 404 || !worked.has(s.url));
+		push({ role: "error", content: text, retry: true, setup });
+	}
+
+	// Run the rounds of the conversation as it is (a new question, or Retry).
+	function start(s) {
+		const mine = abort = new AbortController();
+		set("run", { since: now(), phase: "wait", tool: "", round: 1, calls: 0, usage: { prompt: 0, completion: 0, requests: 0, estimate: false } });
+		busy(true);
+		rounds(s, store.get("settings").tools, store.get("settings").rounds, mine.signal).catch((e) => {
+			const log = store.get("log"), a = [...log].reverse().find((m) => m.role === "assistant");
+			const empty = a && !a.content && !(a.calls && a.calls.length);
+			for (const m of log)
+				if (m.role === "tool" && (m.status === "waiting" || m.status === "running"))
+					change(m.id, { status: "error", text: m.status === "waiting" ? "not run: stopped by the user" :
+						"stopped by the user before it ended (it may still finish in the page)", end: now() });
+			const q = store.get("queue");
+			if (q.length) {
+				// Not sent: back in the message box.
+				set("queue", []);
+				c.draft = [...q.map((m) => m.content), c.draft].filter(Boolean).join("\n\n");
+				const box = document.getElementById("chat_text");
+				if (box)
+					box.value = c.draft;
+			}
+			if (e.name === "AbortError") {
+				if (a && a.content)
+					change(a.id, { stopped: true, end: now() });
+				else if (empty) {
+					drop(a.id);
+					push({ role: "note", content: "Stopped before an answer came." });
+				} else
+					push({ role: "note", content: "Stopped while the model used the page." });
+				return;
+			}
+			if (empty)
+				drop(a.id);
+			failed(e, s);
+		}).finally(() => {
+			if (abort === mine)
+				abort = null;
+			set("run", null);
+			busy(false);
+		});
 	}
 
 	const c = {
@@ -205,6 +346,12 @@ function makeChat(host) {
 		},
 		setField(name, value) {
 			const s = store.get("settings");
+			if (name === "url") {
+				// Another address, another list.
+				if (modelsAbort)
+					modelsAbort.abort();
+				set("models", { preset: "", ids: [], loading: false });
+			}
 			keep(withService(s, s.preset, { [name]: name === "url" ? value : value.trim() }), () => "");
 		},
 		setTools(on) {
@@ -214,6 +361,10 @@ function makeChat(host) {
 		setRounds(n) {
 			keep({ ...store.get("settings"), rounds: n }, () => (n ? "The model may call tools in up to " + n + " rounds per " +
 				"question." : "The model may call tools until it answers without them; Stop ends it at any time."));
+		},
+		setToolLog(v) {
+			if (TOOL_LOG_CHOICES.includes(v))
+				keep({ ...store.get("settings"), toolLog: v }, () => "");
 		},
 		forgetKey() {
 			const s = store.get("settings");
@@ -226,7 +377,7 @@ function makeChat(host) {
 			try {
 				const ids = await listModels(s, { fetchImpl, signal: mine.signal });
 				set("models", { preset: s.preset.id, ids, loading: false });
-				set("note", ids.length ? ids.length + " models: pick one in the Model field (type to filter)." :
+				set("note", ids.length ? ids.length + " models: click the Model field to see them all, or type to filter." :
 					s.preset.name + " listed no models: type the model's id.");
 			} catch (e) {
 				set("models", { preset: s.preset.id, ids: [], loading: false });
@@ -236,10 +387,15 @@ function makeChat(host) {
 		},
 		// Send a question; false when there is nothing to send or the
 		// settings are not complete (Settings opens, saying what is missing).
+		// While the model works the question waits in the queue.
 		send(question) {
 			const q = String(question || "").trim();
-			if (!q || store.get("busy"))
+			if (!q)
 				return false;
+			if (store.get("busy")) {
+				set("queue", [...store.get("queue"), { id: nextId++, content: q, t: now() }]);
+				return true;
+			}
 			const s = svc(), why = missing(s);
 			if (why) {
 				c.showView("settings");
@@ -247,42 +403,44 @@ function makeChat(host) {
 				return false;
 			}
 			push({ role: "user", content: q });
-			const mine = abort = new AbortController();
-			set("busy", true);
-			rounds(s, store.get("settings").tools, store.get("settings").rounds, mine.signal).catch((e) => {
-				const log = store.get("log"), a = [...log].reverse().find((m) => m.role === "assistant");
-				const empty = a && !a.content && !(a.calls && a.calls.length);
-				for (const m of log)
-					if (m.role === "tool" && (m.status === "waiting" || m.status === "running"))
-						change(m.id, { status: "error", text: m.status === "waiting" ? "not run: stopped by the user" :
-							"stopped by the user before it ended (it may still finish in the page)" });
-				if (e.name === "AbortError") {
-					if (a && a.content)
-						change(a.id, { stopped: true });
-					else if (empty) {
-						drop(a.id);
-						push({ role: "note", content: "Stopped before an answer came." });
-					} else
-						push({ role: "note", content: "Stopped while the model used the page." });
-					return;
-				}
-				if (empty)
-					drop(a.id);
-				push({ role: "error", content: e.message || String(e) });
-			}).finally(() => {
-				if (abort === mine)
-					abort = null;
-				set("busy", false);
-			});
+			start(s);
 			return true;
+		},
+		// Take a queued message back (into the box when it is empty).
+		unqueue(id) {
+			const m = store.get("queue").find((x) => x.id === id);
+			set("queue", store.get("queue").filter((x) => x.id !== id));
+			if (m && !c.draft) {
+				c.draft = m.content;
+				const box = document.getElementById("chat_text");
+				if (box)
+					box.value = m.content;
+			}
+		},
+		// Send the conversation again as it was when a request failed.
+		retry() {
+			// Its button is only on the last line, an error, while nothing runs.
+			const log = store.get("log");
+			drop(log[log.length - 1].id);
+			start(svc());
 		},
 		stop() {
 			if (abort)
 				abort.abort();
 		},
+		peek(on = !store.get("peek")) {
+			set("peek", on);
+		},
+		trace() {
+			const t = traceOf({ log: store.get("log"), svc: svc(), settings: store.get("settings"), keys: host.secrets(),
+				page: { url: location.origin + location.pathname, title: document.title }, now: now() });
+			downloadTrace(t, now());
+			return t;
+		},
 		clear() {
 			c.stop();
 			unmark();
+			set("marked", false);
 			set("log", []);
 			c.draft = "";
 			focus();
@@ -302,4 +460,4 @@ function openChat(host) {
 	return chat;
 }
 
-export { openChat, apiMessages, appMap, SYSTEM, TOOL_SYSTEM, MAX_ROUNDS };
+export { openChat, apiMessages, appMap, SYSTEM, TOOL_SYSTEM, MAX_ROUNDS, RETRY_WAIT };

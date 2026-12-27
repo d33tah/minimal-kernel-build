@@ -443,6 +443,7 @@ symview.js	212	c23db8e8	on a phone, the function header still under the Source s
 symview.js	366-373	b3c2950c	unwindHere's 4-byte read across a page boundary: stack slots are 4-byte aligned in every shipped kernel, so a read never crosses a page
 tips.js	54	e626d78f	showTip on an element without data-tip: every listener is on [data-tip] or tip marks, which always have it
 tips.js	88-90	9e52f7a0	sometimes: tipReanchor when the redrawn listing no longer has the open popover's mark (the line scrolled out of the drawn page): a listing redrawn at another page while a popover is pinned, a race with stepping; ran in run 43602952211 only (of 43600287802, 43602952211, 43605289270)
+tips.js	160	1f8cb1c3	sometimes: a mouse pointer moved onto the page outside any [data-tip] while a hover popover is open (or its mark drawn again under the pointer): depends on where Playwright leaves the mouse after a hover check; not run in run 52082338535 only (ran in 52061364282 and 52070293312)
 tips.js	207	ad825671	a touch long press cancelled by moving more than 10 px: CDP touch emulation in the suites taps without moving
 tips.js	213	4a771b70	the context menu after a long press on a tip: headless Chromium sends no contextmenu for an emulated long touch
 unwind.js	99-100	1bb27ba3	a zero-length entry in .debug_frame: no assembler writes one, and llvm-dwarfdump reads it as a broken CIE, so there is nothing to compare with

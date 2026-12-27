@@ -189,7 +189,11 @@ does).
 - The AI chat (C1, "AI chat" below): `chatbutton.js` is in the bundle
   (the button; it imports the rest on its first click and hands it the
   bundle's React and `Store`); `chat.js`, `chatview.js`, `chatapi.js`,
-  `chatpresets.js`, `chatmd.js` and `chat.css` are loaded unbundled then.
+  `chatnet.js`, `chatpresets.js`, `chatmd.js`, `chattools.js`,
+  `chatpage.js` and `chat.css` are loaded unbundled then. For the model's
+  tools (C2) `app.js` hands `initChat` the page's `state`, `api`,
+  `srcFile`, `SRC` and the Source panel's open functions, which the chat
+  gets with React.
 - `debug.js`: `window.MKB`, the page's one global of its own. The tests
   and the browser's console read any module's export through it, live
   (`MKB.stepper.steps`, `MKB.runState`, `MKB.G.layout`, `MKB.state`,
@@ -3127,9 +3131,10 @@ browser-test matrix job named by its suites):
 | P2 a real install | `test_pwa_install.py` in the `pwa-install` job (headful Chromium under Xvfb: beforeinstallprompt, no installability errors or manifest warnings, PWA.install, chrome://web-app-internals, PWA.launch standalone, hello boots in the app window; four broken copies (no manifest link, icons 404, no service worker, start_url outside the scope) must each fail for their own reason), then against the live site | pwa-install |
 | K1 boot check reads the screen | `test_qemu_screen_check.py` (the kernels job's -O0 boot output of run 42539920959, where curses drew "H", a backspace, escapes, a cursor-right and "ello, World!": the bytes lack "Hello, World!" and an expect pattern on them ends without a match, while the replayed 80x25 screen shows "Hello, World!" and "Still alive" on rows 9 and 10 for every read size from 1 byte up; output cut before "Still alive", the strings in the wrong order, overwritten or cleared text fail); `qemu_screen_check.py` boots hello and hello-os (18M and the low image at 1M) and the -O0 minified Linux in the workflow | kernels |
 | U1/U2 unoptimized builds | qemu boot of the -O0 hello and minified Linux with both gate lines on the screen (`qemu_screen_check.py`); `check-code-identity.py` for each -O0 and -Os pair; `test_dwarf.py` on both builds of each; suite hello (every instruction of hello_main and put_line), suite unoptimized (minified Linux: eight Run to stops, single steps into calls, no "optimized out" at any address read, values vs gdb at each stop; the -Os entry must show some) | kernels; tasks,operands,runto_phone,srclinks,unoptimized; boot,... |
-| E9b init.nasm found from the Source tab | suite srcfind (from the default page, no URL parameters and no page API: the Kernel menu's minified Linux, the Source tab, `init.nasm` typed in the filter, the `elo/init.nasm` row marked "no code" with no counts, a click on its name at 1280 px light and a tap on the row's middle at 390 px dark opens the Source panel on it with its text; at 390 px a tap on the middle of `init/`'s row, on its counts, opens and closes it; screenshots light and dark at both widths). On 6dd704043 it fails: no `elo/init.nasm` row, the tap on the row's middle does nothing | srcfind,panelfit |
-| A1b tabs beside the Source panel | suite panelfit (1280 px light: hello's `boot/hello.c` opened from the tree, then the Kernel menu's minified Linux closes the panel (it stayed on "boot/hello.c: not shipped"); with the panel open every element of the Machine tab (hello halted, the minified Linux counted at full speed) and of the Snapshots tab with a snapshot ends left of the panel and none runs past a box that clips or scrolls it, a snapshot's name at least 8 characters wide; 390 px dark, touch: the same for the Machine tab with the sheet closed and open and the Snapshots tab). On 6dd704043 it fails: 24 to 28 elements of the Machine tab under the panel (the counter table scrolled in its box, the run state's file:line cut), at 390 px the table's last column cut, the Snapshots table 958 px wide with the name 5 characters wide. The fix: the run box goes under the screen when less than 25rem is left, the counter headings wrap, the run state takes a line of its own when less than 14rem is left, and the Snapshots table becomes cards in a box under 60rem (container query) | srcfind,panelfit |
+| E9b init.nasm found from the Source tab | suite srcfind (from the default page, no URL parameters and no page API: the Kernel menu's minified Linux, the Source tab, `init.nasm` typed in the filter, the `elo/init.nasm` row marked "no code" with no counts, a click on its name at 1280 px light and a tap on the row's middle at 390 px dark opens the Source panel on it with its text; at 390 px a tap on the middle of `init/`'s row, on its counts, opens and closes it; screenshots light and dark at both widths). On 6dd704043 it fails: no `elo/init.nasm` row, the tap on the row's middle does nothing | srcfind,panelfit,chattools |
+| A1b tabs beside the Source panel | suite panelfit (1280 px light: hello's `boot/hello.c` opened from the tree, then the Kernel menu's minified Linux closes the panel (it stayed on "boot/hello.c: not shipped"); with the panel open every element of the Machine tab (hello halted, the minified Linux counted at full speed) and of the Snapshots tab with a snapshot ends left of the panel and none runs past a box that clips or scrolls it, a snapshot's name at least 8 characters wide; 390 px dark, touch: the same for the Machine tab with the sheet closed and open and the Snapshots tab). On 6dd704043 it fails: 24 to 28 elements of the Machine tab under the panel (the counter table scrolled in its box, the run state's file:line cut), at 390 px the table's last column cut, the Snapshots table 958 px wide with the name 5 characters wide. The fix: the run box goes under the screen when less than 25rem is left, the counter headings wrap, the run state takes a line of its own when less than 14rem is left, and the Snapshots table becomes cards in a box under 60rem (container query) | srcfind,panelfit,chattools |
 | C1 AI chat panel | suite chat, against the local OpenAI-compatible server of `tests/browser/chat_mock.py` (another port: the requests are cross-origin, CORS applies; no real service or key). Lazy: after hello's boot no chat file was fetched and `#chat_root` is empty; a first click whose `chat.js` is refused marks the button "could not be loaded", the next click loads it; the button sits right above the menu toggle in its column at 1280 and 390 px, beside the Source panel and above the phone's sheet. Settings: the eleven presets; Custom URL's address, key and model and OpenRouter's key kept per preset across reloads; Load models (sorted, `models/` dropped; empty list, HTML, no CORS headers and a refused key each say so); Forget key removes the key from the field and from localStorage. 1280 light and 390 dark: an answer seen part way while it streams (Send turned into Stop) that ends as Markdown (bold, code, lists, a code block, a table, a heading, a quote, a rule, links; a `javascript:` link stays text); the request's key, model, `stream: true`, system message and earlier messages; Stop of a slow answer (text kept, "Stopped.", the server saw the connection close) and of one that has not started; 401, 403 with the hint, no CORS headers, a closed port; Clear; Esc; the panel inside the window (the whole screen on a phone), the buttons left free on a desktop. Edges (1280 light): broken settings in localStorage, incomplete settings open Settings and keep the question, Enter sends, one JSON answer, an empty answer, an error event, no `[DONE]`, 404 (plain text), 429, 500, a 502 whose body ends early, an address that is not a URL, storage that refuses (the note says so; Forget key does not claim it forgot). Keys: the OpenRouter and Anthropic presets' real addresses answered by a route in the browser get only their own key (Anthropic also as `x-api-key` with its browser header); no request carries another service's key. On 110310dc6 it fails: no chat button. `test_chat.mjs` (site job): presets and storage, headers, errors, the event-stream reader (lines cut across chunks, CRLF, comments, `[DONE]`, error events) and the Markdown renderer | quests,memtabs,chat |
+| C2 the AI chat's tools | suite chattools, against `chat_mock.py` playing tool-call scripts (`server.scripts`: the question "script:NAME", one list of calls per round) and checking each request as the services are known to (every call answered by a tool message, ids, arguments as text; Anthropic: no empty text; Gemini: the schema subset), refusing it with a 400 otherwise. The checks read each call's effect from the page (its store through `window.MKB`, the DOM, the selection, localStorage) and the results the next request carried. Page (1280 light, hello): `read_page` of the Debugger tab button against its text, `machine_state` (kernel, EIP equal to the stepper's, the screen's "Still alive"), `click` on the Debugger tab, `find_symbol` by name and by address (`hello_main+0x5`, its C line), `read_source` (lines equal to `srcFile`'s, the file list), `open_tab` (the tabs in order: debugger, source, settings, machine), `type_text` and `select` into the Source tab's React filter and sort (COV.q, COV.sort), the compact tabs checkbox (class and localStorage), `run_js` (a value, console output, a throw), `highlight` with a note, `open_source` (the panel at `boot/hello.c:3`), `present` Markdown and HTML (sandboxed frame: its script runs, `parent.document` gives SecurityError, the page's title unchanged, the frame's height follows its content), a text selection ("Still alive"); 20 lines in the conversation in order with arguments and results; Clear removes the marks. Variants: Anthropic (text before the calls, arguments in pieces, the text sent back), Gemini (whole calls without an index, finish_reason stop), every call numbered 0, one JSON answer: same effects and ids. Errors: an unknown tool, arguments that are not JSON, no element, a bad selector, typing into a button, no such option, an empty present, a bad address, no such tab or file each come back as an error result; Ollama's 400 and OpenRouter's 404 for tools say the model takes no tool calls; tools off (no tools and no tool messages sent, the answer comes; a model calling tools anyway gets a note); Stop while `run_js` waits (that call stopped, the next not run, no request after, the next question accepted); the 16-round limit (16 requests, a note, the next question accepted). Edges: a disabled button, a contenteditable, a readonly field, Enter sending a form, text selections, HTML and a cut outline, `run_js` values (an element, an Error, bigints, functions, Maps, Sets, typed arrays, a cycle, a value JSON refuses, a thrown number), arguments that are an array; without a debugger, with seven symbols, no symbols and no source list (set through `MKB.state`); a source file that stays loading while the machine is paused gives up after 10 s (`performance.now` is the paused virtual clock there). Phone (390 dark): tool lines and blocks inside the panel, the screen marked. Network: no CORS headers on 127.0.0.1 (CORS and `OLLAMA_ORIGINS` named), a closed port, `chatnet.js`'s address spaces and its granted / denied / undecided / unknown permission, public service, mixed content and abort cases, and a page on a public host name (Chromium's `--ip-address-space-overrides`) calling 127.0.0.1: the Local Network Access message, the server got nothing. On 9241906fc every case fails (no tools are offered, no `chatnet.js`). `test_chat.mjs`: tool calls merged from OpenAI, Gemini and index-0 pieces, the tools in the request, the schema subset, no-tools errors (400, 404, 422), the conversation sent (history cut at a question, empty text left out, no tools: no calls) | srcfind,panelfit,chattools |
 
 ## In-browser toolchain
 
@@ -4338,18 +4343,75 @@ server of its own between the user and the service.
   model cannot put markup or script into the page. Each question goes
   with a system message saying what the page is and the last 40 messages.
   Clear empties the conversation; Esc or the button closes the panel.
-- Errors say what to try (`chatapi.js`): no answer the page can read (a
-  wrong address, the service down, or no CORS headers for web pages),
-  401 (the key), 403 (the key's access, or the service blocks this
-  network or web pages; Refuseless answered 403 from data-center
-  addresses), 404, 429 and the service's own words for the rest. What is
+- Errors say what to try (`chatapi.js`, `chatnet.js`): no answer the
+  page can read (below), 401 (the key), 403 (the key's access, or the
+  service blocks this network or web pages; Refuseless answered 403 from
+  data-center addresses), 404, 429, a service or model that takes no
+  tools (below) and the service's own words for the rest. What is
   known about the services from a browser: OpenRouter, Gemini, xAI,
   DeepSeek and Anthropic (with its `anthropic-dangerous-direct-browser-access`
   header, which the preset sends) answer web pages; OpenAI does not let a
   page read its error bodies. None of this was tried with a real key here.
+- The page's tools (C2): with "Let the model use this page" on in
+  Settings (the default; kept in `mkb-chat`), each request offers the
+  model OpenAI-style tools (`chattools.js`, `chatpage.js`): `read_page`
+  (the text, HTML or an outline with selectors of what a CSS selector
+  matches; the chat's own panel left out), `click` (pointer and mouse
+  events, then a click), `type_text` (into an input, textarea or
+  contenteditable, through the prototype's value setter so React sees
+  it, then input and change events; Enter if asked), `select` (an option,
+  a checkbox or radio button, or text as the user's selection), `run_js`
+  (the body of an async function; its value, its console output or what
+  it threw comes back; `window.MKB` has the page's modules), `highlight`
+  (a frame around elements and a note beside the first one), `present`
+  (a Markdown block, or HTML in a frame with `sandbox="allow-scripts"`:
+  its scripts run without access to the page), `machine_state` (kernel,
+  run state, instructions, registers, the function and C line at EIP, the
+  screen's text), `find_symbol`, `read_source`, `open_tab` and
+  `open_source`. The machine tools read the page's own store and API,
+  which `app.js` hands to the chat. Every call is a line of the
+  conversation with its arguments and its result; the result goes back
+  to the model, which may call more, up to 16 rounds per question; Stop
+  stops waiting for the call that runs and runs no more. The parameter
+  schemas use only `type`, `description`, `properties`, `required`,
+  `enum` and `items`, each object with a property (what Gemini's
+  OpenAI-compatible API takes); an answer's text with no calls is sent
+  back without a `content` field (Anthropic refuses an empty text block)
+  and a result is never empty. Calls are put together from the stream
+  as OpenAI sends them (by index, the arguments in pieces), as Gemini does
+  (each call whole, without an index, `finish_reason` "stop"), with every
+  call numbered 0, or in one JSON answer. A service or model without tool
+  calling usually refuses the tools (Ollama: 400 "does not support
+  tools", OpenRouter: 404 "No endpoints found that support tool use"):
+  the chat then says the model cannot use the page and that turning the
+  tools off in Settings gives a chat without them. With them off, requests
+  carry no tools and no earlier calls.
+- No answer the page can read (`chatnet.js`): the browser only says the
+  request failed, so the chat asks the address again with a `no-cors` GET
+  of `/models` (no key, nothing read). Answered: the server is up but
+  sends no CORS headers for this page (for a server on this computer or
+  network: Ollama with `OLLAMA_ORIGINS=<the page's origin>`, LM Studio
+  with CORS on). Not answered: for a server on the internet, the address
+  is wrong or the service is down; for one on this computer or the local
+  network called from this page on the internet, Chromium's Local Network
+  Access may have kept the request from leaving (Chrome and Edge ask the
+  user before a public page reaches `localhost`, `127.0.0.1` or a private
+  address; without a yes the request fails as if nothing listened), and
+  the browser's `local-network-access` permission says which: granted
+  (nothing listens), denied (allow "Local network access" in the site's
+  settings) or not decided (either). An https page may also not call an
+  `http://` address of another machine (mixed content); `http://localhost`
+  is allowed.
+- Local servers (Ollama, LM Studio, llama.cpp's server) from the live
+  site: in Chrome or Edge allow the local network access prompt (or the
+  site's "Local network access" setting), and let the
+  server answer this origin: `OLLAMA_ORIGINS=https://d33.pl ollama serve`.
+  A page served from this computer itself (`http://localhost`) needs no
+  permission.
 - Loading: the page's bundle holds only `chatbutton.js`. The first click
   imports `chat.js` (and through it `chatview.js`, `chatapi.js`,
-  `chatpresets.js`, `chatmd.js`) and `chat.css`, unbundled, and hands
+  `chatnet.js`, `chatpresets.js`, `chatmd.js`, `chattools.js`,
+  `chatpage.js`) and `chat.css`, unbundled, and hands
   them the bundle's React and `Store`: the boot fetches, parses and runs
   none of the chat. If the files cannot be loaded, the button says so in
   its title and the next click tries again.
@@ -4358,7 +4420,8 @@ server of its own between the user and the service.
   phone (640 px or less) it takes the whole screen with its own close
   button. Colours are the page's, light and dark.
 
-Tests: suite chat (row C1 in the table above) and `test_chat.mjs`.
+Tests: suites chat and chattools (rows C1 and C2 in the table above) and
+`test_chat.mjs`.
 
 ## Testing
 

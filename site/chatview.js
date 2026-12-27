@@ -7,14 +7,59 @@
 // Stop while an answer streams) and Settings (service, address, key with
 // Forget key, model with Load models). The panel is a dialog over the page
 // at the bottom right; on a phone it takes the whole screen.
+//
+// C2: each tool call the model makes is a line of the conversation (the
+// tool, its arguments, then its result), and what it presents a block:
+// Markdown, or HTML in a sandboxed frame (scripts run there, with no access
+// to the page: no allow-same-origin) whose height follows its content.
 
 import { PRESETS, serviceOf } from "./chatpresets.js";
 import { mdRender } from "./chatmd.js";
 
+const argsText = (t) => {
+	try {
+		return JSON.stringify(JSON.parse(t || "{}"));
+	} catch (e) {
+		return t;
+	}
+};
+
+// The frame's page: the model's HTML, the page's light or dark colours, and
+// a script that tells the panel the height of its content (the body's, with
+// its margins and a scrolling width's room: the document's own height is at
+// least the frame's, so it could only grow).
+const frameDoc = (html) => "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><style>:root { color-scheme: light dark; } " +
+	"body { margin: 8px; font: 14px/1.4 system-ui, sans-serif; display: flow-root; }</style></head><body>" + html +
+	"<script>(function () { var b = document.body, s = function () { parent.postMessage({ mkbChatFrame: 1, height: " +
+	"b.getBoundingClientRect().height + 16 + (document.documentElement.scrollWidth > innerWidth ? 16 : 0) }, \"*\"); }; " +
+	"new ResizeObserver(s).observe(b); addEventListener(\"load\", s); s(); })();</script></body></html>";
+
+const STATUS = { waiting: "waiting...", running: "running..." };
+
 function chatView(React, chat) {
 	const h = React.createElement;
-	const { useSyncExternalStore, useLayoutEffect, useRef } = React;
+	const { useSyncExternalStore, useLayoutEffect, useEffect, useRef, useState } = React;
 	const useChat = () => useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
+
+	function Frame({ html, title }) {
+		const ref = useRef(null), [height, setHeight] = useState(120);
+		useEffect(() => {
+			const on = (ev) => {
+				if (ref.current && ev.source === ref.current.contentWindow && ev.data && typeof ev.data.height === "number")
+					setHeight(Math.max(40, Math.min(600, Math.ceil(ev.data.height) + 2)));
+			};
+			addEventListener("message", on);
+			return () => removeEventListener("message", on);
+		}, []);
+		return h("iframe", { ref, className: "chatframe", sandbox: "allow-scripts", srcDoc: frameDoc(html), title: title ||
+			"Presented by the model", style: { height: height + "px" } });
+	}
+
+	function Tool({ m }) {
+		return h("li", { className: "chatmsg chattool", "data-role": "tool", "data-tool": m.name, "data-status": m.status },
+			h("div", { className: "chattoolhead" }, h("b", null, "Tool: " + m.name), " ", h("code", null, argsText(m.args).slice(0, 400))),
+			h("pre", { className: "chattoolout" }, STATUS[m.status] || m.text));
+	}
 
 	function Message({ m, busy }) {
 		if (m.role === "user")
@@ -23,6 +68,13 @@ function chatView(React, chat) {
 			return h("li", { className: "chatmsg chaterr", "data-role": "error", role: "alert" }, m.content);
 		if (m.role === "note")
 			return h("li", { className: "chatmsg chatnote", "data-role": "note" }, m.content);
+		if (m.role === "tool")
+			return h(Tool, { m });
+		if (m.role === "present")
+			return h("li", { className: "chatmsg chatbot chatpresent", "data-role": "present" }, m.title ? h("h4", null, m.title) : null,
+				m.markdown ? mdRender(m.markdown, h) : null, m.html ? h(Frame, { html: m.html, title: m.title }) : null);
+		if (!m.content && m.calls && m.calls.length)
+			return null;
 		return h("li", { className: "chatmsg chatbot", "data-role": "assistant", "data-done": busy ? "0" : "1" },
 			m.content ? mdRender(m.content, h) : h("p", { className: "chatwait" }, "Waiting for the answer..."),
 			m.stopped ? h("p", { className: "chatstopped" }, "Stopped.") : null);
@@ -88,9 +140,12 @@ function chatView(React, chat) {
 					h("button", { id: "chat_load", type: "button", disabled: !svc.url || s.models.loading, onClick: () => chat.loadModels() },
 						s.models.loading ? "Loading..." : "Load models"))),
 			h("datalist", { id: "chat_models" }, models.map((id) => h("option", { key: id, value: id }))),
+			h("label", { className: "chatcheck" }, h("input", { id: "chat_tools", type: "checkbox", checked: s.settings.tools,
+				onChange: (ev) => chat.setTools(ev.target.checked) }), " Let the model use this page: read it, click, type, run " +
+				"JavaScript, and show its answers in it (needs a model with tool calling)"),
 			h("p", { id: "chat_note", className: "chatnoteline", role: "status" }, s.note),
 			h("p", { className: "chathelp" }, "The key is kept in this browser (localStorage), one per service, and is sent only to " +
-				"the address above. The conversation goes to that service too."),
+				"the address above. The conversation, and what the model reads of this page, goes to that service too."),
 			h("button", { id: "chat_done", type: "submit" }, "Done"));
 	}
 

@@ -899,7 +899,8 @@ jobs:
         node site/test_dbgmerge.mjs
         # util.js's num() and kib() write what toLocaleString("en") writes (B1).
         node site/test_numfmt.mjs
-        # C1: the AI chat's presets and storage, requests, errors, event-stream reader and Markdown.
+        # C1: the AI chat's presets and storage, requests, errors, event-stream reader and Markdown;
+        # C2: its tool calls put together from the stream, the tool schemas, the conversation sent.
         node site/test_chat.mjs
         # site/jscov-uncovered.tsv still on the code it explains (rows that
         # moved with lines added above them: `node site/jscov/relist.js`).
@@ -1177,7 +1178,7 @@ jobs:
         - memevents
         - memmap,scanpages
         - quests,memtabs,chat
-        - srcfind,panelfit
+        - srcfind,panelfit,chattools
         - ways
         - ways_debian
         - wholerun

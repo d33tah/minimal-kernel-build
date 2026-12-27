@@ -33,6 +33,7 @@ buildmap.js	52	e158c7c3	more than 400 file texts kept in one page: the suites se
 buildmap.js	115	b8d99835	more than 64 line maps in one page: the suites map a few texts
 calltree.js	27-30	e5880000	drawTree without a stepper: as line 326 (graphTick needs one, and a tree toggle exists only in a tree drawn from one)
 calltree.js	150-152	621631a0	drawTop without a stepper: as line 326
+chatnet.js	54	f1161c9a	a page whose origin is not http or https (a file: page, origin "null"): the site and its tests are always served over http(s); test_chat.mjs (Node) gives whyNoAnswer its own where
 coverage.js	145	9c0c91df	a kernel whose file list is not read (yet), or has none (an imported vmlinux has no Rebuild and boot): the suites rebuild shipped kernels after their Source tab read files.json
 coverage.js	167	4dfa9305	more than 8 builds recorded in one page: rebuildmap makes 5
 coverage.js	192-194	484a715e	sometimes: the comparison drawn while an edited file's text is still loading; in rebuildmap the build's text was read before the comparison was picked (run 44749449524)

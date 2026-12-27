@@ -8,19 +8,65 @@
 // components read (chatview.js): whether it is open, which view, the
 // settings (kept in localStorage, chatpresets.js), the conversation,
 // whether an answer is streaming, the model list and the Settings note.
+//
+// C2: with "Let the model use this page" on (the default), each request
+// offers the model the page's tools (chattools.js). An answer that calls
+// tools gets each call run in turn, shown in the conversation with its
+// result, and the results go back in the next request, until an answer
+// calls none (at most MAX_ROUNDS rounds), Stop, or an error.
 
 import { loadSettings, saveSettings, serviceOf, withService, missing } from "./chatpresets.js";
 import { listModels, streamChat } from "./chatapi.js";
+import { toolSpecs, runTool, unmark } from "./chattools.js";
 import { chatView } from "./chatview.js";
 
 const SYSTEM = "You are the assistant of the web page \"Kernel in the browser\". The page boots a Linux kernel (a minified " +
 	"Linux, Debian's 6.1 kernel) or a tiny hello kernel in v86, an x86 emulator compiled to WebAssembly, and lets the user " +
 	"step through it with a debugger, look at its memory map, call graph and C source, and edit and rebuild the kernel. " +
 	"Answer in the language of the user's question. Markdown is rendered.";
-// How many earlier messages go with each question.
+const TOOL_SYSTEM = " You can use the page through tools: read it (read_page, outline first to find elements), click, type " +
+	"and select in it, run JavaScript in it (run_js; window.MKB has the page's modules), read the machine's state, symbols " +
+	"and C source, open tabs and source files, mark elements (highlight) and present answers as Markdown or HTML blocks " +
+	"(present). The user sees every call and its result. Look before you answer about what the page shows; show, do not " +
+	"only tell, when a part of the page answers the question.";
+// How many earlier messages go with each question (a question's own tool
+// calls and results all go with it).
 const HISTORY = 40;
+// Rounds of tool calls per question before the chat stops asking.
+const MAX_ROUNDS = 16;
 
 let chat = null;
+
+// The conversation as the API takes it: earlier questions (the last
+// HISTORY messages, from a question on) and the last question with all its
+// answers, tool calls and results. Without tools, the calls and results
+// are left out (a service may refuse them without its tools list).
+function apiMessages(log, tools) {
+	const out = [];
+	let last = 0;
+	for (const m of log) {
+		if (m.role === "user" && m.content) {
+			last = out.length;
+			out.push({ role: "user", content: m.content });
+		} else if (m.role === "assistant") {
+			const calls = tools && m.calls && m.calls.length ? m.calls : null;
+			if (!m.content && !calls)
+				continue;
+			const x = { role: "assistant" };
+			// Empty text is left out: the Anthropic API refuses an empty text block.
+			if (m.content)
+				x.content = m.content;
+			if (calls)
+				x.tool_calls = calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.args || "{}" } }));
+			out.push(x);
+		} else if (m.role === "tool" && tools)
+			out.push({ role: "tool", tool_call_id: m.callId, content: m.text });
+	}
+	const earlier = out.slice(0, last).slice(-HISTORY);
+	while (earlier.length && earlier[0].role !== "user")
+		earlier.shift();
+	return [...earlier, ...out.slice(last)];
+}
 
 function makeChat(host) {
 	const { React, createRoot, flushSync, Store, root, button, storage = localStorage, fetchImpl } = host;
@@ -35,6 +81,7 @@ function makeChat(host) {
 		return msg.id;
 	};
 	const change = (id, fields) => set("log", store.get("log").map((m) => (m.id === id ? { ...m, ...fields } : m)));
+	const drop = (id) => set("log", store.get("log").filter((m) => m.id !== id));
 	// New settings, kept in localStorage; the note says what happened (or
 	// that this browser does not let the page keep them).
 	const keep = (settings, note) => {
@@ -51,6 +98,46 @@ function makeChat(host) {
 		const s = svc();
 		return !s.url || !/^https?:\/\//i.test(s.url) ? "chat_url" : !s.key && s.preset.id !== "custom" ? "chat_key" : !s.model ? "chat_model" : "";
 	};
+
+	// One question's rounds: ask, run the tools the answer calls, ask again.
+	async function rounds(s, tools, signal) {
+		for (let round = 1; ; round++) {
+			const id = push({ role: "assistant", content: "" });
+			let text = "";
+			const msgs = [{ role: "system", content: SYSTEM + (tools ? TOOL_SYSTEM : "") }, ...apiMessages(store.get("log"), tools)];
+			const a = await streamChat(s, msgs, { fetchImpl, signal, tools: tools ? toolSpecs() : null,
+				onDelta: (t) => {
+					text += t;
+					change(id, { content: text });
+				} });
+			change(id, { content: a.content, calls: a.calls });
+			if (!a.calls.length)
+				return;
+			if (!tools) {
+				// Not kept as calls: a later request with tools would carry calls without results.
+				if (a.content)
+					change(id, { calls: [] });
+				else
+					drop(id);
+				push({ role: "note", content: "The model asked to use the page's tools, which are off in Settings." });
+				return;
+			}
+			const ids = a.calls.map((c) => push({ role: "tool", callId: c.id, name: c.name, args: c.args, status: "waiting", text: "" }));
+			if (round >= MAX_ROUNDS) {
+				for (const t of ids)
+					change(t, { status: "error", text: "not run: the chat stops after " + MAX_ROUNDS + " rounds of tool calls" });
+				push({ role: "note", content: "Stopped after " + MAX_ROUNDS + " rounds of tool calls: ask again to go on." });
+				return;
+			}
+			for (let i = 0; i < a.calls.length; i++) {
+				change(ids[i], { status: "running" });
+				const r = await runTool(a.calls[i], host, signal);
+				change(ids[i], { status: r.ok ? "ok" : "error", text: r.text });
+				if (r.block)
+					push({ role: "present", ...r.block });
+			}
+		}
+	}
 
 	const c = {
 		store,
@@ -89,6 +176,10 @@ function makeChat(host) {
 			const s = store.get("settings");
 			keep(withService(s, s.preset, { [name]: name === "url" ? value : value.trim() }), () => "");
 		},
+		setTools(on) {
+			keep({ ...store.get("settings"), tools: !!on }, () => (on ? "The model may use this page: read it, click, type and run " +
+				"JavaScript in it. Every call is shown in the conversation." : "The model gets no tools: it only answers in words."));
+		},
 		forgetKey() {
 			const s = store.get("settings");
 			keep(withService(s, s.preset, { key: "" }), () => "The " + svc().preset.name + " key is forgotten: it is no longer kept in this browser.");
@@ -120,31 +211,28 @@ function makeChat(host) {
 				set("note", why);
 				return false;
 			}
-			const earlier = store.get("log").filter((m) => (m.role === "user" || m.role === "assistant") && m.content)
-				.slice(-HISTORY).map((m) => ({ role: m.role, content: m.content }));
 			push({ role: "user", content: q });
-			const id = push({ role: "assistant", content: "" });
 			const mine = abort = new AbortController();
 			set("busy", true);
-			let text = "";
-			streamChat(s, [{ role: "system", content: SYSTEM }, ...earlier, { role: "user", content: q }], {
-				fetchImpl, signal: mine.signal,
-				onDelta: (t) => {
-					text += t;
-					change(id, { content: text });
-				},
-			}).catch((e) => {
+			rounds(s, store.get("settings").tools, mine.signal).catch((e) => {
+				const log = store.get("log"), a = [...log].reverse().find((m) => m.role === "assistant");
+				const empty = a && !a.content && !(a.calls && a.calls.length);
+				for (const m of log)
+					if (m.role === "tool" && (m.status === "waiting" || m.status === "running"))
+						change(m.id, { status: "error", text: m.status === "waiting" ? "not run: stopped by the user" :
+							"stopped by the user before it ended (it may still finish in the page)" });
 				if (e.name === "AbortError") {
-					if (text)
-						change(id, { stopped: true });
-					else {
-						set("log", store.get("log").filter((m) => m.id !== id));
+					if (a && a.content)
+						change(a.id, { stopped: true });
+					else if (empty) {
+						drop(a.id);
 						push({ role: "note", content: "Stopped before an answer came." });
-					}
+					} else
+						push({ role: "note", content: "Stopped while the model used the page." });
 					return;
 				}
-				if (!text)
-					set("log", store.get("log").filter((m) => m.id !== id));
+				if (empty)
+					drop(a.id);
 				push({ role: "error", content: e.message || String(e) });
 			}).finally(() => {
 				if (abort === mine)
@@ -159,6 +247,7 @@ function makeChat(host) {
 		},
 		clear() {
 			c.stop();
+			unmark();
 			set("log", []);
 			c.draft = "";
 			focus();
@@ -178,4 +267,4 @@ function openChat(host) {
 	return chat;
 }
 
-export { openChat, SYSTEM };
+export { openChat, apiMessages, SYSTEM, TOOL_SYSTEM, MAX_ROUNDS };

@@ -61,3 +61,23 @@
 .chatnoteline { margin: 0; min-height: 1.2em; color: var(--warn-fg); }
 .chathelp { margin: 0; color: var(--muted); font-size: 0.8rem; }
 #chat_done { align-self: flex-start; font-weight: 600; }
+.chatsettings label.chatcheck { flex-direction: row; align-items: flex-start; gap: 0.5rem; font-weight: normal; }
+.chatsettings .chatcheck input { flex: none; width: 1.2rem; min-height: 1.2rem; margin: 0.1rem 0 0; }
+
+/* C2: the model's tool calls (the tool and its arguments, its result below)
+   and what it presents (a block over the whole width; HTML in a sandboxed
+   frame). */
+.chattool { max-width: 100%; box-sizing: border-box; width: 100%; padding: 0.3rem 0.5rem; background: none; border: 1px dashed var(--line);
+	font-size: 0.8rem; }
+.chattoolhead { overflow-wrap: anywhere; }
+.chattoolhead code { font-family: ui-monospace, monospace; color: var(--muted); }
+.chattoolout { margin: 0.25rem 0 0; max-height: 9.5em; overflow: auto; white-space: pre-wrap; font: 0.75rem/1.35 ui-monospace, monospace; }
+.chattool[data-status="error"] .chattoolout { color: var(--err-fg); }
+.chattool[data-status="waiting"] .chattoolout, .chattool[data-status="running"] .chattoolout { color: var(--muted); font-style: italic; }
+.chatpresent { max-width: 100%; width: 100%; box-sizing: border-box; border: 2px solid var(--accent); }
+.chatpresent h4 { margin: 0 0 0.3rem; font-size: 1rem; }
+.chatframe { display: block; width: 100%; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+/* Elements the model highlights, and its note beside the first one. */
+[data-chat-mark] { outline: 3px solid var(--accent) !important; outline-offset: 2px; box-shadow: 0 0 0 6px rgba(0, 120, 255, 0.18) !important; }
+.chatmarknote { position: fixed; z-index: 6; max-width: min(20rem, 80vw); padding: 0.3rem 0.5rem; border-radius: 6px; background: var(--accent);
+	color: var(--bg); font-size: 0.85rem; box-shadow: 0 1px 8px rgba(0, 0, 0, 0.3); pointer-events: none; }

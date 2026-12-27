@@ -1,13 +1,17 @@
 // The AI chat's modules without a browser (C1): what is kept per service
 // (chatpresets.js), the requests and their errors and the event-stream
 // reader (chatapi.js, against a fake fetch), and the Markdown renderer
-// (chatmd.js, with an h that writes HTML). The panel itself, a real server
-// and CORS: the chat suite (tests/browser/chat.py).
+// (chatmd.js, with an h that writes HTML); C2: tool calls put together from
+// the stream, the tools' schemas, the no-tools errors and the conversation
+// as it is sent (chat.js apiMessages). The panel itself, a real server and
+// CORS: the chat and chattools suites (tests/browser/chat.py, chattools.py).
 // Usage: node site/test_chat.mjs
 import assert from "node:assert/strict";
 import { PRESETS, STORE_KEY, cleanUrl, loadSettings, saveSettings, serviceOf, withService, missing } from "./chatpresets.js";
-import { ChatError, headersFor, listModels, sseDeltas, streamChat, reasonOf } from "./chatapi.js";
+import { ChatError, headersFor, listModels, sseChoices, mergeCalls, streamChat, reasonOf } from "./chatapi.js";
 import { mdRender, mdBlocks, safeHref } from "./chatmd.js";
+import { apiMessages, MAX_ROUNDS } from "./chat.js";
+import { toolSpecs } from "./chattools.js";
 
 class Mem {
 	constructor(v = {}) {
@@ -33,7 +37,9 @@ assert.equal(cleanUrl("https://h/v1///"), "https://h/v1");
 assert.equal(cleanUrl(null), "");
 
 const fresh = loadSettings(new Mem());
-assert.deepEqual(fresh, { preset: "openrouter", services: {} }, "nothing kept: OpenRouter, no service");
+assert.deepEqual(fresh, { preset: "openrouter", tools: true, services: {} }, "nothing kept: OpenRouter, no service, tools on");
+assert.equal(loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ tools: false, services: {} }) })).tools, false, "tools off is kept");
+assert.equal(loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ tools: "no", services: {} }) })).tools, true, "only false turns them off");
 assert.deepEqual(loadSettings(new Mem({ [STORE_KEY]: "{not json" })), fresh, "broken JSON reads as nothing kept");
 assert.deepEqual(loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ preset: "nope", services: { evil: { key: "k" }, groq: 5 } }) })),
 	fresh, "unknown presets and services dropped");
@@ -98,9 +104,12 @@ const whole = ev("Hel") + ": keep-alive\n\nevent: x\ndata: {oops\n\n" + 'data: {
 const cuts = [];
 for (let i = 0; i < whole.length; i += 7)
 	cuts.push(whole.slice(i, i + 7));
-assert.deepEqual(await all(sseDeltas(stream(cuts), groq)), ["Hel", "lo", " **w**"], "pieces in order, [DONE] ends");
-assert.deepEqual(await all(sseDeltas(stream([ev("a"), ev("b").trimEnd()]), groq)), ["a", "b"], "a last line without a newline");
-await assert.rejects(all(sseDeltas(stream([ev("a"), 'data: {"error":{"message":"overloaded"}}\n\n']), groq)),
+const texts = async (gen) => (await all(gen)).map((c) => c.delta && c.delta.content).filter(Boolean);
+assert.deepEqual(await texts(sseChoices(stream(cuts), groq)), ["Hel", "lo", " **w**"], "pieces in order, [DONE] ends");
+assert.deepEqual(await texts(sseChoices(stream([ev("a"), ev("b").trimEnd()]), groq)), ["a", "b"], "a last line without a newline");
+assert.equal((await all(sseChoices(stream(['data: {"choices":[]}\n\n', 'data: {"x":1}\n\n', ev("c")]), groq))).length, 1,
+	"events without a choice are skipped");
+await assert.rejects(all(sseChoices(stream([ev("a"), 'data: {"error":{"message":"overloaded"}}\n\n']), groq)),
 	(e) => e instanceof ChatError && e.kind === "stream" && /Groq stopped the answer with an error: overloaded/.test(e.message));
 
 // A fake fetch: records each call, answers with what the test gives.
@@ -138,7 +147,11 @@ for (const [status, body, kind, re] of cases)
 const refu = serviceOf(withService(fresh, "refuseless", { key: "rk", model: "m" }), "refuseless");
 await assert.rejects(listModels(refu, { fetchImpl: fake(json(403, {})) }), /data-center IP addresses/, "Refuseless's 403 hint");
 await assert.rejects(listModels(groq, { fetchImpl: async () => { throw new TypeError("Failed to fetch"); } }),
-	(e) => e.kind === "network" && /No answer the page can read from api\.groq\.com.*\(CORS\)/.test(e.message));
+	(e) => e.kind === "network" && /^No answer the page can read from api\.groq\.com\. Nothing answered there/.test(e.message));
+// The second try (no-cors) is answered: the service is up, its answers are not for web pages.
+let nth = 0;
+await assert.rejects(listModels(groq, { fetchImpl: async (u, init) => { if (nth++ === 0) throw new TypeError("x"); return { init }; } }),
+	(e) => e.kind === "network" && /The server answered, but it does not let web pages read its answers \(CORS\)\.$/.test(e.message));
 const openai = serviceOf(withService(fresh, "openai", { key: "ok", model: "m" }), "openai");
 await assert.rejects(listModels(openai, { fetchImpl: async () => { throw new TypeError("x"); } }), /OpenAI does not let a web page read/);
 const abortErr = new DOMException("aborted", "AbortError");
@@ -148,20 +161,80 @@ await assert.rejects(listModels(groq, { fetchImpl: fake(badBody) }), /\(502\)/, 
 
 const got = [];
 f = fake(new Response(stream([ev("Hi"), ev(" there"), "data: [DONE]\n\n"]), { headers: { "content-type": "text/event-stream; charset=utf-8" } }));
-assert.equal(await streamChat(groq, [{ role: "user", content: "q" }], { fetchImpl: f, onDelta: (t) => got.push(t) }), "Hi there");
+assert.deepEqual(await streamChat(groq, [{ role: "user", content: "q" }], { fetchImpl: f, onDelta: (t) => got.push(t) }),
+	{ content: "Hi there", calls: [] });
 assert.deepEqual(got, ["Hi", " there"]);
 assert.equal(f.calls[0].url, "https://api.groq.com/openai/v1/chat/completions");
 assert.equal(f.calls[0].init.method, "POST");
 assert.deepEqual(JSON.parse(f.calls[0].init.body), { model: "llama", messages: [{ role: "user", content: "q" }], stream: true });
 assert.equal(f.calls[0].init.headers["Content-Type"], "application/json");
 got.length = 0;
-assert.equal(await streamChat(groq, [], { fetchImpl: fake(json(200, { choices: [{ message: { content: "whole" } }] })),
-	onDelta: (t) => got.push(t) }), "whole", "a service that does not stream");
+assert.equal((await streamChat(groq, [], { fetchImpl: fake(json(200, { choices: [{ message: { content: "whole" } }] })),
+	onDelta: (t) => got.push(t) })).content, "whole", "a service that does not stream");
 assert.deepEqual(got, ["whole"]);
 await assert.rejects(streamChat(groq, [], { fetchImpl: fake(json(200, { choices: [] })) }), (e) => e.kind === "empty" && /empty answer/.test(e.message));
 await assert.rejects(streamChat(groq, [], { fetchImpl: fake(json(200, "x", "text/plain")) }), (e) => e.kind === "empty");
 await assert.rejects(streamChat(groq, [], { fetchImpl: fake(new Response(stream(["data: [DONE]\n\n"]),
 	{ headers: { "content-type": "text/event-stream" } })) }), (e) => e.kind === "empty");
+
+// ---- C2: tool calls ----
+const merged = (pieces) => {
+	const calls = [];
+	for (const p of pieces)
+		mergeCalls(calls, p);
+	return calls.map(({ id, name, args }) => [id, name, args]);
+};
+assert.deepEqual(merged([[{ index: 0, id: "a", type: "function", function: { name: "click", arguments: "" } }],
+	[{ index: 0, function: { arguments: '{"sel' } }], [{ index: 0, function: { arguments: 'ector":"#x"}' } }],
+	[{ index: 1, id: "b", function: { name: "read_page", arguments: "{}" } }]]),
+[["a", "click", '{"selector":"#x"}'], ["b", "read_page", "{}"]], "OpenAI: by index, arguments in pieces");
+assert.deepEqual(merged([[{ id: "g1", function: { name: "click", arguments: "{}" } }], [{ id: "g2", function: { name: "open_tab",
+	arguments: { tab: "memory" } } }]]), [["g1", "click", "{}"], ["g2", "open_tab", '{"tab":"memory"}']],
+"Gemini: whole calls without an index; arguments as an object");
+assert.deepEqual(merged([[{ index: 0, id: "z1", function: { name: "a", arguments: "{}" } }], [{ index: 0, id: "z2", function: { name: "b",
+	arguments: "{}" } }]]), [["z1", "a", "{}"], ["z2", "b", "{}"]], "every call numbered 0: told apart by id");
+assert.deepEqual(merged([[{ function: { name: "a", arguments: "{" } }], [{ function: { arguments: "}" } }], [{ function: { name: "b" } }],
+	[null, 5]]), [["", "a", "{}"], ["", "b", ""]], "no index and no id: a new name starts a new call");
+f = fake(new Response(stream(['data: {"choices":[{"delta":{"content":"Looking."}}]}\n\n',
+	'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"click","arguments":"{}"}}]}}]}\n\n',
+	'data: {"choices":[{"delta":{"tool_calls":[{"index":1,"type":"function","function":{"name":"run_js","arguments":"{}"}}]}}]}\n\n',
+	"data: [DONE]\n\n"]), { headers: { "content-type": "text/event-stream" } }));
+const tools = toolSpecs();
+const withTools = await streamChat(groq, [], { fetchImpl: f, tools });
+assert.equal(withTools.content, "Looking.");
+assert.deepEqual(withTools.calls.map((c) => [c.name, /^c1$|^call_page_\d+$/.test(c.id)]), [["click", true], ["run_js", true]],
+	"a call the service gave no id gets one");
+assert.deepEqual(JSON.parse(f.calls[0].init.body).tools, tools, "the tools go with the request");
+assert.deepEqual(tools.map((t) => t.function.name), ["read_page", "click", "type_text", "select", "run_js", "highlight", "present",
+	"machine_state", "find_symbol", "read_source", "open_tab", "open_source"]);
+const KEYS = new Set(["type", "description", "properties", "required", "enum", "items"]);
+const plain = (s) => Object.keys(s).every((k) => KEYS.has(k)) && (s.type !== "object" || (Object.keys(s.properties || {}).length > 0 &&
+	Object.values(s.properties).every(plain)));
+for (const t of tools)
+	assert.ok(t.type === "function" && /^[a-z_]{1,64}$/.test(t.function.name) && plain(t.function.parameters), t.function.name +
+		": a schema in the subset Gemini takes");
+for (const [status, said] of [[400, "registry.ollama.ai/library/x does not support tools"], [404, "No endpoints found that support tool use."],
+	[422, "function calling is not enabled"]])
+	await assert.rejects(streamChat(groq, [], { fetchImpl: fake(json(status, { error: { message: said } })), tools }),
+		(e) => e.kind === "notools" && e.message.includes("does not take tool calls") && e.message.includes(said), "no tools: " + status);
+await assert.rejects(streamChat(groq, [], { fetchImpl: fake(json(400, { error: { message: "does not support tools" } })) }),
+	(e) => e.kind === "http", "a request without tools is not told about tools");
+await assert.rejects(streamChat(groq, [], { fetchImpl: fake(json(401, { error: { message: "tools key" } })), tools }), (e) => e.kind === "auth");
+
+// The conversation as it goes to the service: earlier questions cut at HISTORY from a question on, the
+// last question whole; empty text left out; without tools no calls and no tool messages.
+const turn = (k) => [{ role: "user", content: "q" + k }, { role: "assistant", content: "", calls: [{ id: "i" + k, name: "click", args: "" }] },
+	{ role: "tool", callId: "i" + k, text: "r" + k }, { role: "assistant", content: "a" + k }];
+const log = [...Array(12).keys()].flatMap(turn);
+const sent = apiMessages(log, true);
+assert.equal(sent[0].role, "user", "starts with a question");
+assert.ok(sent.length <= 40 + 4 && sent.length > 36, "about HISTORY earlier messages and the last question: " + sent.length);
+assert.deepEqual(sent.slice(-4), [{ role: "user", content: "q11" }, { role: "assistant", tool_calls: [{ id: "i11", type: "function",
+	function: { name: "click", arguments: "{}" } }] }, { role: "tool", tool_call_id: "i11", content: "r11" }, { role: "assistant", content: "a11" }]);
+const short = apiMessages([...Array(20).keys()].flatMap((k) => turn(k).slice(0, 3)), true);
+assert.deepEqual([short.length, short[0].role, short[0].content], [42, "user", "q6"], "a cut at a tool message moves to the next question");
+assert.deepEqual(apiMessages(turn(0), false), [{ role: "user", content: "q0" }, { role: "assistant", content: "a0" }], "without tools");
+assert.equal(MAX_ROUNDS, 16);
 
 // ---- chatmd.js ----
 const VOID = new Set(["br", "hr"]);
@@ -201,4 +274,5 @@ assert.equal(md(""), "");
 assert.equal(safeHref("JAVASCRIPT:x"), null);
 assert.equal(mdBlocks("x\r\ny").length, 1, "CRLF");
 
-console.log("test_chat.mjs: presets and storage, requests, errors, the event-stream reader and the Markdown renderer pass");
+console.log("test_chat.mjs: presets and storage, requests, errors, the event-stream reader, tool calls, the conversation sent " +
+	"and the Markdown renderer pass");

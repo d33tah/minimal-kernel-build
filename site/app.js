@@ -10,13 +10,14 @@
 import * as app from "./app.js";
 
 import { PAGE, $, withV } from "./util.js";
-import { setStartPaused, setPrefSpeed, kernels, tab, selectedPage, setKernels, image, emulator } from "./page.js";
+import { setStartPaused, setPrefSpeed, kernels, tab, selectedPage, setKernels, image, emulator, state, api } from "./page.js";
 import { exposeMKB } from "./debug.js";
 import { initJumps } from "./jumpview.js";
 import { renderGraphInfo } from "./graph.js";
 import { initGraph } from "./graphinit.js";
 import { dbgOnChange } from "./dbginfo.js";
-import { initSource } from "./source.js";
+import { initSource, openSourceFile, openSourceLine } from "./source.js";
+import { srcFile, SRC } from "./srctext.js";
 import { initSrcEdit } from "./srcedit.js";
 import { initCoverage } from "./coverage.js";
 import { initImport, setCmdlineFromUrl, showImported } from "./symimport.js";
@@ -130,7 +131,9 @@ async function init() {
 	initPhoneLayout();
 	initBookmarks(); // before the menu: its keys in the dialog first
 	initRunBadge();
-	initChat(); // the chat button only: the chat loads on its first click
+	// The chat button only: the chat loads on its first click. Its tools
+	// (C2) read the page through these.
+	initChat({ state, api, srcFile, srcInfo: () => SRC, openSourceFile, openSourceLine });
 	window.addEventListener("hashchange", () => {
 		readHash();
 		linkInTab();

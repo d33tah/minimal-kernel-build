@@ -2,7 +2,8 @@
 // itself (chat.js and the modules it imports, chat.css) is not in the
 // page's bundle: the first click imports it, so the boot fetches and runs
 // none of it. This module hands it the bundle's React and store class
-// (README.md, "AI chat").
+// (README.md, "AI chat"), and (C2) what app.js gives initChat for the
+// model's tools: the page's store, API and source functions.
 
 import * as React from "react";
 import { flushSync } from "react-dom";
@@ -36,13 +37,13 @@ function chatModule() {
 	return loading;
 }
 
-function initChat() {
+function initChat(page) {
 	const b = $("chat_open");
 	b.addEventListener("click", async () => {
 		b.dataset.state = "loading";
 		try {
 			const m = await chatModule();
-			m.openChat({ React, createRoot, flushSync, Store, root: $("chat_root"), button: b });
+			m.openChat({ React, createRoot, flushSync, Store, root: $("chat_root"), button: b, page });
 			b.dataset.state = "ready";
 		} catch (e) {
 			loading = null; // the next click tries again

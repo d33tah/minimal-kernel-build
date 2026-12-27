@@ -18,13 +18,86 @@ with no text, "fail" a piece then an error event, "nodone" pieces and no
 streams REPLY in pieces (0.12 s apart) followed by "You asked: <the
 question>; earlier messages: N". GET /v1/models lists MODELS;
 /empty/v1/models lists none, /html/v1/models answers with HTML.
+
+Tool calls (C2, suite chattools): a question with "script:NAME" in it plays
+the script server.scripts[NAME], a list of rounds, each a list of calls
+(tool name, arguments: a dict, or a string sent as it is). Round k answers
+the k-th request after that question (the requests whose messages hold k
+assistant tool calls after it); after the last round the answer is the text
+"Script NAME done after k rounds.". The first path segment picks how the
+calls come, as the services send them (TOOL_VARIANTS): /v1 OpenAI's way,
+/anthropic/v1, /gemini/v1, /zeroidx/v1, /json/v1; /notools/v1 and
+/notools404/v1 refuse a request with tools as Ollama and OpenRouter do.
+Every request with tools or tool messages is checked (check_tools) the way
+the services are known to refuse them, and refused with a 400 that says
+why, so the chat shows it.
 """
 
 import http.server
 import json
+import re
 import socketserver
 import threading
 import time
+
+TOOL_VARIANTS = ("anthropic", "gemini", "zeroidx", "json", "notools", "notools404")
+SCHEMA_KEYS = {"type", "description", "properties", "required", "enum", "items"}
+TOOL_NAME = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+
+
+def schema_problem(s, where):
+    """What Gemini's OpenAI-compatible API is known to refuse in a tool's parameters (keys outside a
+    plain subset of JSON Schema, an object without properties)."""
+    if not isinstance(s, dict):
+        return f"{where}: not an object"
+    extra = set(s) - SCHEMA_KEYS
+    if extra:
+        return f"{where}: unknown keys {sorted(extra)}"
+    if s.get("type") == "object":
+        props = s.get("properties")
+        if not isinstance(props, dict) or not props:
+            return f"{where}: an object schema needs properties"
+        for k, v in props.items():
+            p = schema_problem(v, f"{where}.{k}")
+            if p:
+                return p
+    if s.get("type") == "array" and "items" in s:
+        return schema_problem(s["items"], f"{where}[]")
+    return ""
+
+
+def check_tools(variant, body):
+    """The reason a service would refuse this request's tools or tool messages, or ""."""
+    msgs = body.get("messages") or []
+    called, answered = [], set()
+    for i, m in enumerate(msgs):
+        for c in m.get("tool_calls") or []:
+            called.append(c.get("id"))
+            if not c.get("id") or c.get("type") != "function" or not isinstance((c.get("function") or {}).get("arguments"), str):
+                return f"messages[{i}].tool_calls: needs id, type function and arguments as a string: {c}"
+        if m.get("role") == "tool":
+            if m.get("tool_call_id") not in called:
+                return f"messages[{i}]: role 'tool' must answer a preceding message with 'tool_calls' ({m.get('tool_call_id')})"
+            answered.add(m.get("tool_call_id"))
+            if not isinstance(m.get("content"), str):
+                return f"messages[{i}]: a tool message's content must be a string"
+        if variant == "anthropic" and m.get("content") == "":
+            return f"messages[{i}]: text content blocks must be non-empty"
+        if m.get("role") == "assistant" and "content" in m and m["content"] is not None and not isinstance(m["content"], str):
+            return f"messages[{i}]: content must be a string"
+    if set(called) - answered:
+        return f"tool calls without a tool message after them: {sorted(set(called) - answered)}"
+    for t in body.get("tools") or []:
+        f = t.get("function") or {}
+        if t.get("type") != "function" or not TOOL_NAME.match(f.get("name") or ""):
+            return f"tools: a bad tool {t}"
+        if variant == "gemini":
+            p = schema_problem(f.get("parameters"), f.get("name"))
+            if p:
+                return "* GenerateContentRequest.tools[0].function_declarations: " + p
+    if variant == "anthropic" and body.get("tool_choice") not in (None, "auto"):
+        return "tool_choice: this model takes only auto"
+    return ""
 
 MODELS = ["mock-small", "mock-large", "models/mock-gem"]
 REPLY = ("Here is **bold** and `code`.\n\n- first item\n- second item\n\n```c\nint main(void) { return 0; }\n```\n\n"
@@ -40,6 +113,7 @@ class MockServer(socketserver.ThreadingTCPServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), Handler)
         self.log = []
+        self.scripts = {}
         self.lock = threading.Lock()
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -125,6 +199,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.json(401, {"error": {"message": "Invalid API key"}})
         msgs = (body or {}).get("messages") or []
         q = next((m.get("content", "") for m in reversed(msgs) if m.get("role") == "user"), "")
+        seg = self.path.split("/")[1]
+        variant = seg if seg in TOOL_VARIANTS else "openai"
+        if body and body.get("tools") and variant == "notools":
+            return self.json(400, {"error": {"message": "registry.ollama.ai/library/tiny:1b does not support tools"}})
+        if body and body.get("tools") and variant == "notools404":
+            return self.json(404, {"error": {"message": "No endpoints found that support tool use.", "code": 404}})
+        why = check_tools(variant, body or {})
+        if why:
+            self.server.mark(i, refused=why)
+            return self.json(400, {"error": {"message": why}})
+        script = re.search(r"script:(\w+)", q)
+        if script and script.group(1) in self.server.scripts:
+            return self.play(i, variant, script.group(1), msgs)
         if "forbid" in q:
             return self.json(403, {"error": {"message": "Blocked by the edge"}})
         if "gone" in q:
@@ -170,6 +257,54 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(b'data: {"error": {"message": "overloaded"}}\n\n')
             if "nodone" not in q:
                 self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+            self.server.mark(i, done=True)
+        except (BrokenPipeError, ConnectionResetError):
+            self.server.mark(i, aborted=time.monotonic())
+        self.close_connection = True
+
+    def play(self, i, variant, name, msgs):
+        """One round of a tool script, sent the way the variant's service sends tool calls."""
+        last_user = max(k for k, m in enumerate(msgs) if m.get("role") == "user")
+        k = sum(1 for m in msgs[last_user:] if m.get("role") == "assistant" and m.get("tool_calls"))
+        rounds = self.server.scripts[name]
+        self.server.mark(i, script=name, round=k)
+        if k >= len(rounds):
+            events = [{"choices": [{"index": 0, "delta": {"content": f"Script {name} done after {k} rounds."}}]},
+                      {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}]
+            return self.events(i, events)
+        calls = [(t, a if isinstance(a, str) else json.dumps(a)) for t, a in rounds[k]]
+        ids = [f"{variant}_{k}_{n}" for n in range(len(calls))]
+        if variant == "json":
+            tc = [{"id": ids[n], "type": "function", "function": {"name": t, "arguments": a}} for n, (t, a) in enumerate(calls)]
+            return self.json(200, {"choices": [{"index": 0, "message": {"role": "assistant", "content": None, "tool_calls": tc},
+                                                "finish_reason": "tool_calls"}]})
+        ev = lambda d, fin=None: {"choices": [{"index": 0, "delta": d, "finish_reason": fin}]}  # noqa: E731
+        events = [ev({"role": "assistant"})]
+        if variant == "anthropic":
+            events.append(ev({"content": "Let me look at the page."}))
+        for n, (t, a) in enumerate(calls):
+            if variant == "gemini":
+                # Whole, without an index (Gemini's OpenAI-compatible stream).
+                events.append(ev({"tool_calls": [{"id": ids[n], "type": "function", "function": {"name": t, "arguments": a}}]}))
+            elif variant == "zeroidx":
+                events.append(ev({"tool_calls": [{"index": 0, "id": ids[n], "type": "function", "function": {"name": t, "arguments": a}}]}))
+            else:
+                step = 11 if variant == "anthropic" else 5
+                events.append(ev({"tool_calls": [{"index": n, "id": ids[n], "type": "function", "function": {"name": t, "arguments": ""}}]}))
+                for p in range(0, len(a), step):
+                    events.append(ev({"tool_calls": [{"index": n, "function": {"arguments": a[p:p + step]}}]}))
+        events.append(ev({}, "stop" if variant == "gemini" else "tool_calls"))
+        return self.events(i, events)
+
+    def events(self, i, events):
+        try:
+            self.head(200, "text/event-stream")
+            for e in events:
+                self.wfile.write(b"data: " + json.dumps(e).encode() + b"\n\n")
+                self.wfile.flush()
+                time.sleep(0.02)
+            self.wfile.write(b"data: [DONE]\n\n")
             self.wfile.flush()
             self.server.mark(i, done=True)
         except (BrokenPipeError, ConnectionResetError):

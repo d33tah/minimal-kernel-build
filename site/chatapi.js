@@ -4,15 +4,25 @@
 // service (chatpresets.js serviceOf): its address and its key only.
 //
 // A failed request throws a ChatError whose message says what happened and
-// what to try: the network or CORS (the browser gives the page no answer it
-// can read), 401 (the key), 403 (the key's access or the connection), and
-// the service's own words for the rest.
+// what to try: the network, CORS or the browser's Local Network Access (the
+// browser gives the page no answer it can read; chatnet.js tells them
+// apart), 401 (the key), 403 (the key's access or the connection), a
+// service or model that takes no tools (C2), and the service's own words
+// for the rest.
+//
+// C2: a request may carry the page's tools (chattools.js); the answer is
+// then text, tool calls, or both. The calls come in pieces in the stream
+// (OpenAI: by index, the arguments a few characters at a time) or whole
+// (Gemini: each call in one piece, without an index), and are put together
+// here.
+
+import { whyNoAnswer } from "./chatnet.js";
 
 class ChatError extends Error {
 	constructor(message, kind, status = 0) {
 		super(message);
 		this.name = "ChatError";
-		this.kind = kind; // "network", "auth", "forbidden", "http", "stream", "empty"
+		this.kind = kind; // "network", "auth", "forbidden", "notools", "http", "stream", "empty"
 		this.status = status;
 	}
 }
@@ -31,14 +41,6 @@ function headersFor(svc, json = false) {
 	return h;
 }
 
-const hostOf = (url) => {
-	try {
-		return new URL(url).host;
-	} catch (e) {
-		return url;
-	}
-};
-
 // The service's words in an error body: OpenAI's {error: {message}}, a bare
 // {error: "..."}, {message}, {detail}, or Gemini's [{error: ...}].
 function reasonOf(body) {
@@ -49,9 +51,15 @@ function reasonOf(body) {
 	return typeof m === "string" ? m.slice(0, 300) : "";
 }
 
-// A ChatError for an answer that is not ok.
-function httpError(svc, status, body) {
+// A ChatError for an answer that is not ok. tools: the request carried tools;
+// a refusal that names them (Ollama: "... does not support tools", OpenRouter:
+// "No endpoints found that support tool use") says the model cannot use them.
+function httpError(svc, status, body, tools = false) {
 	const name = svc.preset.name, said = reasonOf(body), tail = said ? ' It said: "' + said + '"' : "";
+	if (tools && status >= 400 && status < 500 && status !== 401 && status !== 429 && /\btools?\b|function.?call/i.test(said))
+		return new ChatError(name + " or the model " + (svc.model || "picked") + " does not take tool calls, so the model cannot use " +
+			"this page. Pick a model that supports tools (function calling), or turn off \"Let the model use this page\" in " +
+			"Settings to chat without them." + tail, "notools", status);
 	if (status === 401)
 		return new ChatError(name + " refused the API key (401). Check the key in Settings." + tail, "auth", status);
 	if (status === 403)
@@ -67,17 +75,18 @@ function httpError(svc, status, body) {
 }
 
 // fetch() of one of the service's addresses; a rejected fetch (no answer the
-// page may read: a wrong address, the service down, or no CORS headers) and
-// an answer that is not ok become ChatErrors. An abort stays an AbortError.
-async function call(svc, path, init, fetchImpl) {
+// page may read: a wrong address, the service down, no CORS headers, or the
+// browser's Local Network Access) and an answer that is not ok become
+// ChatErrors. An abort stays an AbortError. net: whyNoAnswer's options (the
+// page's location and permissions; Node's tests give their own).
+async function call(svc, path, init, fetchImpl, net = {}, tools = false) {
 	let r;
 	try {
 		r = await fetchImpl(svc.url + path, init);
 	} catch (e) {
 		if (e && e.name === "AbortError")
 			throw e;
-		throw new ChatError("No answer the page can read from " + hostOf(svc.url) + ". The address may be wrong or the service " +
-			"down, or it does not let web pages call it (CORS)." + (svc.preset.hint ? " " + svc.preset.hint : ""), "network");
+		throw new ChatError(await whyNoAnswer(svc, { fetchImpl, signal: init.signal, ...net }), "network");
 	}
 	if (!r.ok) {
 		let body = null;
@@ -91,14 +100,14 @@ async function call(svc, path, init, fetchImpl) {
 		} catch (e) {
 			body = null;
 		}
-		throw httpError(svc, r.status, body);
+		throw httpError(svc, r.status, body, tools);
 	}
 	return r;
 }
 
 // The service's model ids, sorted (Gemini's "models/x" as "x").
-async function listModels(svc, { fetchImpl = fetch, signal } = {}) {
-	const r = await call(svc, "/models", { headers: headersFor(svc), signal }, fetchImpl);
+async function listModels(svc, { fetchImpl = fetch, signal, net } = {}) {
+	const r = await call(svc, "/models", { headers: headersFor(svc), signal }, fetchImpl, net);
 	let j;
 	try {
 		j = await r.json();
@@ -111,11 +120,11 @@ async function listModels(svc, { fetchImpl = fetch, signal } = {}) {
 	return [...new Set(ids)].sort();
 }
 
-// The text pieces of an event-stream body, as they come. Lines are cut on
-// \n (a \r before it dropped); "data: [DONE]" ends it; a data line with an
-// error object throws; lines that are not data (comments, event:) and data
-// that is not JSON are skipped.
-async function* sseDeltas(stream, svc) {
+// The choices[0] of each event of an event-stream body, as they come. Lines
+// are cut on \n (a \r before it dropped); "data: [DONE]" ends it; a data line
+// with an error object throws; lines that are not data (comments, event:),
+// data that is not JSON and events without a choice are skipped.
+async function* sseChoices(stream, svc) {
 	const reader = stream.getReader(), dec = new TextDecoder();
 	let buf = "";
 	try {
@@ -139,10 +148,9 @@ async function* sseDeltas(stream, svc) {
 				}
 				if (j && j.error)
 					throw new ChatError(svc.preset.name + " stopped the answer with an error: " + (reasonOf(j) || "no reason given"), "stream");
-				const c = j && j.choices && j.choices[0];
-				const t = c && ((c.delta && c.delta.content) || (c.message && c.message.content));
-				if (typeof t === "string" && t)
-					yield t;
+				const c = j && Array.isArray(j.choices) && j.choices[0];
+				if (c && typeof c === "object")
+					yield c;
 			}
 			if (done)
 				return;
@@ -152,28 +160,79 @@ async function* sseDeltas(stream, svc) {
 	}
 }
 
-// Send the conversation; onDelta(text) gets each piece of the answer as it
-// comes (a service that does not stream gives it all at once). Resolves
-// with the whole answer; throws a ChatError, or an AbortError after
-// signal's abort (the text so far went to onDelta).
-async function streamChat(svc, messages, { fetchImpl = fetch, signal, onDelta = () => {} } = {}) {
-	const r = await call(svc, "/chat/completions", { method: "POST", headers: headersFor(svc, true), signal,
-		body: JSON.stringify({ model: svc.model, messages, stream: true }) }, fetchImpl);
-	let all = "";
-	if (!(r.headers.get("content-type") || "").includes("text/event-stream")) {
-		const j = await r.json().catch(() => null);
-		const t = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-		all = typeof t === "string" ? t : "";
-		if (all)
-			onDelta(all);
-	} else
-		for await (const t of sseDeltas(r.body, svc)) {
-			all += t;
-			onDelta(t);
+// Adds a delta's tool-call pieces to calls ({ index, id, name, args }).
+// A piece belongs to the call of its index; one without an index (Gemini)
+// to the call of its id, or to the last call unless it names a function of
+// its own; a piece with another id than its index's call starts a new call
+// (services that number every call 0). Arguments come as text in pieces, or
+// (some servers) as an object.
+function mergeCalls(calls, pieces) {
+	for (const d of pieces) {
+		if (!d || typeof d !== "object")
+			continue;
+		const f = d.function && typeof d.function === "object" ? d.function : {};
+		const hasIx = typeof d.index === "number";
+		let c = hasIx ? calls.find((x) => x.index === d.index) : d.id ? calls.find((x) => x.id === d.id) : calls[calls.length - 1];
+		if (c && d.id && c.id && d.id !== c.id)
+			c = null;
+		if (c && !hasIx && !d.id && f.name && c.name)
+			c = null;
+		if (!c) {
+			c = { index: hasIx ? d.index : -1 - calls.length, id: "", name: "", args: "" };
+			calls.push(c);
 		}
-	if (!all)
-		throw new ChatError(svc.preset.name + " sent an empty answer. Try another model.", "empty");
-	return all;
+		if (typeof d.id === "string" && d.id && !c.id)
+			c.id = d.id;
+		if (typeof f.name === "string" && f.name && !c.name)
+			c.name = f.name;
+		if (typeof f.arguments === "string")
+			c.args += f.arguments;
+		else if (f.arguments && typeof f.arguments === "object")
+			c.args = JSON.stringify(f.arguments);
+	}
 }
 
-export { ChatError, headersFor, reasonOf, httpError, listModels, sseDeltas, streamChat };
+let callSeq = 0;
+
+// The calls as they go back to the service: each with an id (one the
+// service gave none gets its own) and a name.
+const finishCalls = (calls) => calls.filter((c) => c.name).map((c) => ({ id: c.id || "call_page_" + ++callSeq, name: c.name,
+	args: c.args }));
+
+// Send the conversation, with tools (OpenAI's "tools" list) when given;
+// onDelta(text) gets each piece of the answer's text as it comes (a service
+// that does not stream gives it all at once). Resolves with { content,
+// calls: [{ id, name, args }] }; throws a ChatError, or an AbortError after
+// signal's abort (the text so far went to onDelta).
+async function streamChat(svc, messages, { fetchImpl = fetch, signal, onDelta = () => {}, tools = null, net } = {}) {
+	const body = { model: svc.model, messages, stream: true };
+	if (tools && tools.length)
+		body.tools = tools;
+	const r = await call(svc, "/chat/completions", { method: "POST", headers: headersFor(svc, true), signal,
+		body: JSON.stringify(body) }, fetchImpl, net, !!body.tools);
+	let content = "";
+	const calls = [];
+	const take = (c) => {
+		const m = (c.delta && typeof c.delta === "object" ? c.delta : c.message) || {};
+		if (typeof m.content === "string" && m.content) {
+			content += m.content;
+			onDelta(m.content);
+		}
+		if (Array.isArray(m.tool_calls))
+			mergeCalls(calls, m.tool_calls);
+	};
+	if (!(r.headers.get("content-type") || "").includes("text/event-stream")) {
+		const j = await r.json().catch(() => null);
+		const c = j && Array.isArray(j.choices) && j.choices[0];
+		if (c && typeof c === "object")
+			take(c);
+	} else
+		for await (const c of sseChoices(r.body, svc))
+			take(c);
+	const done = finishCalls(calls);
+	if (!content && !done.length)
+		throw new ChatError(svc.preset.name + " sent an empty answer. Try another model.", "empty");
+	return { content, calls: done };
+}
+
+export { ChatError, headersFor, reasonOf, httpError, listModels, sseChoices, mergeCalls, streamChat };

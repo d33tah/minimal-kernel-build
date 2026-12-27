@@ -35,8 +35,9 @@ function cleanUrl(url) {
 	return String(url || "").trim().replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, "");
 }
 
-// What is kept: { preset, services: { id: { key, model, url } } }. A broken
-// or foreign value reads as nothing kept.
+// What is kept: { preset, tools, services: { id: { key, model, url } } };
+// tools (C2): the model may use the page, on unless turned off. A broken or
+// foreign value reads as nothing kept.
 function loadSettings(storage) {
 	let v = null;
 	try {
@@ -51,7 +52,7 @@ function loadSettings(storage) {
 			if (s && typeof s === "object")
 				services[p.id] = { key: String(s.key || ""), model: String(s.model || ""), url: p.id === "custom" ? String(s.url || "") : "" };
 		}
-	return { preset: v && PRESETS.some((p) => p.id === v.preset) ? v.preset : PRESETS[0].id, services };
+	return { preset: v && PRESETS.some((p) => p.id === v.preset) ? v.preset : PRESETS[0].id, tools: !(v && v.tools === false), services };
 }
 
 function saveSettings(storage, settings) {

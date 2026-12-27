@@ -120,6 +120,7 @@ from tests.browser.rebuildmap import suite_rebuildmap
 from tests.browser.srcfind import suite_srcfind
 from tests.browser.panelfit import suite_panelfit
 from tests.browser.chat import suite_chat
+from tests.browser.chattools import suite_chattools
 
 
 def default_cases():
@@ -237,6 +238,7 @@ SUITES = {
     "srcfind": (suite_srcfind, True),
     "panelfit": (suite_panelfit, True),
     "chat": (suite_chat, False),
+    "chattools": (suite_chattools, False),
 }
 
 

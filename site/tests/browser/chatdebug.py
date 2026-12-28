@@ -102,6 +102,12 @@ def chat_debug(ctx, mock):
             problems.append(f"the script did not end: {len(out)} results, ended {ended}")
             return report("chatdebug", problems, r)
         dbg = page.evaluate("window.__dbg")
+        # The hop opened its line in the Source panel: on the deployed site its DWARF may still be loading ("reading DWARF...").
+        try:
+            page.wait_for_function("() => { const e = document.getElementById('src_panel'); return !!e && /put_line/.test(e.innerText); }",
+                                   timeout=30000)
+        except PlaywrightError:
+            pass
         p = page.evaluate(PAGE_JS)
         r["stops"] = [d[:2] for d in dbg][-12:]
         # The Debugger's own status line: paused in hello_main (pause_at), then at put_line (the breakpoint), then back.

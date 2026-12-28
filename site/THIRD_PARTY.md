@@ -121,3 +121,26 @@ Each package's full copyright file is `/usr/share/doc/<package>/copyright`
 in the package; the source packages are linked above (also on
 <https://sources.debian.org/>).
 
+
+## MCP browser client (AI chat)
+
+`chatvendor/mcp.min.js` is the official [Model Context Protocol
+TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)
+client (`Client`, `StreamableHTTPClientTransport`, `SSEClientTransport`),
+bundled for the browser so the AI chat can use tools from MCP servers the
+user adds. The page talks to those servers straight from the browser (no
+proxy), so the client runs in the page; `chatmcp.js` imports this file,
+and only when a server is set up, never at boot. Built by
+`site/gen-chatvendor.mjs` with esbuild (the bundler and version of
+`build.mjs`, `site/package.json`), not rebuilt in CI: the committed
+files are the source of truth, checked by their SHA-256 (`node
+gen-chatvendor.mjs --check`, in the site job), as `gen-lz4.py` does.
+`chatvendor/LICENSES` carries each bundled package's own licence file.
+
+| file | source | pin | licence |
+|---|---|---|---|
+| `chatvendor/mcp.min.js` | esbuild bundle (minified, browser, ESM) of `@modelcontextprotocol/sdk`'s `client/index.js`, `client/streamableHttp.js` and `client/sse.js` and the packages they pull in (`zod`, `ajv`, `ajv-formats`, `content-type`, `eventsource`, `eventsource-parser`, `fast-deep-equal`, `fast-uri`, `json-schema-traverse`, `pkce-challenge`, `zod-to-json-schema`); SHA-256 recorded in `gen-chatvendor.mjs` (`FILES`) | [`@modelcontextprotocol/sdk`](https://www.npmjs.com/package/@modelcontextprotocol/sdk) version 1.32.3 (its dependency tree as npm resolved it at build time) | MIT (the SDK); the bundled packages are MIT, BSD-2-Clause, BSD-3-Clause or ISC, each package's own licence in `chatvendor/LICENSES` |
+
+To move the pin, change the version in `gen-chatvendor.mjs` (`PINS`),
+rebuild (`node gen-chatvendor.mjs`), and set the new SHA-256 in
+`gen-chatvendor.mjs` (`FILES`) and the version here.

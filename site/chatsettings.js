@@ -26,11 +26,77 @@ function savedText(svc, settings, kept, messages) {
 		") is kept: Back returns to it." : ""];
 }
 
+// The state of one configured MCP server, in words, for its row.
+const MCP_STATE = { connecting: "connecting...", connected: "connected", unsupported: "not supported", error: "error" };
+function mcpStateText(st) {
+	if (!st)
+		return "not connected yet";
+	if (st.state === "connected")
+		return "connected: " + st.tools + (st.tools === 1 ? " tool" : " tools");
+	return (MCP_STATE[st.state] || st.state) + (st.error ? ": " + st.error : "");
+}
+
+// The MCP servers section of Settings (C3): the servers the user added, each
+// with its state, a Remove button, and a row to add one (URL and an optional
+// auth header). A server's tools join the model's list; the page connects to
+// it straight from the browser (no proxy).
+function mcpSection(React, chat) {
+	const h = React.createElement;
+	const { useRef, useState } = React;
+	return function Mcp({ servers, status }) {
+		const url = useRef(null), hname = useRef(null), hval = useRef(null);
+		const byId = new Map((status || []).map((s) => [s.id, s]));
+		const n = servers ? servers.length : 0;
+		// Collapsed by default (open once the user has servers): Settings stays
+		// short for the common case with no MCP, so no control spills the panel.
+		const [open, setOpen] = useState(n > 0);
+		const add = () => {
+			const u = url.current.value.trim();
+			if (!u)
+				return;
+			chat.mcpAdd(u, hname.current.value.trim() ? { name: hname.current.value.trim(), value: hval.current.value } : null);
+			url.current.value = hname.current.value = hval.current.value = "";
+			setOpen(true);
+		};
+		return h("div", { className: "chatmcp", id: "chat_mcp", "data-open": open ? "1" : "" },
+			h("button", { type: "button", className: "chatmcphead", id: "chat_mcp_head",
+				"aria-expanded": open ? "true" : "false", onClick: () => setOpen(!open) },
+				"MCP servers" + (n ? " (" + n + ")" : "")),
+			open ? h("p", { className: "chathelp" }, "Add a Model Context Protocol server (Streamable HTTP or SSE, reachable from a web page: " +
+				"it must send CORS headers). Its tools join the model's tool list. The page connects straight from your browser, so a stdio " +
+				"server (a command) and a server without CORS do not work; the README lists which kinds do.") : null,
+			open && servers && servers.length ? h("ul", { className: "chatmcplist", id: "chat_mcp_list" },
+				servers.map((sv) => {
+					const st = byId.get(sv.id);
+					return h("li", { key: sv.id, className: "chatmcprow", "data-state": st ? st.state : "",
+						"data-url": sv.url },
+						h("span", { className: "chatmcpurl" }, sv.url, sv.header ? h("span", { className: "chatmcpauth" },
+							" (header " + sv.header.name + ")") : null),
+						h("span", { className: "chatmcpstate" }, mcpStateText(st)),
+						h("button", { type: "button", className: "chatmcpdel", "aria-label": "Remove this MCP server",
+							onClick: () => chat.mcpRemove(sv.id) }, "Remove"));
+				})) : null,
+			open ? h("div", { className: "chatmcpadd" },
+				h("input", { id: "chat_mcp_url", type: "url", inputMode: "url", ref: url, autoComplete: "off", spellCheck: false,
+					placeholder: "https://host/mcp (Streamable HTTP) or .../sse" }),
+				h("span", { className: "chatrow" },
+					h("input", { id: "chat_mcp_hname", type: "text", ref: hname, autoComplete: "off", spellCheck: false,
+						placeholder: "auth header name (optional, e.g. Authorization)" }),
+					h("input", { id: "chat_mcp_hval", type: "password", ref: hval, autoComplete: "off", spellCheck: false,
+						placeholder: "value (e.g. Bearer ...)" })),
+				h("span", { className: "chatrow" },
+					h("button", { id: "chat_mcp_add", type: "button", onClick: add }, "Add server"),
+					servers && servers.length ? h("button", { id: "chat_mcp_connect", type: "button",
+						onClick: () => chat.mcpConnect() }, "Reconnect") : null)) : null);
+	};
+}
+
 function settingsView(React, chat) {
 	const h = React.createElement;
 	const { useSyncExternalStore } = React;
 	const useChat = () => useSyncExternalStore(chat.store.subscribe, chat.store.getSnapshot);
 	const ModelField = modelPicker(React, chat);
+	const Mcp = mcpSection(React, chat);
 
 	return function Settings() {
 		const s = useChat(), svc = serviceOf(s.settings), custom = svc.preset.id === "custom";
@@ -69,6 +135,7 @@ function settingsView(React, chat) {
 			h("label", null, "Tool calls in the conversation ",
 				h("select", { id: "chat_toollog", value: s.settings.toolLog, onChange: (ev) => chat.setToolLog(ev.target.value) },
 					Object.entries(TOOL_LOG_NAMES).map(([k, v]) => h("option", { key: k, value: k }, v)))),
+			h(Mcp, { servers: s.settings.mcp, status: s.mcpStatus }),
 			h("p", { id: "chat_note", className: "chatnoteline", role: "status" }, s.note),
 			h("div", { className: "chatdonebar" }, h("button", { id: "chat_done", type: "submit" }, "Done")),
 			h("p", { className: "chathelp" }, "The key is kept in this browser (localStorage), one per service, and is sent only to " +

@@ -429,4 +429,4 @@ async function runTool(call, host, signal) {
 	}
 }
 
-export { TOOLS, toolSpecs, runTool, unmark, hideKeys, RESULT_MAX };
+export { TOOLS, toolSpecs, runTool, unmark, hideKeys, guard, RESULT_MAX };

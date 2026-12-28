@@ -47,10 +47,28 @@ const DEFAULT_ROUNDS = 64;
 // folded) or "none" (a count per answer).
 const TOOL_LOG_CHOICES = ["all", "line", "none"];
 
-// What is kept: { preset, tools, rounds, toolLog, services: { id: { key, model, url } } };
+// One MCP server as kept (C3): { id, url, header: { name, value } | null }.
+// A broken entry is dropped.
+function cleanMcp(list) {
+	if (!Array.isArray(list))
+		return [];
+	const out = [];
+	for (const s of list) {
+		if (!s || typeof s !== "object" || typeof s.url !== "string" || !s.url.trim())
+			continue;
+		const h = s.header && typeof s.header === "object" && s.header.name ?
+			{ name: String(s.header.name), value: String(s.header.value || "") } : null;
+		out.push({ id: typeof s.id === "string" && s.id ? s.id : "mcp" + (out.length + 1) + "-" + Date.now(),
+			url: s.url.trim(), header: h });
+	}
+	return out;
+}
+
+// What is kept: { preset, tools, rounds, toolLog, services: { id: { key, model, url } }, mcp: [...] };
 // tools (C2): the model may use the page, on unless turned off; rounds: one of
 // ROUND_CHOICES, DEFAULT_ROUNDS unless chosen; toolLog: one of TOOL_LOG_CHOICES,
-// "all" unless chosen. A broken or foreign value reads as nothing kept.
+// "all" unless chosen; mcp (C3): the MCP servers the user added. A broken or
+// foreign value reads as nothing kept.
 function loadSettings(storage) {
 	let v = null;
 	try {
@@ -67,7 +85,8 @@ function loadSettings(storage) {
 		}
 	return { preset: v && PRESETS.some((p) => p.id === v.preset) ? v.preset : PRESETS[0].id, tools: !(v && v.tools === false),
 		rounds: v && ROUND_CHOICES.includes(v.rounds) ? v.rounds : DEFAULT_ROUNDS,
-		toolLog: v && TOOL_LOG_CHOICES.includes(v.toolLog) ? v.toolLog : TOOL_LOG_CHOICES[0], services };
+		toolLog: v && TOOL_LOG_CHOICES.includes(v.toolLog) ? v.toolLog : TOOL_LOG_CHOICES[0], services,
+		mcp: cleanMcp(v && v.mcp) };
 }
 
 function saveSettings(storage, settings) {
@@ -109,4 +128,4 @@ function missing(svc) {
 	return "";
 }
 
-export { PRESETS, STORE_KEY, ROUND_CHOICES, DEFAULT_ROUNDS, TOOL_LOG_CHOICES, presetOf, cleanUrl, loadSettings, saveSettings, serviceOf, withService, missing };
+export { PRESETS, STORE_KEY, ROUND_CHOICES, DEFAULT_ROUNDS, TOOL_LOG_CHOICES, presetOf, cleanUrl, cleanMcp, loadSettings, saveSettings, serviceOf, withService, missing };

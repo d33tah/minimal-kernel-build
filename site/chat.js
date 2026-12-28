@@ -31,13 +31,14 @@
 
 import { loadSettings, saveSettings, serviceOf, withService, missing, TOOL_LOG_CHOICES } from "./chatpresets.js";
 import { listModels, streamChat, transient } from "./chatapi.js";
-import { toolSpecs, runTool, unmark } from "./chattools.js";
+import { toolSpecs, runTool, unmark, guard } from "./chattools.js";
 import { chatView } from "./chatview.js";
 import { makePageApi } from "./pageapi.js";
 import { traceOf, downloadTrace } from "./chattrace.js";
 import { appMap } from "./pageapimap.js";
 import { systemPrompt, PROMPT_VERSION } from "./chatprompt.js";
 import { PLAN_TOOL, GO_ON, pinned, planOf, planLines, repeats, shorten } from "./chatkeep.js";
+import { makeMcp } from "./chatmcp.js";
 
 // C2d (the operator: "jak mu pomóc się nie gubić?"): the system prompt is
 // chatprompt.js's (versioned, saved in the trace), with the page's map
@@ -108,11 +109,14 @@ function makeChat(host) {
 	const { React, createRoot, flushSync, Store, root, button, storage = localStorage, fetchImpl, now = () => Date.now() } = host;
 	if (host.page && !host.api)
 		host.api = makePageApi(host.page);
-	// The API keys (kept and in the settings now): never in what a tool
-	// returns to the model (chattools.js runTool), nor in a trace.
-	host.secrets = () => [...Object.values(loadSettings(storage).services), ...Object.values(store.get("settings").services)].map((s) => s.key);
+	// The API keys (kept and in the settings now) and the MCP auth-header
+	// values: never in what a tool returns to the model (chattools.js runTool),
+	// nor in a trace.
+	host.secrets = () => [...Object.values(loadSettings(storage).services), ...Object.values(store.get("settings").services)]
+		.map((s) => s.key).concat(host.mcp ? host.mcp.secrets() : []);
 	const store = new Store({ open: false, view: "log", settings: loadSettings(storage), kept: true, log: [], queue: [], busy: false,
-		run: null, marked: false, peek: false, models: { preset: "", ids: [], loading: false }, note: "", plan: null, peekTop: null });
+		run: null, marked: false, peek: false, models: { preset: "", ids: [], loading: false }, note: "", plan: null, peekTop: null,
+		mcpStatus: [] });
 	let nextId = 1, abort = null, modelsAbort = null, planId = 0, lastSystem = "", logTop = 0;
 	// The addresses that answered in this page: a failure there is a
 	// temporary one, not a wrong address or a network the service refuses.
@@ -126,6 +130,11 @@ function makeChat(host) {
 	};
 	const change = (id, fields) => set("log", store.get("log").map((m) => (m.id === id ? { ...m, ...fields } : m)));
 	const drop = (id) => set("log", store.get("log").filter((m) => m.id !== id));
+	// C3: the MCP servers' client (chatmcp.js). It keeps the connections; its
+	// tools join the model's list, and its status shows in Settings.
+	if (!host.mcp)
+		host.mcp = makeMcp({ fetchImpl, onStatus: (list) => set("mcpStatus", list),
+			onNote: (text) => push({ role: "note", content: text }) });
 	const run = (fields) => set("run", { ...store.get("run"), ...fields });
 	// Busy: the panel's Send/Stop, and the chat button (seen with the panel closed too).
 	const busy = (on) => {
@@ -169,7 +178,8 @@ function makeChat(host) {
 		let text = "";
 		for (let attempt = 0; ; attempt++) {
 			try {
-				const a = await streamChat(s, msgs, { fetchImpl, signal, tools: tools ? [...toolSpecs(), { type: "function", function: PLAN_TOOL }] : null,
+				const a = await streamChat(s, msgs, { fetchImpl, signal, tools: tools ? [...toolSpecs(),
+					...(host.mcp ? host.mcp.toolSpecs() : []), { type: "function", function: PLAN_TOOL }] : null,
 					onDelta: (t) => {
 						text += t;
 						if (store.get("run").phase !== "write")
@@ -217,8 +227,16 @@ function makeChat(host) {
 		}
 	}
 
+	// An MCP tool's result, with the same guard as the page's tools: API keys
+	// and MCP auth headers hidden, the text cut at the result limit.
+	const mcpResult = (r) => ({ ...r, text: guard(String(r.text || "(nothing)"), host) });
+
 	async function rounds(s, tools, limit, signal) {
 		const again = repeats();
+		// C3: connect the MCP servers (if any) before the first request, so
+		// their tools are in the list; already-connected ones are kept.
+		if (tools && host.mcp && store.get("settings").mcp && store.get("settings").mcp.length)
+			await host.mcp.sync(store.get("settings").mcp);
 		for (let round = 1; ; round++) {
 			inject();
 			run({ round, phase: "wait", tool: "" });
@@ -257,7 +275,8 @@ function makeChat(host) {
 				change(ids[i], { status: "running", t: now() });
 				run({ phase: "tool", tool: a.calls[i].name });
 				const call = a.calls[i];
-				const r = again.before(call) || again.after(call, call.name === PLAN_TOOL.name ? setPlan(call) : await runTool(call, host, signal));
+				const r = again.before(call) || again.after(call, call.name === PLAN_TOOL.name ? setPlan(call) :
+					host.mcp && host.mcp.isMcp(call.name) ? mcpResult(await host.mcp.call(call)) : await runTool(call, host, signal));
 				change(ids[i], { status: r.ok ? "ok" : "error", text: r.text, end: now() });
 				run({ calls: store.get("run").calls + 1 });
 				if (r.block)
@@ -374,6 +393,27 @@ function makeChat(host) {
 			if (TOOL_LOG_CHOICES.includes(v))
 				keep({ ...store.get("settings"), toolLog: v }, () => "");
 		},
+		// C3: the MCP servers. Add one (url, optional auth header), remove one,
+		// or connect/refresh them. Each change is kept and the servers synced.
+		mcpAdd(url, header) {
+			const u = String(url || "").trim();
+			if (!u)
+				return;
+			const h = header && header.name ? { name: String(header.name).trim(), value: String(header.value || "") } : null;
+			const server = { id: "mcp" + nextId++ + "-" + now(), url: u, header: h };
+			keep({ ...store.get("settings"), mcp: [...store.get("settings").mcp, server] },
+				() => "Added the MCP server " + u + "; connecting...");
+			host.mcp.sync(store.get("settings").mcp);
+		},
+		mcpRemove(id) {
+			keep({ ...store.get("settings"), mcp: store.get("settings").mcp.filter((s) => s.id !== id) },
+				() => "Removed the MCP server.");
+			host.mcp.sync(store.get("settings").mcp);
+		},
+		mcpConnect() {
+			set("note", "Connecting to the MCP servers...");
+			host.mcp.sync(store.get("settings").mcp);
+		},
 		forgetKey() {
 			const s = store.get("settings");
 			keep(withService(s, s.preset, { key: "" }), () => "The " + svc().preset.name + " key is forgotten: it is no longer kept in this browser.");
@@ -478,6 +518,10 @@ function makeChat(host) {
 	const Panel = chatView(React, c);
 	const r = createRoot(root);
 	flushSync(() => r.render(React.createElement(Panel)));
+	// C3: reconnect the MCP servers kept from a past visit, so their tools and
+	// their state are ready without waiting for the first question.
+	if (store.get("settings").mcp && store.get("settings").mcp.length)
+		host.mcp.sync(store.get("settings").mcp);
 	return c;
 }
 

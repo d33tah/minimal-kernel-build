@@ -913,6 +913,9 @@ jobs:
         node site/jscov/relist.js --check
         # The vendored LZ4 module (snapshots) is the pinned upstream file.
         site/gen-lz4.py --check
+        # C3: the vendored MCP browser client (chatvendor/mcp.min.js) is the
+        # pinned build of the official TypeScript SDK (its per-file SHA-256).
+        node site/gen-chatvendor.mjs --check
         # Which commit is deployed: shown in the page header.
         python3 -c 'import json, os, subprocess
         g = lambda f: subprocess.run(["git", "log", "-1", "--format=" + f], capture_output=True, text=True).stdout.strip()
@@ -1188,6 +1191,7 @@ jobs:
         - chatux
         - chatdebug,chatpath
         - chatkeep
+        - chatmcp
         - chatshow,chatend
         - ways
         - ways_debian

@@ -4598,22 +4598,55 @@ server of its own between the user and the service.
   server answer this origin: `OLLAMA_ORIGINS=https://d33.pl ollama serve`.
   A page served from this computer itself (`http://localhost`) needs no
   permission.
+- MCP servers (C3, `chatmcp.js`): Settings has an "MCP servers" section
+  to add [Model Context Protocol](https://modelcontextprotocol.io)
+  servers (an address and, if the server needs one, an auth header such
+  as `Authorization`). A connected server's tools join the model's tool
+  list under the names `mcp_<server>_<tool>` (the server's own name
+  sanitised, so a page tool and an MCP tool never clash), with their own
+  JSON-Schema parameters cut to the subset the services take. A call to
+  one runs `tools/call` over that server's connection; its result shows
+  in the conversation like a page tool's, through the same guard (the
+  auth header value, like an API key, is hidden from the model, and the
+  text is cut at 8,000 characters). The auth header is sent only to its
+  own server's address, and never to the model's service.
+  The operator asked for no proxy, so the page talks to each server
+  straight from the browser, with the official MCP TypeScript SDK client
+  (`Client`, `StreamableHTTPClientTransport`, `SSEClientTransport`)
+  bundled in `chatvendor/mcp.min.js` (`THIRD_PARTY.md`), loaded only when
+  a server is set up, never at boot. The current Streamable HTTP
+  transport is used; an address ending in `/sse` uses the older SSE
+  transport, and a Streamable HTTP server that answers the first POST
+  404 or 405 falls back to SSE. Only a server a web page can reach works:
+  it must send CORS headers for this page's origin (`chatnet.js`'s words
+  say so when it does not), and a stdio server (a command to run, not a
+  URL) cannot be reached from a page at all; both are reported in the
+  section as not supported, with no tools added. Which kinds work:
+  - a Streamable HTTP or SSE server with CORS (`Access-Control-Allow-Origin`
+    for the page's origin, and `Mcp-Session-Id` exposed) works, whether
+    public or on this computer (with the Local Network Access allowance
+    the chat describes for local model servers);
+  - a server without CORS headers, or one reached only over stdio, does
+    not; run such a server behind a Streamable HTTP endpoint with CORS,
+    or start a local one in HTTP mode with the page's origin allowed.
 - Loading: the page's bundle holds only `chatbutton.js`. The first click
   imports `chat.js` (and through it `chatview.js`, `chatsettings.js`,
   `chatmodels.js`, `chatusage.js`, `chattrace.js`, `chatapi.js`,
   `chatnet.js`, `chatpresets.js`, `chatmd.js`, `chattools.js`,
-  `chatpage.js`, `pageapi.js`) and `chat.css`, unbundled, and hands
-  them the bundle's React and `Store`: the boot fetches, parses and runs
-  none of the chat. If the files cannot be loaded, the button says so in
-  its title and the next click tries again.
+  `chatpage.js`, `chatmcp.js`, `pageapi.js`) and `chat.css`, unbundled,
+  and hands them the bundle's React and `Store`: the boot fetches, parses
+  and runs none of the chat. The MCP client (`chatvendor/mcp.min.js`) is
+  imported by `chatmcp.js` only once an MCP server is configured. If the
+  files cannot be loaded, the button says so in its title and the next
+  click tries again.
 - Layout: on a desktop the panel opens left of the button column, above
   the bottom edge (left of the Source panel when that is open); on a
   phone (640 px or less) it takes the whole screen with its own close
   button. Colours are the page's, light and dark.
 
-Tests: suites chat, chattools, chatux and chatkeep (rows C1, C2, C2c
-and C2d in the table above), `test_chat.mjs`, `test_chatux.mjs` and
-`test_chatkeep.mjs`.
+Tests: suites chat, chattools, chatux, chatkeep and chatmcp (rows C1,
+C2, C2c, C2d and C3 in the table above), `test_chat.mjs`,
+`test_chatux.mjs` and `test_chatkeep.mjs`.
 
 ## Testing
 

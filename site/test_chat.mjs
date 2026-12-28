@@ -37,8 +37,17 @@ assert.equal(cleanUrl("https://h/v1///"), "https://h/v1");
 assert.equal(cleanUrl(null), "");
 
 const fresh = loadSettings(new Mem());
-assert.deepEqual(fresh, { preset: "openrouter", tools: true, rounds: 64, toolLog: "all", services: {} },
-	"nothing kept: OpenRouter, no service, tools on, 64 rounds, every tool call shown");
+assert.deepEqual(fresh, { preset: "openrouter", tools: true, rounds: 64, toolLog: "all", services: {}, mcp: [] },
+	"nothing kept: OpenRouter, no service, tools on, 64 rounds, every tool call shown, no MCP servers");
+// C3: the MCP servers kept, broken entries dropped, an auth header read.
+const mcpKept = loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ services: {}, mcp: [
+	{ id: "a", url: "https://host/mcp" }, { id: "b", url: "https://x/mcp", header: { name: "Authorization", value: "Bearer t" } },
+	{ url: "" }, { nope: 1 }, "bad"] }) })).mcp;
+assert.deepEqual(mcpKept, [{ id: "a", url: "https://host/mcp", header: null },
+	{ id: "b", url: "https://x/mcp", header: { name: "Authorization", value: "Bearer t" } }],
+	"MCP servers: good entries kept with their header, broken ones dropped");
+assert.deepEqual(loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ services: {}, mcp: "nope" }) })).mcp, [],
+	"a broken mcp value reads as no servers");
 const roundsOf = (v) => loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ rounds: v, services: {} }) })).rounds;
 assert.deepEqual([roundsOf(0), roundsOf(64), roundsOf(7), roundsOf("0"), roundsOf(null), roundsOf(-1)], [0, 64, 64, 64, 64, 64],
 	"rounds: one of the choices (0: no limit), else 64");

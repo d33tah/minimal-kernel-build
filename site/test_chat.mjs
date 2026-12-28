@@ -215,7 +215,9 @@ assert.deepEqual(tools.map((t) => t.function.name), ["read_page", "click", "type
 	"list_edits", "edit_source", "revert_edit", "build_status", "rebuild_and_boot", "wait_for", "open_tab", "open_source",
 	// C2b
 	"run_to", "back_to", "breakpoints", "hot_patch", "snapshots", "read_memory", "memory_map", "build_log", "callers", "callees", "calls",
-	"call_path", "select_call", "narrate", "present_path", "walkthrough"]);
+	"call_path", "select_call", "narrate", "present_path", "walkthrough",
+	// C2d
+	"page_map", "show_source", "show_memory", "show_call", "show_register", "show_row", "show_event"]);
 const KEYS = new Set(["type", "description", "properties", "required", "enum", "items"]);
 const plain = (s) => Object.keys(s).every((k) => KEYS.has(k)) && (s.type !== "object" || (Object.keys(s.properties || {}).length > 0 &&
 	Object.values(s.properties).every(plain)));

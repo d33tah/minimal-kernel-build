@@ -28,6 +28,8 @@ import { renderGraphInfo, focusFrame, GINFO } from "./graph.js";
 import { jumpsFor, JK } from "./jumps.js";
 import { SPEEDS, MSET } from "./machtab.js";
 import { ffActive } from "./fastforward.js";
+import { pageWalk } from "./pagewalk.js";
+import { endText } from "./debugui.js";
 
 const PAGE_HOST = Object.freeze({
 	state, api, srcFile, srcInfo: () => SRC, openSourceFile, openSourceLine, chooseKernel, bootPressed, loading, doStep, machPause,
@@ -42,6 +44,8 @@ const PAGE_HOST = Object.freeze({
 	// Patch running kernel, snapshots, the build log.
 	hp: () => HP, hpPatches, hpRun, snap: () => SNAP, snapshots: () => snapshots, saveSnapshot, restoreSnapshot, snapRestoreWhy,
 	buildLog: () => RB.logEl.textContent,
+	// C2d: virtual addresses (read_memory, show_memory), the run end banner's text (machine_state).
+	pageWalk, endText,
 	withV,
 });
 

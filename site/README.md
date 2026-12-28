@@ -4461,6 +4461,42 @@ server of its own between the user and the service.
   miss names the closest lines), `grepSource` says it is case-insensitive
   and when a plain text looks like a regular expression, `revertEdit`
   says which lines came back, `openTab` checks that the panel shows.
+  C2d (from the operator's chat dumps of 2026-12-28): `pageapirun.js`:
+  `until` of `selectKernel` and `boot` takes the boot's milestones
+  (`decompressor`, `start_kernel`, `init`: kernel_execve ran, `user`: a
+  system call from user mode, `hello`, `idle`: the run ended or the CPU
+  waits in hlt after init), a function name or an Until table line; any
+  other text is refused before anything boots, with the list. A milestone
+  the JIT passed (which records nothing) counts as reached when a later one
+  is. A run that ends or pauses first says so at once with its end, never
+  after the timeout. `state` gives `phase` (bios, decompressor, kernel,
+  user, idle, ended), `milestones` and `end` (kind, the end banner's text,
+  the exit code, whether it is the normal end: minified's /init exits
+  with code 0, so the kernel panics); `step`, `resume` and `runTo` on an
+  ended machine are refused with what to do. `readMemory` takes virtual
+  addresses (the page tables now, else the kernel's map) and names RAM's
+  physical range when it cannot. `calls` and `selectCall` say when a
+  function exists but was not recorded (the recorded window, how to
+  record it), and `near` never suggests the name asked for. A read of a
+  file you edited (`readSource`, `openSource`, `grepSource`) says whether
+  the running kernel was built from the edit (`readSource({ built: true })`
+  gives the running text); the Source panel's title marks it ("edited,
+  not built"). `pageapiview.js`: `layout` (the chat's `page_map`: every
+  tab's regions from `pageapimap.js` LAYOUT, what they hold, the show verb
+  for their items, whether each is visible now, and what lies over every
+  tab), and the show verbs `showSource`, `showMemory` (the Page tab's
+  lines, or the page's square in the Memory tab), `showCall` (a box over
+  the call in the timeline, or the call tree's rows), `showRegister`,
+  `showRow` (the Until table, snapshots, edits) and `showEvent`: each
+  switches the tab, scrolls the item into view, then into the stretch of
+  the window that the chat panel, the narration, the walkthrough and the
+  Source panel leave free, marks only it with a label (`.mkbmark`,
+  `.mkbmarklabel`, `.mkbbox` in `pageapi.css`; the last marks go unless
+  `keep`; marks come back when the panel is drawn again), and says what
+  the user sees: the tab, the item's box, whether it is fully in view,
+  what covers it, its text. Suites chatshow (hello: every verb, the
+  marks read from the DOM, 1280 light and 390 dark) and chatend
+  (minified-linux: the dump replayed).
 - The page API for page scripts: `await MKB.pageApi()` (`pagehost.js`,
   in the bundle) loads `pageapi.js` and gives the same API object the chat
   and run_js use (one per page: the same breakpoints, narration and

@@ -61,13 +61,17 @@ function editDistance(a, b) {
 }
 
 // The names of list closest to q: containing it first, then by edit
-// distance (of the same length give or take a few), at most n.
+// distance (of the same length give or take a few), at most n. Never q
+// itself (C2d item 9d: "no recorded call of kernel_init; did you mean:
+// kernel_init"): an error about a name that exists says so in its words.
 function near(q, list, n = 5) {
-	const w = String(q || "").toLowerCase().trim();
+	const w = String(q || "").toLowerCase().trim(), exact = String(q || "").trim();
 	if (!w)
 		return [];
 	const scored = [];
-	for (const name of list) {
+	for (const name of new Set(list)) {
+		if (name === exact)
+			continue;
 		const l = name.toLowerCase();
 		let score;
 		if (l.includes(w) || w.includes(l))

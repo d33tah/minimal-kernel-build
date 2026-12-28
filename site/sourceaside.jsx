@@ -12,7 +12,7 @@
 
 import { memo, useLayoutEffect } from "react";
 import { hex } from "./util.js";
-import { noDebugger, stepper, symbols, api } from "./page.js";
+import { noDebugger, stepper, symbols, api, image } from "./page.js";
 import { useController, DomNodes } from "./ui.jsx";
 import { SRCV, SWV, EDBAR, EDSTATE } from "./srcview.js";
 import { srcPanel, closeSource, openSourceFile, openSourceLine, fileLines, srcBodyClick, srcSwPick } from "./source.js";
@@ -268,6 +268,22 @@ function srcAddrsView(path, pick, start) {
 	};
 }
 
+// A mark beside the title when the file has an edit (C2d item 9f: the chat
+// read "Hello, World! xd" from an edit that was never built, while the
+// machine printed "Hello, World!"): whether the running kernel was rebuilt
+// from it (srcedit.js edSync draws EDBAR again when that changes).
+const SrcEdited = memo(function SrcEdited({ path }) {
+	useController(EDBAR);
+	const e = path ? edMap().get(path) : null;
+	if (!e)
+		return null;
+	const built = !!image && !!image.edits && image.edits[path] === e.text;
+	return <span id="src_edited" className={"srcedited" + (built ? " built" : "")} data-built={built ? "1" : "0"}
+		title={built ? "The running kernel was rebuilt in this browser from your edit of this file." :
+			"You edited this file in this browser and the running kernel was not built from it: the panel shows the text the machine " +
+			"runs; Edit shows yours; Rebuild and boot builds it."}>{built ? "rebuilt from your edit" : "edited, not built"}</span>;
+});
+
 // The editor bar's line: where the caret is, saved or not (drawn at every key).
 const EdStateLine = memo(function EdStateLine() {
 	useController(EDSTATE);
@@ -382,6 +398,8 @@ function SourceAside({ box }) {
 		<>
 			<div className="scan srchead">
 				<SrcTitle fn={sp ? sp.fn : null} path={sp ? sp.path : ""} whole={!!sp && !!sp.whole} range={SRCV.range} />
+				{" "}
+				<SrcEdited path={sp ? sp.path : ""} />
 				{" "}
 				<span className="srcbtns">
 					<button id="bm_add_src" type="button" className="bmadd" aria-label="Bookmark the picked line" onClick={() => bmAsk(bmDraftHere("src"))}

@@ -69,11 +69,15 @@ FAKE_JS = """async () => {
   await err('bootTimeout', () => api.boot({ timeout: 1 }));
   snap.booted = { image: snap.image };
   page.bootPressed = () => { snap.booted = { image: snap.image }; };
-  await err('screenTimeout', () => api.boot({ until: 'never shown here', timeout: 1 }));
-  await err('stopped', () => api.boot({ until: 'never shown here' }, { signal: AbortSignal.abort() }));
+  // (A screen that never shows the line: the page's own, which the fake reads, out of sight.)
+  const scr = document.getElementById('screen_container'), hide = (h) => { scr.id = h ? 'screen_container_off' : 'screen_container'; };
+  hide(true);
+  await err('screenTimeout', () => api.boot({ until: 'Still alive', timeout: 1 }));
+  await err('stopped', () => api.boot({ until: 'Still alive' }, { signal: AbortSignal.abort() }));
   const ac = new AbortController();
   setTimeout(() => ac.abort(), 150);
-  await err('stoppedLater', () => api.boot({ until: 'never shown here' }, { signal: ac.signal }));
+  await err('stoppedLater', () => api.boot({ until: 'Still alive' }, { signal: ac.signal }));
+  hide(false);
   await err('step', () => api.step());
   await err('pause', () => api.pause({ screen: true }));
   await err('resume', () => api.resume({ wait: 0 }));
@@ -96,7 +100,9 @@ FAKE_JS = """async () => {
   await err('rebuildTimeout', () => api.rebuild({ timeout: 1 }));
   rb.busy = false;
   page.rebuild = async () => { rb.state = 'done'; };
-  await err('rebuildScreen', () => api.rebuild({ until: 'never shown here', timeout: 1 }));
+  hide(true);
+  await err('rebuildScreen', () => api.rebuild({ until: 'Still alive', timeout: 1 }));
+  hide(false);
   rb.can = { ok: false, why: 'no kit' };
   await err('rebuildCannot', () => api.rebuild());
   await err('selector', () => api.waitFor({ selector: '[[' }));
@@ -166,7 +172,10 @@ def chat_api(ctx, mock):
             2: lambda o: '"kernel": "hello"' in o and "Still alive" in o,
             3: lambda o: '"booted": true' in o and "Still alive" in o,
             4: lambda o: '"run_state": "paused"' in o,
-            5: lambda o: '"function_at_eip"' in o,
+            # hello halts with interrupts off just after "Still alive": its end, so step is refused (C2d item 9a), unless the
+            # pause came first.
+            5: lambda o: (o.startswith("error: the machine has ended (Halted: hlt with interrupts off") and "step cannot run it on" in o) or
+            '"function_at_eip"' in o,
             6: lambda o: '"path": "boot/hello.c"' in o and '"text": "' in o and "Still alive" in o,
             7: lambda o: o.startswith("1 files containing \"hello.c\":\nboot/hello.c"),
             8: lambda o: o.startswith("0 files containing \"Still alive\""),
@@ -185,8 +194,8 @@ def chat_api(ctx, mock):
         for k, test in want.items():
             if not test(out[k]):
                 problems.append(f"{res[k][0]} {json.dumps(res[k][1])[:80]}: {out[k][:400]!r}")
-        # The page itself: a new boot each for select_kernel and boot, 5 more steps, the edit in the editor, the list and
-        # the overlay while it lasted, nothing after revert_edit.
+        # The page itself: a new boot each for select_kernel and boot, the edit in the editor, the list and
+        # the overlay while it lasted, nothing after revert_edit (no steps: the machine had ended).
         boots = page.evaluate("window.__boots.length")
         steps = [s["steps"] for s in seen if s["steps"] >= 0]
         during = [s for s in seen if s["edits"] == ["boot/hello.c"]]
@@ -205,11 +214,11 @@ def chat_api(ctx, mock):
         for k, v in FAKE_WANT.items():
             if fake.get(k) != v:
                 problems.append(f"pageapi {k}: {fake.get(k)} (want {v})")
-        checks = {"screenTimeout": "booted, but the screen did not show \"never shown here\" within 1 s; it shows: ",
+        checks = {"screenTimeout": "booted, but the screen did not show \"Still alive\" within 1 s; it shows: ",
                   "pause": '"screen":', "symbols": "closest: alpha", "grepBad": "not a regular expression",
                   "grepMax": '"matches":[{"path":"a.c","line":1,"text":"x"}]', "grepSkip": '"searched":0,"matches":[]', "editLines": '"changed":[1,3]',
                   "rebuildNoWait": '"busy":true', "rebuildTimeout": "the rebuild did not end within 1 s", "rebuildScreen":
-                  '"note":"the screen did not show \\"never shown here\\""'}
+                  '"note":"the screen did not show \\"Still alive\\""'}
         for k, want in checks.items():
             if want not in " ".join(fake.get(k) or []):
                 problems.append(f"pageapi {k}: {fake.get(k)} lacks {want}")

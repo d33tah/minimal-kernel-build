@@ -151,7 +151,7 @@ await assert.rejects(api.openTab({ tab: "sorce" }), /no tab sorce; the tabs: mac
 assert.deepEqual(await api.openTab({ tab: "source" }), { tab: "source", visible: true });
 // C2b item 14: a tab whose panel does not show is said not to (the fake about panel has none).
 await assert.rejects(api.openTab({ tab: "about" }), /the about tab was asked for, but its panel #panel_about is not shown/);
-assert.deepEqual(api.openSource({ path: "boot/hello.c", line: 4 }), { path: "boot/hello.c", line: 4 });
+assert.deepEqual(await api.openSource({ path: "boot/hello.c", line: 4 }), { path: "boot/hello.c", line: 4 });
 
 // Actions: a kernel picked through the Kernel menu's function, waited for.
 await assert.rejects(api.selectKernel({ kernel: "minified" }),
@@ -159,7 +159,20 @@ await assert.rejects(api.selectKernel({ kernel: "minified" }),
 const sel = await api.selectKernel({ kernel: "hello", until: "Still alive", timeout: 5 });
 assert.deepEqual(sel, { kernel: "hello", booted: true, run_state: "paused", debugger: "off", screen: fake.screen });
 assert.deepEqual(fake.calls.at(-1), ["chooseKernel", "hello"]);
-await assert.rejects(api.selectKernel({ kernel: "hello", until: "never", timeout: 1 }), /the screen did not show "never" within 1 s/);
+// C2d item 2: until is a milestone, a function or an Until table's line; another text is refused before anything boots.
+const nCalls = fake.calls.length;
+await assert.rejects(api.selectKernel({ kernel: "hello", until: "Hello, World! xd" }), (e) =>
+	/^until "Hello, World! xd" is not a milestone: until takes decompressor \(.*\), start_kernel \(.*, idle \(.*\), a function name, or a line the Until table counts to \(Hello, World!, Still alive\)\. For other text on the screen: wait_for/
+		.test(e.message) && /did you mean: Hello, World!, hello\?$/.test(e.message));
+assert.equal(fake.calls.length, nCalls, "nothing booted");
+const was = [fake.screen, snapshot.runState];
+[fake.screen, snapshot.runState] = ["SeaBIOS", "running"];
+await assert.rejects(api.selectKernel({ kernel: "hello", until: "Still alive", timeout: 1 }),
+	/ApiError: booted, but the screen did not show "Still alive" within 1 s; it shows: SeaBIOS; now: running, milestones reached: none$/);
+[fake.screen, snapshot.runState] = was;
+await assert.rejects(api.selectKernel({ kernel: "hello", until: "never", timeout: 1 }),
+	/ApiError: "never" is not a milestone or a function of hello; the milestones: /);
+await assert.rejects(api.boot({ until: "init", timeout: 5 }), /no debugger on this machine, so its milestones are not known/);
 assert.equal((await api.boot({ timeout: 5 })).kernel, "hello");
 assert.deepEqual(fake.calls.at(-1), ["bootPressed"]);
 await assert.rejects(api.step(), /no debugger to step with: no machine runs/);
@@ -204,9 +217,95 @@ assert.equal(api.buildStatus({ errors: false }).errors, undefined);
 RB.can = { ok: false, why: "hello (from disk) is a bzImage from disk" };
 await assert.rejects(api.rebuild(), /Rebuild and boot cannot run: hello \(from disk\) is a bzImage from disk/);
 
+// ---- C2d: a minified Linux run that ended, as in the 2026-12-28 dump ----------------
+// (Its numbers: the end at 2,129,674 instructions, init exited with code 0, the CPU halted in native_halt.)
+const LINUX_SYMS = [["startup_32", 0x100000], ["start_kernel", 0x101000], ["kernel_init", 0x102000], ["kernel_execve", 0x1113b0],
+	["native_halt", 0x11d430], ["do_nothing_fn", 0x120000]].map(([name, paddr]) => ({ name, paddr, vaddr: paddr + 0xc0000000, size: 64, type: "t" }));
+const fr = [[0, 1407471, -1, 0], [1, 1450000, -1, 0], [3, 2121000, -1, 0], [4, 2121760, 0x8048060, 1]];
+const linux = { steps: 2129674, sinceEntry: 1407471, exit: { code: 0, steps: 2125000 }, end: { kind: "panic", steps: 2129674 },
+	milestones: [{ text: "Hello, World!", found: { steps: 2121800 } }, { text: "Still alive", found: { steps: 2122000 } }],
+	symName: LINUX_SYMS.map((s) => s.name), symStart: LINUX_SYMS.map((s) => s.paddr), executed: () => false, nextPhys: () => 0x11d431,
+	regs: () => ({ eip: 0xc011d431, esp: 0xc01b3f54, ebp: 0, eax: 0, ebx: 0, ecx: 0, edx: 5, esi: 0, edi: 0, eflags: 0x96, cr0: 0x80050033,
+		cr3: 0x1a7000, cs: 0x60, ds: 0x7b, ss: 0x68, cpl: 0, hlt: true }),
+	fr: { n: fr.length, node: (k) => fr[k][0], start: (k) => fr[k][1], from: (k) => fr[k][2], irq: (k) => fr[k][3], cont: () => 0, task: () => 0,
+		parent: () => -1, depth: () => 0 } };
+const mem = new Uint8Array(2097152);
+mem.set([0x4b, 0x45, 0x52, 0x4e], 0x1b3fa4);
+Object.assign(page, { endText: () => "Kernel panic (init exited with code 0) after 722,203 instructions from the kernel entry. Machine stopped here.",
+	pageWalk: (cpu, a) => (a === 0x8048000 ? { phys: 0x1ff800, steps: [{}], page: "4 KiB" } : { phys: null, steps: [{}] }), runStart: () => 0,
+	buildTree: () => ({ name: "(run)", kids: new Map() }), dbgStatusText: () => "Paused." });
+page.api.step = { runToTargets: async (t) => ({ targets: [0x101000], label: t }) };
+Object.assign(snapshot, { stepper: linux, emulator: { v86: { cpu: { mem8: mem, cr: [0x80050033, 0, 0, 0x1a7000] } } }, runState: "paused",
+	symbols: { symbols: LINUX_SYMS } });
+bootAs("minified-linux");
+// Item 9a and 3: the phase, the milestones and the end with its text; never "did not show ... within N s".
+const lst = await api.state({ screen: false });
+assert.equal(lst.phase, "ended");
+assert.deepEqual(lst.milestones.map((m) => [m.name, m.reached, m.at_instruction]), [["decompressor", true, 1407471],
+	["start_kernel", true, 1450000], ["init", true, 2121000], ["user", true, 2121760], ["hello", true, 2121800], ["idle", true, 2129674]]);
+assert.deepEqual([lst.end.kind, lst.end.exit_code, lst.end.normal, lst.end.at_instruction], ["panic", 0, true, 2129674]);
+assert.match(lst.end.text, /^Kernel panic \(init exited with code 0\)/);
+assert.match(lst.boot, /^finished: \/init exited with code 0, so the kernel panicked and halted: the normal end of a minified boot$/);
+// Item 9a: step, resume and run_to on the ended machine refused at once, with what to do.
+const ENDED = /^ApiError: the machine has ended \(Kernel panic \(init exited with code 0\) .*\): (step|resume|run_to) cannot run it on; boot again \(boot\), restore a snapshot \(snapshots\) or go back \(back_to\)$/;
+await assert.rejects(api.resume({ wait: 0 }), ENDED);
+await assert.rejects(api.step({ count: 5 }), ENDED);
+await assert.rejects(api.runTo({ target: "start_kernel" }), ENDED);
+// Item 2: select_kernel minified-linux until "init" succeeds on such a run; a function that never ran says the run ended first.
+const toInit = await api.selectKernel({ kernel: "minified-linux", until: "init", timeout: 5 });
+assert.deepEqual([toInit.kernel, toInit.phase, toInit.milestones.find((m) => m.name === "init").at_instruction], ["minified-linux", "ended", 2121000]);
+assert.match(toInit.boot, /normal end of a minified boot/);
+await assert.rejects(api.selectKernel({ kernel: "minified-linux", until: "do_nothing_fn", timeout: 5 }),
+	/ApiError: the run ended before do_nothing_fn: Kernel panic \(init exited with code 0\) .*; now: ended, milestones reached: decompressor, start_kernel, init, user, hello, idle\. A function the JIT ran is not recorded: run_to do_nothing_fn steps to it$/);
+// The JIT ran start_kernel (another run of it, without its frame): implied by the later ones.
+const frames = (list) => ({ ...linux.fr, n: list.length, node: (k) => list[k][0], start: (k) => list[k][1], from: (k) => list[k][2],
+	irq: (k) => list[k][3] });
+snapshot.stepper = { ...linux, fr: frames(fr.filter((f) => f[0] !== 1)) };
+const implied = (await api.state({ screen: false })).milestones.find((m) => m.name === "start_kernel");
+assert.deepEqual([implied.reached, implied.at_instruction], [true, undefined]);
+assert.match(implied.how, /^implied: init was reached/);
+// A machine paused before the until says so (not a silent wait to the timeout).
+fake.screen = "SeaBIOS";
+snapshot.stepper = { ...linux, end: null, exit: null, steps: 1500000, fr: frames(fr.slice(0, 1)),
+	milestones: linux.milestones.map((m) => ({ text: m.text, found: null })), regs: () => ({ ...linux.regs(), hlt: false, eflags: 0x202 }) };
+await assert.rejects(api.selectKernel({ kernel: "minified-linux", until: "hello", timeout: 30 }),
+	/ApiError: the machine is paused before hello \(the Debugger says: Paused\.\): resume it, or run_to; now: kernel, milestones reached: decompressor$/);
+assert.equal((await api.state({ screen: false })).phase, "kernel");
+snapshot.stepper = linux;
+// Item 9d: a function the build has and the run did not record is said so, never "did you mean" itself.
+assert.deepEqual(near("kernel_init", ["kernel_init", "kernel_initx", "kernel_init"]), ["kernel_initx"]);
+assert.throws(() => api.calls({ root: "kernel_init" }), (e) => /^kernel_init is a function of minified-linux, but no call of it was recorded in this run: the page recorded 4 calls, from instruction 1,407,471 to 2,129,674 \(from the kernel entry\)\. To record it: /
+	.test(e.message) && !/did you mean/.test(e.message));
+assert.throws(() => api.calls({ root: "kernel_inti" }), /ApiError: no function "kernel_inti" in minified-linux; did you mean: kernel_init\?$/);
+assert.throws(() => api.selectCall({ name: "kernel_init" }), /ApiError: kernel_init is a function of minified-linux, but no call of it was recorded/);
+// Item 9e: read_memory takes virtual addresses: the kernel's map, or the page tables now; else it names RAM's physical range.
+const vm = api.readMemory({ address: "0xc01b3fa4", length: 4 });
+assert.deepEqual([vm.address, vm.virtual, vm.length], ["0x1b3fa4", "0xc01b3fa4", 4]);
+assert.match(vm.translated, /^kernel virtual: the kernel's map, physical = virtual - 0xc0000000$/);
+assert.match(vm.dump, /^0x1b3fa4\s+4b 45 52 4e\s+KERN$/);
+const um = api.readMemory({ address: "0x8048000", length: 4096 });
+assert.deepEqual([um.address, um.length], ["0x1ff800", 2048], "through the page tables, cut at the end of RAM");
+assert.match(um.translated, /^virtual, through the page tables now \(CR3 0x1a7000\)$/);
+assert.throws(() => api.readMemory({ address: "0x7ff00000" }),
+	/ApiError: 0x7ff00000 is not in the machine's RAM \(2 MiB, physical 0x0-0x1fffff\), not mapped by the page tables now \(CR3 0x1a7000\), and not in the kernel's map \(0xc0000000-0xc01fffff\)$/);
+// Item 9f: an edited file read says the running kernel was not built from it; rebuilt from it, says so.
+fake.edits.set("elo/init.nasm", "db 'Hello, World! xd'");
+const rs = await api.readSource({ path: "elo/init.nasm" });
+assert.deepEqual(rs.lines, ["db 'Hello, World! xd'"]);
+assert.match(rs.edited, /^edited in this browser, not in the running build: the machine runs the text it was built from/);
+const rsb = await api.readSource({ path: "elo/init.nasm", built: true });
+assert.deepEqual(rsb.lines, ["db 'Still alive'"]);
+assert.match(rsb.edited, /^you edited it; these are the lines the running kernel was built from$/);
+assert.match((await api.openSource({ path: "elo/init.nasm", line: 1 })).edited, /not in the running build/);
+assert.match((await api.grepSource({ pattern: "xd" })).note, /^the lines of elo\/init\.nasm are your edit's/);
+snapshot.image.edits = { "elo/init.nasm": "db 'Hello, World! xd'" };
+assert.match((await api.readSource({ path: "elo/init.nasm" })).edited, /^edited in this browser; the running kernel was rebuilt here from this text$/);
+fake.edits.delete("elo/init.nasm");
+Object.assign(snapshot, { stepper: null, emulator: null });
+
 // Stop: a wait ends at the signal's abort.
 const ac = new AbortController();
-const waiting = api.selectKernel({ kernel: "minified-linux", until: "never", timeout: 60 }, { signal: ac.signal });
+const waiting = api.selectKernel({ kernel: "minified-linux", until: "Still alive", timeout: 60 }, { signal: ac.signal });
 setTimeout(() => ac.abort(), 400);
 await assert.rejects(waiting, (e) => e.name === "AbortError");
 

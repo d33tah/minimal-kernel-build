@@ -32,7 +32,8 @@ const DBG_API = [
 		args: { save: ["boolean", "Save a snapshot of the machine now"], restore: ["string", "Restore the snapshot with this name, id or number in the list (1 is the oldest)"] },
 		does: "The Snapshots tab: the snapshots (name, id, kernel, when), save one, or restore one.", example: "await api.snapshots({ save: true })" },
 	{ name: "readMemory", tool: "read_memory", kind: "query",
-		args: { address: ["string", "Physical address, hex like 0xb8000"], symbol: ["string", "Instead of address: a symbol (its size is " +
+		args: { address: ["string", "Hex like 0xb8000: physical when it is in RAM, else virtual (kernel 0xc0100000, user mode's, through " +
+			"the page tables now)"], symbol: ["string", "Instead of address: a symbol (its size is " +
 			"the default length)"], length: ["integer", "Bytes, default 64, at most 4096"] },
 		does: "Bytes of the machine's physical memory as hex and ASCII, with the symbol and section there.",
 		example: "await api.readMemory({ address: \"0xb8000\", length: 160 })" },
@@ -83,6 +84,7 @@ function makeDbg(page, core) {
 			want = { targets: [...new Set(bps.flatMap((b) => b.targets))], label: "the breakpoints (" + bps.map((b) => b.target).join(", ") + ")" };
 		else
 			throw new ApiError("run_to needs a target, or breakpoints set with breakpoints");
+		core.runAt.refuseEnded("run_to");
 		if (page.rev().busy)
 			throw new ApiError("a step back runs: wait for it (wait_for) and try again");
 		await page.runToGo(want);
@@ -181,22 +183,48 @@ function makeDbg(page, core) {
 
 	const sectionAt = (pa) => ((snap().symbols && snap().symbols.sections) || []).find((s) => pa >= s.paddr && pa < s.paddr + s.size);
 
+	// The kernel's virtual - physical (its symbols'), 0 when they are the same.
+	const kernelOffset = () => {
+		const s = core.symList()[0];
+		return s && s.vaddr > s.paddr ? (s.vaddr - s.paddr) >>> 0 : 0;
+	};
+
+	// An address the model gives (C2d item 9e: read_memory refused the kernel
+	// virtual 0xc01b3fa4 as "not in the machine's RAM"): physical when it is
+	// in RAM, else virtual, through the page tables the CPU uses now (CR3),
+	// else the kernel's own map. { pa, virtual, how, pageEnd }.
+	function physOf(text) {
+		const cpu = snap().emulator.v86.cpu, ram = cpu.mem8.length, a = core.parseAddr(String(text || "").trim()) >>> 0;
+		if (a < ram)
+			return { pa: a };
+		const w = page.pageWalk(cpu, a);
+		if (w.phys !== null && w.phys < ram && w.steps.length)
+			return { pa: w.phys, virtual: a, how: "virtual, through the page tables now (CR3 " + hex(cpu.cr[3]) + ")",
+				pageEnd: w.phys + (w.page === "4 KiB" ? 0x1000 - (a & 0xfff) : 0x200000) };
+		const off = kernelOffset();
+		if (off && a >= off && a - off < ram)
+			return { pa: a - off, virtual: a, how: "kernel virtual: the kernel's map, physical = virtual - " + hex(off) };
+		throw new ApiError(hex(a) + " is not in the machine's RAM (" + ram / 1048576 + " MiB, physical 0x0-" + hex(ram - 1) + "), " +
+			(cpu.cr[0] & 0x80000000 ? "not mapped by the page tables now (CR3 " + hex(cpu.cr[3]) + ")" : "and paging is off") +
+			(off ? ", and not in the kernel's map (" + hex(off) + "-" + hex(off + ram - 1) + ")" : ""));
+	}
+
 	function readMemory({ address, symbol, length } = {}) {
 		const em = snap().emulator, mem = em && em.v86 && em.v86.cpu && em.v86.cpu.mem8;
 		if (!mem)
 			throw new ApiError("no machine runs: boot one");
-		let at, n = length | 0;
+		let at, n = length | 0, v = {};
 		if (symbol) {
 			const list = core.symList(), s = list.find((x) => x.name === symbol);
 			if (!s)
 				throw new ApiError("no symbol " + symbol, near(symbol, list.map((x) => x.name), 5));
 			at = s.paddr;
 			n = n || s.size || 64;
-		} else
-			at = core.parseAddr(String(address || "").trim());
-		n = Math.max(1, Math.min(4096, n || 64));
-		if (at < 0 || at >= mem.length)
-			throw new ApiError(hex(at) + " is not in the machine's RAM (" + mem.length / 1048576 + " MiB)");
+		} else {
+			v = physOf(address);
+			at = v.pa;
+		}
+		n = Math.max(1, Math.min(4096, n || 64, v.pageEnd ? v.pageEnd - at : Infinity));
 		const bytes = mem.subarray(at, Math.min(mem.length, at + n)), rows = [];
 		for (let o = 0; o < bytes.length; o += 16) {
 			const b = [...bytes.subarray(o, o + 16)];
@@ -204,7 +232,8 @@ function makeDbg(page, core) {
 				b.map((x) => (x >= 32 && x < 127 ? String.fromCharCode(x) : ".")).join(""));
 		}
 		const sec = sectionAt(at);
-		return { address: hex(at), length: bytes.length, symbol: core.symbolText(at) || undefined, section: sec ? sec.name : undefined,
+		return { address: hex(at), virtual: v.virtual !== undefined ? hex(v.virtual) : undefined, translated: v.how,
+			length: bytes.length, symbol: core.symbolText(at) || undefined, section: sec ? sec.name : undefined,
 			dump: rows.join("\n"), note: at < 0xc0000 && at + bytes.length > 0xa0000 ? "0xa0000-0xbffff is the VGA card's memory, which " +
 				"v86 keeps apart from RAM: these bytes are not the screen (the screen query, or machine_state, has its text)" : undefined };
 	}
@@ -225,6 +254,7 @@ function makeDbg(page, core) {
 		return { total: all.length, matched: q ? picked.length : undefined, lines: picked.slice(-n).map((l) => l.slice(0, 400)) };
 	}
 
+	core.physOf = physOf; // show_memory's too (pageapiview.js)
 	return { runTo, backTo, breakpoints, hotPatch, snapshots, readMemory, memoryMap, buildLog };
 }
 

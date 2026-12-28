@@ -24,10 +24,10 @@ const TEXT = {
 	machine_state: (r) => JSON.stringify(r, null, 1),
 	find_symbol: (r) => (typeof r === "string" ? r : JSON.stringify(r)),
 	read_source: (r) => (r.files ? r.count + " files" + (r.find ? " containing " + JSON.stringify(r.find) : "") + ":\n" + r.files.join("\n") +
-		(r.more ? "\n..." : "") : r.path + ", lines " + r.from + "-" + r.to + " of " + r.total + ":\n" +
-		r.lines.map((t, i) => String(r.from + i).padStart(5) + "  " + t).join("\n")),
+		(r.more ? "\n..." : "") : r.path + ", lines " + r.from + "-" + r.to + " of " + r.total + (r.edited ? " (" + r.edited + ")" : "") +
+		":\n" + r.lines.map((t, i) => String(r.from + i).padStart(5) + "  " + t).join("\n")),
 	open_tab: (r) => "showing the " + r.tab + " tab",
-	open_source: (r) => "opened " + r.path + (r.line ? " at line " + r.line : "") + " in the Source panel",
+	open_source: (r) => "opened " + r.path + (r.line ? " at line " + r.line : "") + " in the Source panel" + (r.edited ? "; " + r.edited : ""),
 	call_path: pathText,
 	present_path: (r) => "shown over the page: a walkthrough of " + r.shown + " (" + r.kind + "), " + r.title + ":\n" + r.hops +
 		(r.notes ? "\nnote: " + r.notes.join("; ") : ""),

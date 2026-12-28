@@ -45,7 +45,9 @@ const DOM_TOOLS = [
 		"what the API lacks. console.log output comes back too.",
 	parameters: { type: "object", properties: { code: str("The function body") }, required: ["code"] } },
 	{ name: "highlight", description: "Mark elements of the page for the user (a coloured frame, scrolled into view) with an " +
-		"optional note beside the first one. A new highlight replaces the old one; no selector clears it.",
+		"optional note beside the first one. A new highlight replaces the old one; no selector clears it. For a source line, memory, " +
+		"a call, a register or a table row use show_source, show_memory, show_call, show_register, show_row or show_event: they " +
+		"mark only that item, keep it clear of this chat and say whether the user sees it.",
 	parameters: { type: "object", properties: { selector: str("CSS selector of the elements to mark"), note: str("A short note") } } },
 	{ name: "present", description: "Present an answer in the chat as a block of its own: Markdown, or an HTML page (shown in a " +
 		"sandboxed frame: its scripts run there, without access to this page; good for tables, charts and drawings).",

@@ -254,7 +254,10 @@ function edSync() {
 	if (!srcOpen())
 		return;
 	const can = edCan();
-	const key = [ED.on, !!ED.cur, ED.diffShown, ED.armed, !!e, can.ok, can.why].join("\0");
+	// (Built: whether the running kernel was rebuilt from the edit, the
+	// title's mark, sourceaside.jsx SrcEdited.)
+	const built = !!e && !!image && !!image.edits && image.edits[srcPanel.path] === e.text;
+	const key = [ED.on, !!ED.cur, ED.diffShown, ED.armed, !!e, built, e ? e.text === null : false, can.ok, can.why].join("\0");
 	if (key !== ED.barKey) {
 		ED.barKey = key;
 		EDBAR.changed();

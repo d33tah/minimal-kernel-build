@@ -295,11 +295,11 @@ mevregions.js	115	83b8f4d4	a memory BAR whose base is still 0 when the regions a
 mevregions.js	298	558ba921	acpiTry finding neither ACPI nor an MP table: it runs at E820 answers, after v86's SeaBIOS has built its MP table, so it always finds that one
 mevview.js	157	13cb56bc	the Events tab's status line changing while the log and the filters stay the same: only the check mode's counters (?memcheck=N, which the memevents suite runs with the Events tab hidden) or recording switched off by another need with no new event do that; the table then keeps its rows and only the status is drawn again (R3: before, render() wrote the status every time)
 overlays.js	126-128	afc51f48	the narration with no strip clear of the chat header and the walkthrough: the conversation under the header is always free of the walkthrough (it goes left of, above, below or atop the panel, never inside it), so a strip below the header fits unless the window is too short for the box there (about 250 px high), a size no test or phone has
-pageapi.js	249-250	4055063f	boot({ pause_at }) when the boot did not stop paused with a debugger: boot with pause_at starts the machine paused at the reset vector (setStartPaused), so the page is always there; a guard
-pageapi.js	405	5899dfd4	grep_source over more files than it reads at once: the suites search hello's tree or name a path
-pageapi.js	481-485	302b1d6f	revert_edit when the shipped file cannot be read to count the lines: the suites' server has every source file
-pageapi.js	568	fb0c252e	open_tab when the tab's panel does not show within 2 s: every tab of the page shows its panel; test_pageapi.mjs runs this branch on a fake page
-pageapi.js	589	cdd5375f	an API entry without its function: test_pageapi.mjs checks that every entry has one, so the page never gets here
+pageapi.js	258-259	4055063f	boot({ pause_at }) when the boot did not stop paused with a debugger: boot with pause_at starts the machine paused at the reset vector (setStartPaused), so the page is always there; a guard
+pageapi.js	432	5899dfd4	grep_source over more files than it reads at once: the suites search hello's tree or name a path
+pageapi.js	508-512	302b1d6f	revert_edit when the shipped file cannot be read to count the lines: the suites' server has every source file
+pageapi.js	595	fb0c252e	open_tab when the tab's panel does not show within 2 s: every tab of the page shows its panel; test_pageapi.mjs runs this branch on a fake page
+pageapi.js	620	cdd5375f	an API entry without its function: test_pageapi.mjs checks that every entry has one, so the page never gets here
 pageapicalls.js	58	de5c715d	the call tools with the debugger off: every chat suite boots with the debugger on
 pageapicalls.js	60-61	99b126ba	the recorded-call tools before any call was recorded: the suites ask after a stepped run
 pageapicalls.js	80	29f09e87	a kernel without disasm.json: every shipped kernel has one
@@ -307,30 +307,29 @@ pageapicalls.js	91	06f63171	an instruction past the last code symbol: the shippe
 pageapicalls.js	151	98380a41	calls of another task before the task switch on a path: in the minified boot every call before task 1's first one is task 0's
 pageapicalls.js	154	0a6bbc20	a call of the path's first task still running when the other task starts: the boot task's calls end at the switch (the page records continuations)
 pageapicalls.js	185-187	de90d831	callers or callees with no recorded calls: the suites ask after a stepped run
-pageapicalls.js	222	2668d1f2	calls with a root that was not called: the suites ask for roots the run called
-pageapicalls.js	244	5bbe0aee	a continuation frame of the function asked for: put_line and kernel_execve run without a task switch inside
-pageapicalls.js	252	07301463	a function whose frames are all continuations: as above
-pageapicalls.js	264	8874553f	an interrupt or continuation among the calls just before the function: none before put_line and kernel_execve in the suites' runs
-pageapicalls.js	296-297	aff621c9	a screen line asked for before it appeared or reached by the JIT: the suites step through the lines they ask for
-pageapicalls.js	375	cca8f7ff	a path end the recorded run never reached: the suites ask for ends the run stepped through
-pageapicalls.js	391	3f2b8850	a path start the recorded run never reached: as above
-pageapicalls.js	411-412	1690d473	a path inside one task to a line written after a system call, from a function that is not on that stack: the suites' paths start at startup_32 (another task) or at the system call
-pageapicalls.js	436	c5132de3	the static path search past 200,000 functions: the largest kernel has fewer
-pageapicalls.js	464-468	33648f3d	call_path whose recorded part fails while the static part goes on: the suites' recorded paths are found
-pageapidbg.js	53	219f16d9	run_to, back_to or breakpoints with the debugger off: the suites boot with the debugger on
-pageapidbg.js	72	744dd7d7	the machine switched off or replaced while a Run to waited: a race with Boot
-pageapidbg.js	87	9e6c8b30	run_to while a step back runs: the chat's tool calls run one after another, each waits for its stop
-pageapidbg.js	98	a02dc01f	a Run to that does not stop within its timeout: the suites' targets are reached in seconds
-pageapidbg.js	108	7676ceca	back_to while a step back runs: as for run_to
-pageapidbg.js	150-152	d0286a4b	Patch running kernel from the chat: patching needs the build kits and clang (kit job); the chat suites run without kits
-pageapidbg.js	160	198f2d82	snapshots save with no machine: the suites boot first
-pageapidbg.js	165	40aea1f8	a save that did not add a snapshot (storage refused): the test browser stores every snapshot
-pageapidbg.js	174	e1c45048	a snapshot that cannot be restored here (another kernel's): the suites restore their own
-pageapidbg.js	187	7439df5f	read_memory with no machine: the suites boot first
-pageapidbg.js	223-224	742216ad	build_log after a rebuild: the rebuild suites run in the kit job and do not ask the chat for the log
+pageapicalls.js	259	5bbe0aee	a continuation frame of the function asked for: put_line and kernel_execve run without a task switch inside
+pageapicalls.js	267	b0a83edc	a function whose frames are all continuations: as above
+pageapicalls.js	278	8874553f	an interrupt or continuation among the calls just before the function: none before put_line and kernel_execve in the suites' runs
+pageapicalls.js	310-311	aff621c9	a screen line asked for before it appeared or reached by the JIT: the suites step through the lines they ask for
+pageapicalls.js	389	cca8f7ff	a path end the recorded run never reached: the suites ask for ends the run stepped through
+pageapicalls.js	405	3f2b8850	a path start the recorded run never reached: as above
+pageapicalls.js	425-426	1690d473	a path inside one task to a line written after a system call, from a function that is not on that stack: the suites' paths start at startup_32 (another task) or at the system call
+pageapicalls.js	450	c5132de3	the static path search past 200,000 functions: the largest kernel has fewer
+pageapicalls.js	478-482	33648f3d	call_path whose recorded part fails while the static part goes on: the suites' recorded paths are found
+pageapidbg.js	54	219f16d9	run_to, back_to or breakpoints with the debugger off: the suites boot with the debugger on
+pageapidbg.js	73	744dd7d7	the machine switched off or replaced while a Run to waited: a race with Boot
+pageapidbg.js	89	9e6c8b30	run_to while a step back runs: the chat's tool calls run one after another, each waits for its stop
+pageapidbg.js	100	a02dc01f	a Run to that does not stop within its timeout: the suites' targets are reached in seconds
+pageapidbg.js	110	7676ceca	back_to while a step back runs: as for run_to
+pageapidbg.js	152-154	d0286a4b	Patch running kernel from the chat: patching needs the build kits and clang (kit job); the chat suites run without kits
+pageapidbg.js	162	198f2d82	snapshots save with no machine: the suites boot first
+pageapidbg.js	167	40aea1f8	a save that did not add a snapshot (storage refused): the test browser stores every snapshot
+pageapidbg.js	176	e1c45048	a snapshot that cannot be restored here (another kernel's): the suites restore their own
+pageapidbg.js	215	7439df5f	read_memory with no machine: the suites boot first
+pageapidbg.js	252-253	742216ad	build_log after a rebuild: the rebuild suites run in the kit job and do not ask the chat for the log
 pageapishow.js	163	e6771cec	drawing a hop after the walkthrough closed while its Run to here waited: a race between the close button and the stop
 pageapishow.js	206-208	72361491	the walkthrough's Run to here failing: its targets are the path's own functions, which Run to finds
-pagehost.js	60-61	d0bbcf50	pageapi.js failing to load: the suites' server has it (a network error)
+pagehost.js	64-65	d0bbcf50	pageapi.js failing to load: the suites' server has it (a network error)
 quests.jsx	138	b4091e2d	the loader quest on a v86 build without memory events (MEV.missing): the site ships only the gen-v86.sh build, which reports them
 quests.jsx	141-142	f7488a69	sometimes: no loader parts at instruction 0 in the log when the quests look the first time: a step back or a restore to instruction 0 empties the log before the quests' half-second tick saw the parts (ran in a coverage job of run 43628096699, not in the quests suite, which always sees them after the boot)
 quests.jsx	172	3444ec90	sometimes: no 0x55 0xAA at 0xC0000 when the quests look: v86 copies its VGA BIOS there before the first instruction, so only a look while memory is empty (a reset or a restore under way) gets here (ran in run 43649993796, not in 43637144717)
@@ -426,14 +425,14 @@ source.js	284	109204dd	renderSourcePanel without an open panel: every caller che
 sourceaside.jsx	184	51e86bb0	"... and N more: type to narrow" in the switcher: needs more than 300 matching files, which only Debian has (3,183), and no suite opens Debian's switcher (srcfiles runs hello and the minified Linux, 207 files)
 sourceaside.jsx	94	616da6f3	an outline option without a line ("@address", opens its code): needs a function that files.json puts in the file with no line in its facts; every outline value in the srcfiles runs (hello.c, init/main.c) is a line number
 srcedit.js	136	c3d17f80	a file's shipped text that does not arrive within ED_WAIT_MS (60 s): every shipped file is served in well under that
-srcedit.js	278	4f0af11e	sometimes: ran in run 44099591689 (kit job: rebuild_debian opens files while the rebuilt Debian's data files arrive): edEnterFile finding the panel moved or the editor already filled while it waited for the shipped text: a race between two quick file changes
-srcedit.js	319	d00bbce5	Edit pressed on a file that cannot be edited: the Edit button is disabled then (edSync)
-srcedit.js	376	8898c3c1	saving an edit failing (IndexedDB write rejected): storage works in the suites; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
-srcedit.js	385	66dce674	document.execCommand('insertText') refused: Chromium (the coverage jobs' browser) supports it in a textarea; the fallback is for browsers without it
-srcedit.js	402	ec617e90	edStats of a file without an edit: its callers (edSync, edRender) ask only for files in the overlay
-srcedit.js	536	d861a51e	Download with no edits: the button is disabled while there are none
-srcedit.js	549	98bdf0a1	the upload input's change event without a file: the input is emptied by the handler itself, which fires no change event
-srcedit.js	637	5601638c	sometimes: ran in run 44099591689 (kit job, rebuild_debian): the DWARF arriving while Edit is on and the editor waits for the shipped text (edEnterFile not done yet): a race
+srcedit.js	281	4f0af11e	sometimes: ran in run 44099591689 (kit job: rebuild_debian opens files while the rebuilt Debian's data files arrive): edEnterFile finding the panel moved or the editor already filled while it waited for the shipped text: a race between two quick file changes
+srcedit.js	322	d00bbce5	Edit pressed on a file that cannot be edited: the Edit button is disabled then (edSync)
+srcedit.js	379	8898c3c1	saving an edit failing (IndexedDB write rejected): storage works in the suites; never ran in any CI run, bundled or not (raw V8 counts of its range are 0 in every record of runs 43872002921 and 43925425362); the report counted it as run before R3 because a line with an unrun range and anything else on it (a case label, a trailing comment) was "partly run"
+srcedit.js	388	66dce674	document.execCommand('insertText') refused: Chromium (the coverage jobs' browser) supports it in a textarea; the fallback is for browsers without it
+srcedit.js	405	ec617e90	edStats of a file without an edit: its callers (edSync, edRender) ask only for files in the overlay
+srcedit.js	539	d861a51e	Download with no edits: the button is disabled while there are none
+srcedit.js	552	98bdf0a1	the upload input's change event without a file: the input is emptied by the handler itself, which fires no change event
+srcedit.js	640	5601638c	sometimes: ran in run 44099591689 (kit job, rebuild_debian): the DWARF arriving while Edit is on and the editor waits for the shipped text (edEnterFile not done yet): a race
 srcswitch.js	25,27	6bb7dbb9	localStorage.getItem throwing (storage blocked): the browser tests run with storage; the recent files then live in memory
 srcswitch.js	39,41	9b16c2ca	localStorage.setItem throwing (storage blocked or full): as line 848
 srcswitch.js	87	d004e20b	the switcher's call stack group while the machine runs under the JIT: the srcfiles runs open the switcher paused, and opening the panel inside one of the short JIT stretches of the shipped kernels' loads is a race

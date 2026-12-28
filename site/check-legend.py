@@ -23,6 +23,8 @@ site = Path(__file__).resolve().parent
 # Classes with colours that mark nothing: the reason for each.
 CHROME = {
     "controls": "labels of the controls above the screen (muted)",
+    "srcedited": "the Source panel title's mark of a file you edited that the running kernel was not built from (its text says so)",
+    "built": "that mark once the running kernel was rebuilt from the edit (muted)",
     "mm-map": "the frame around the live memory map (a grey border)",
     "mev-chip": "the Events tab's filter chips (the link colour when on)",
     "mev-row": "an Events row's left edge: its initiator's colour, the swatches of the Live memory map legend (mm-l0 to mm-l2)",

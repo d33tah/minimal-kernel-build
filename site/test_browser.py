@@ -125,6 +125,7 @@ from tests.browser.chatpageapi import suite_chatpageapi, suite_chatbuild
 from tests.browser.chatux import suite_chatux
 from tests.browser.chatdebug import suite_chatdebug, suite_chatpath
 from tests.browser.chatkeep import suite_chatkeep
+from tests.browser.chatshow import suite_chatshow, suite_chatend
 
 
 def default_cases():
@@ -249,6 +250,8 @@ SUITES = {
     "chatdebug": (suite_chatdebug, False),
     "chatpath": (suite_chatpath, False),
     "chatkeep": (suite_chatkeep, False),
+    "chatshow": (suite_chatshow, False),
+    "chatend": (suite_chatend, False),
 }
 
 

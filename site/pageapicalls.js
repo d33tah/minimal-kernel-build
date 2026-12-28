@@ -213,13 +213,28 @@ function makeCalls(page, core) {
 			recorded: { calls: r.calls, callees: r.callees, note: r.note } };
 	}
 
+	// A name without a recorded call (C2d item 9d: "no recorded call of
+	// kernel_init; did you mean: kernel_init"): no such function, or one the
+	// run did not record, with the part it recorded and how to record it.
+	function notRecorded(st, name) {
+		const q = String(name).trim(), kernel = snap().image ? snap().image.name : "this kernel";
+		if (!codeSyms().some((s) => s.name === q))
+			return new ApiError("no function " + JSON.stringify(q) + " in " + kernel, near(q, codeSyms().map((s) => s.name), 5));
+		const from = st.fr.n ? rel(st, st.fr.start(0)) : 0;
+		return new ApiError(q + " is a function of " + kernel + ", but no call of it was recorded in this run: the page recorded " +
+			st.fr.n.toLocaleString("en") + " calls, from instruction " + from.toLocaleString("en") + " to " + rel(st, st.steps)
+			.toLocaleString("en") + " (from the kernel entry)" + (st.jitAfterEntry ? ", and the JIT ran parts of it, which have no calls" : "") +
+			". To record it: boot again with pause_at at a function before it, then resume with speed 10000000 (stepped, recorded) " +
+			"until it has run; the JIT (speed full, a Run to with the JIT) records no calls");
+	}
+
 	function tree(st, name, depth, max) {
 		let root = page.buildTree(st);
 		if (name) {
 			const find = (t) => (t.name === name ? t : [...t.kids.values()].reduce((x, c) => x || find(c), null));
 			root = find(root);
 			if (!root)
-				throw new ApiError("no recorded call of " + name, near(name, [...new Set(st.symName)], 5));
+				throw notRecorded(st, name);
 		}
 		const rows = [];
 		const add = (t, d) => {
@@ -237,7 +252,7 @@ function makeCalls(page, core) {
 	function stacksTo(st, name, max) {
 		const nodes = nodesNamed(st, name);
 		if (!nodes.size)
-			throw new ApiError("no function " + name + " in the recorded symbols", near(name, [...new Set(st.symName)], 5));
+			throw notRecorded(st, name);
 		const counts = new Map();
 		for (const k of framesOf(st, nodes)) {
 			if (st.fr.cont(k))
@@ -249,15 +264,14 @@ function makeCalls(page, core) {
 		}
 		const list = [...counts.values()].sort((a, b) => b.calls - a.calls).slice(0, max);
 		if (!list.length)
-			throw new ApiError(name + " was not called in the recorded part of this run (" + core.runNote(st) + ")");
+			throw notRecorded(st, name);
 		return { function: name, stacks: list };
 	}
 
 	function callsBefore(st, name, last) {
 		const ks = framesOf(st, nodesNamed(st, name));
 		if (!ks.length)
-			throw new ApiError(name + " was not called in the recorded part of this run (" + core.runNote(st) + ")",
-				near(name, [...new Set(st.symName)], 5));
+			throw notRecorded(st, name);
 		const k0 = ks[0], out = [];
 		for (let k = k0 - 1; k >= 0 && out.length < last; k--) {
 			if (st.fr.irq(k) || st.fr.cont(k))
@@ -475,7 +489,7 @@ function makeCalls(page, core) {
 	function selectCall({ name, view = "timeline", nth = 1 } = {}) {
 		const st = stepperOrWhy(), ks = framesOf(st, nodesNamed(st, String(name).trim())).filter((k) => !st.fr.cont(k));
 		if (!ks.length)
-			throw new ApiError("no recorded call of " + name, near(name, [...new Set(st.symName)], 5));
+			throw notRecorded(st, name);
 		page.api.show.showTab("calls");
 		const G = page.G;
 		if (view === "tree") {

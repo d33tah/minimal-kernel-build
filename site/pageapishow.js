@@ -258,4 +258,4 @@ function makeShow(page, core, parts) {
 	return { narrate, presentPath, walkthrough, overlays: overlayLayout };
 }
 
-export { SHOW_API, makeShow, readingSeconds };
+export { SHOW_API, makeShow, readingSeconds, style };

@@ -215,11 +215,9 @@ STOPS = [("kernel_init", "init/main.c", 162), ("kernel_init_freeable", "init/mai
 
 
 def stop_round(k, fn, path, line, move):
-    sel = f'#src_panel span[data-line="{line}"]'
     return [("plan", {"current": k + 2}), ("narrate", {"text": f"Now I {'run to' if move else 'open'} {fn}."})] + \
         ([move] if move else []) + \
-        [("open_source", {"path": path, "line": line}), ("wait_for", {"selector": sel, "timeout": 60}),
-         ("highlight", {"selector": sel, "note": fn}),
+        [("show_source", {"path": path, "line": line, "label": fn}),
          ("narrate", {"text": f"Stop {k + 1}: {fn} ({path}:{line}). This is one of the last functions the kernel runs before it "
                               "starts /init, the first user program.", "wait": True})]
 
@@ -238,9 +236,11 @@ NARR_JS = """() => { window.__tour = []; new MutationObserver(() => { const n = 
   if (!n) return; const k = n.textContent; if ((window.__tour.at(-1) || {}).text === k) return;
   window.__tour.push({ text: k, title: (n.querySelector('strong') || {}).textContent || '', seconds: n.dataset.seconds }); })
   .observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true }); }"""
-SRC_JS = """() => { const p = document.getElementById('src_panel'), m = document.querySelector('[data-chat-mark]');
+SRC_JS = """() => { const p = document.getElementById('src_panel'), m = document.querySelector('.mkbmark'),
+    l = document.querySelector('.mkbmarklabel');
   return { src: p && p.getClientRects().length ? p.innerText.slice(0, 200) : '', mark: m ? m.innerText.trim().slice(0, 120) : '',
-    markLine: m ? m.dataset.line || '' : '', inSrc: !!m && !!m.closest('#src_panel') }; }"""
+    markLine: m ? m.dataset.line || '' : '', inSrc: !!m && !!m.closest('#src_panel'), marks: document.querySelectorAll('.mkbmark').length,
+    label: l && !l.hidden ? l.textContent : '' }; }"""
 
 
 def keep_tour(ctx, mock):
@@ -281,8 +281,12 @@ def keep_tour(ctx, mock):
             problems.append(f"failed calls in the tour: {bad}")
         for k, (fn, path, line) in enumerate(STOPS):
             got = next((s for n, s in stops if n == str(k + 1)), None)
-            if not got or not got["inSrc"] or got["markLine"] != str(line) or fn.split("_")[0] not in got["src"] + got["mark"]:
+            if not got or not got["inSrc"] or got["markLine"] != str(line) or fn.split("_")[0] not in got["src"] + got["mark"] or \
+                    got["marks"] != 1 or got["label"] != fn:
                 problems.append(f"stop {k + 1} ({fn}): the Source panel and the mark: {got}")
+        shown = [json.loads(x[2]) for x in out if x[0] == "show_source" and (x[2] or "").startswith("{")]
+        if len(shown) != len(STOPS) or not all(s.get("visible") for s in shown):
+            problems.append(f"show_source: the user did not see every stop's line: {shown}")
         tour = page.evaluate("window.__tour")
         r["narrations"] = [(x["title"], x["seconds"], x["text"][:50]) for x in tour]
         if len(tour) < 2 * len(STOPS) + 2 or any(x["title"] != TITLE for x in tour):

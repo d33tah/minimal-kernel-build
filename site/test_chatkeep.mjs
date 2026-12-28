@@ -53,7 +53,9 @@ for (const want of ["Machine:", "Memory and Page:", "Debugger:", "Calls:", "Sour
 	"native_halt", "normal end of a minified boot", "kernel_execve", "2 MiB", "reverse history", "save a snapshot there", "call_path",
 	"present_path", "Never answer it by booting until a string", "calls with before", "first call plan", "open_source",
 	"Keep one title for a whole tour", "180 words a minute", "Never pass 0 for tour text", "Never claim", "cannot change the page's layout",
-	"in the language of the user's", "Kernel menu (its values: hello, minified-linux)", "api.help()", "Never repeat the same call"])
+	"in the language of the user's", "show_source the lines", "show_call", "show_memory", "show_register", "show_row", "show_event",
+	"page_map", "never mark a whole panel", "until's milestones", "The screen never shows the word \"init\"", "machine_state's end",
+	"Kernel menu (its values: hello, minified-linux)", "api.help()", "Never repeat the same call"])
 	assert.ok(sys.includes(want), "the system prompt says " + want);
 assert.ok(!systemPrompt({ tools: false }).includes("# Your tools"), "without tools no tool text");
 assert.ok(!/\u2014/.test(sys), "no em-dash");

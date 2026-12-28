@@ -694,10 +694,11 @@ button.srclink:focus-visible { outline: 2px solid var(--accent); outline-offset:
 .srcaddrs[hidden] { display: none; }
 /* F1: the title's path is a breadcrumb; the file switcher and the outline under it. */
 .srchead { flex-wrap: nowrap; align-items: flex-start; }
-.srchead #src_title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.srchead .srctitlebox { flex: 1; min-width: 0; }
+.srchead #src_title { overflow-wrap: anywhere; }
 .srcbtns { flex: none; display: flex; gap: 0.4rem; }
 /* C2d: the file has your edit, and the running kernel was not built from it (or was: .built). */
-.srcedited { flex: none; align-self: center; padding: 0.05rem 0.4rem; border-radius: 4px; font-size: 0.8rem; background: var(--warn-bg);
+.srcedited { display: inline-block; white-space: nowrap; padding: 0.05rem 0.4rem; border-radius: 4px; font-size: 0.8rem; background: var(--warn-bg);
 	color: var(--warn-fg); border: 1px solid currentColor; }
 .srcedited.built { background: none; color: var(--muted); }
 button.crumb { font: inherit; border: none; border-radius: 2px; padding: 0; margin: 0; min-height: 0; background: none; color: var(--accent);

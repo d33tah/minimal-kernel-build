@@ -27,7 +27,7 @@ import time
 
 from playwright.sync_api import Error as PlaywrightError
 
-from tests.browser.common import report
+from tests.browser.common import report, wait_for
 from tests.browser.chat import new_page, boot, open_chat, use_custom, chat_state, layout_check
 from tests.browser.chattools import results, run_script
 from tests.browser.chatdebug import run_cases
@@ -271,6 +271,22 @@ def chat_show_phone(ctx, mock):
                 problems.append(f"{name}, the chat closed: {m['marks']}")
             page.screenshot(path=str(ctx.shots / f"chatshow-390-dark-{name}.png"))
             open_chat(page, True)
+        # The edited mark in the Source panel's head on a phone: the head stays a line or two (kit's rebuild_linux phone case
+        # found the title squeezed to a column of letters, 579 px tall, and the editor's Rebuild and boot below the panel).
+        page.evaluate("""async () => { const api = await MKB.pageApi(); const a = await api.readSource({ path: 'boot/hello.c', from: 1, to: 1 });
+          await api.edit({ path: 'boot/hello.c', line: 1, end_line: 1, text: a.lines[0] + ' ' });
+          await api.openSource({ path: 'boot/hello.c' }); }""")
+        if page.locator("#chat_close").count():
+            page.click("#chat_close")
+        wait_for(lambda: page.locator("#src_edited").count() > 0, 10)
+        head = page.evaluate("""() => { const h = document.querySelector('.srchead'), t = document.getElementById('src_title'),
+          m = document.getElementById('src_edited'), b = (e) => e ? Math.round(e.getBoundingClientRect().height) : null;
+          return { head: b(h), title: b(t), mark: b(m), markIn: !!m && m.getBoundingClientRect().right <= innerWidth }; }""")
+        r["edited head"] = head
+        if not head["mark"] or not head["markIn"] or head["head"] > 90:
+            problems.append(f"the Source panel's head with the edited mark on a phone: {head}")
+        page.screenshot(path=str(ctx.shots / "chatshow-390-dark-edited.png"))
+        page.evaluate("async () => { const api = await MKB.pageApi(); await api.revertEdit({ path: 'boot/hello.c' }); }")
     except PlaywrightError as e:
         problems.append(f"stopped by an error: {str(e)[:300]}")
     finally:

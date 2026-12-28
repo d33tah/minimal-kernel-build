@@ -397,9 +397,12 @@ function SourceAside({ box }) {
 	return (
 		<>
 			<div className="scan srchead">
-				<SrcTitle fn={sp ? sp.fn : null} path={sp ? sp.path : ""} whole={!!sp && !!sp.whole} range={SRCV.range} />
-				{" "}
-				<SrcEdited path={sp ? sp.path : ""} />
+				{/* The edited mark wraps with the title (a column of its own squeezed the title on a phone). */}
+				<span className="srctitlebox">
+					<SrcTitle fn={sp ? sp.fn : null} path={sp ? sp.path : ""} whole={!!sp && !!sp.whole} range={SRCV.range} />
+					{" "}
+					<SrcEdited path={sp ? sp.path : ""} />
+				</span>
 				{" "}
 				<span className="srcbtns">
 					<button id="bm_add_src" type="button" className="bmadd" aria-label="Bookmark the picked line" onClick={() => bmAsk(bmDraftHere("src"))}

@@ -70,7 +70,7 @@ function settingsView(React, chat) {
 				h("select", { id: "chat_toollog", value: s.settings.toolLog, onChange: (ev) => chat.setToolLog(ev.target.value) },
 					Object.entries(TOOL_LOG_NAMES).map(([k, v]) => h("option", { key: k, value: k }, v)))),
 			h("p", { id: "chat_note", className: "chatnoteline", role: "status" }, s.note),
-			h("button", { id: "chat_done", type: "submit" }, "Done"),
+			h("div", { className: "chatdonebar" }, h("button", { id: "chat_done", type: "submit" }, "Done")),
 			h("p", { className: "chathelp" }, "The key is kept in this browser (localStorage), one per service, and is sent only to " +
 				"the address above. The conversation, and what the model reads of this page, goes to that service too."));
 	};

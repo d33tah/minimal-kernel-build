@@ -94,6 +94,9 @@ def ux_busy(ctx, mock, phone, scheme):
             problems.append(f"{tag}: after the answer: {b}")
         # A tool that runs: its name and the round; an error and Stop clear it all.
         mock.scripts["busy"] = [[("run_js", {"code": "await new Promise((r) => setTimeout(r, 2000)); return 1;"})]]
+        page.evaluate("""() => { window.__status = []; new MutationObserver(() => { const s = document.getElementById('chat_status');
+          if (s) window.__status.push(s.textContent); }).observe(document.getElementById('chat_panel'),
+          { subtree: true, childList: true, characterData: true }); }""")
         ask(page, "Please script:busy", phone)
         wait_for(lambda: "Running run_js" in (busy()["status"] or ""), 10, step=0.1)
         b = busy()
@@ -101,9 +104,9 @@ def ux_busy(ctx, mock, phone, scheme):
         if "Running run_js" not in (b["status"] or "") or b["live"] != "Running run_js":
             problems.append(f"{tag}: while a tool runs: {b}")
         shot(ctx, page, f"{tag.replace(' ', '-')}-status")
-        wait_for(lambda: "round 2, 1 tool call" in (busy()["status"] or ""), 10, step=0.05)
-        r["round 2"] = busy()["status"]
         done(page, 15)
+        # Every status the line showed (the second round's request is answered in a few ms: polling may miss it).
+        r["round 2"] = next((t for t in page.evaluate("window.__status") if "round 2, 1 tool call" in t), None)
         wait_for(lambda: busy()["status"] is None, 5)
         if "round 2, 1 tool call" not in (r["round 2"] or "") or busy()["busy"] != "0":
             problems.append(f"{tag}: the second round's status {r['round 2']!r}, then {busy()}")

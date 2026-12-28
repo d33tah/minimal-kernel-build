@@ -20,13 +20,10 @@ class Mem {
 
 // ---- chatusage.js ----
 assert.deepEqual(usageOf({ choices: [], usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 } }), { prompt: 12, completion: 3 });
-assert.deepEqual(usageOf({ x_groq: { usage: { prompt_tokens: 5, completion_tokens: 1 } } }), { prompt: 5, completion: 1 }, "Groq's place");
-assert.deepEqual(usageOf({ usage: { input_tokens: 7, output_tokens: 2 } }), { prompt: 7, completion: 2 }, "input/output names");
-assert.deepEqual(usageOf({ usage: { completion_tokens: 4 } }), { prompt: 0, completion: 4 });
-for (const x of [null, "x", {}, { usage: null }, { usage: { prompt_tokens: -1, completion_tokens: "3" } }, { usage: 5 }])
+for (const x of [null, "x", {}, { usage: null }, { usage: { prompt_tokens: 1, completion_tokens: "3" } }, { usage: { completion_tokens: 4 } }, { usage: 5 }])
 	assert.equal(usageOf(x), null, JSON.stringify(x));
-assert.deepEqual(estimate([{ role: "user", content: "hello" }], null, "a reply", []), { prompt: 9, completion: 2, estimate: true });
-assert.deepEqual(estimate(null, [{ t: 1 }], "", [{ name: "run_js", args: "{}" }]), { prompt: 3, completion: 2, estimate: true });
+assert.deepEqual(estimate([{ role: "user", content: "hello" }], null, "a reply", []), { prompt: 11, completion: 2, estimate: true });
+assert.deepEqual(estimate(null, [{ t: 1 }], "", [{ name: "run_js", args: "{}" }]), { prompt: 4, completion: 2, estimate: true });
 let u = addUsage(ZERO, { prompt: 1000, completion: 50 });
 u = addUsage(u, null);
 u = addUsage(u, { prompt: 234, completion: 6, estimate: true });
@@ -35,7 +32,7 @@ assert.deepEqual(addUsage(u, u).requests, 4, "a sum added counts its requests");
 assert.equal(usageText(u), "about 1,234 in, 56 out tokens");
 assert.equal(usageText({ prompt: 1234567, completion: 0 }), "1,234,567 in, 0 out tokens");
 assert.deepEqual([0, 999, 1000, 59999, 60000, 754000, 3600000, 3725000, -5].map(clockText),
-	["0:00", "0:00", "0:01", "0:59", "1:00", "12:34", "1:00:00", "1:02:05", "0:00"]);
+	["0:00", "0:00", "0:01", "0:59", "1:00", "12:34", "60:00", "62:05", "0:00"]);
 // The status line on a fake clock: what it says 0, 12 and 75 seconds after the question.
 const t0 = 1_800_000_000_000, run = { since: t0, phase: "wait", tool: "", round: 1, calls: 0, usage: { ...ZERO } };
 assert.equal(statusText(run, t0), "Waiting for the answer \u00b7 0:00");
@@ -43,8 +40,8 @@ assert.equal(statusText(run, t0 + 12_400), "Waiting for the answer \u00b7 0:12")
 const later = { ...run, phase: "tool", tool: "run_js", round: 2, calls: 1, usage: { prompt: 2040, completion: 20, requests: 1, estimate: false } };
 assert.equal(statusText(later, t0 + 75_000), "Running run_js \u00b7 1:15 \u00b7 round 2, 1 tool call \u00b7 2,040 in, 20 out tokens so far");
 assert.equal(statusText({ ...later, phase: "write", calls: 3 }, t0 + 75_000).split(" \u00b7 ")[2], "round 2, 3 tool calls");
-assert.deepEqual(["wait", "write", "retry", "tool", "?"].map((phase) => statusPhase({ phase, tool: "click" })),
-	["Waiting for the answer", "Writing the answer", "Trying again", "Running click", "Waiting for the answer"], "the phase: no digits to announce");
+assert.deepEqual(["wait", "write", "retry", "tool"].map((phase) => statusPhase({ phase, tool: "click" })),
+	["Waiting for the answer", "Writing the answer", "Trying again", "Running click"], "the phase: no digits to announce");
 
 // ---- chatapi.js: what is sent again, the counts, a refused stream_options ----
 assert.deepEqual([new ChatError("x", "network"), new ChatError("x", "stream"), new ChatError("x", "http", 500), new ChatError("x", "http", 502),

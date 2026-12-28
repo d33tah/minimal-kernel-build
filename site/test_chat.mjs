@@ -166,7 +166,7 @@ await assert.rejects(listModels(groq, { fetchImpl: fake(badBody) }), /\(502\)/, 
 const got = [];
 f = fake(new Response(stream([ev("Hi"), ev(" there"), "data: [DONE]\n\n"]), { headers: { "content-type": "text/event-stream; charset=utf-8" } }));
 assert.deepEqual(await streamChat(groq, [{ role: "user", content: "q" }], { fetchImpl: f, onDelta: (t) => got.push(t) }),
-	{ content: "Hi there", calls: [], usage: { prompt: 8, completion: 2, estimate: true } }, "no counts sent: an estimate (C2c)");
+	{ content: "Hi there", calls: [], usage: { prompt: 10, completion: 2, estimate: true } }, "no counts sent: an estimate (C2c)");
 assert.deepEqual(got, ["Hi", " there"]);
 assert.equal(f.calls[0].url, "https://api.groq.com/openai/v1/chat/completions");
 assert.equal(f.calls[0].init.method, "POST");

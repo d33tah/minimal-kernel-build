@@ -173,6 +173,9 @@ await assert.rejects(api.selectKernel({ kernel: "hello", until: "Still alive", t
 await assert.rejects(api.selectKernel({ kernel: "hello", until: "never", timeout: 1 }),
 	/ApiError: "never" is not a milestone or a function of hello; the milestones: /);
 await assert.rejects(api.boot({ until: "init", timeout: 5 }), /no debugger on this machine, so its milestones are not known/);
+const nBoot = fake.calls.length;
+await assert.rejects(api.boot({ until: "init", pause_at: "start_kernel" }), /ApiError: boot takes pause_at or until, not both: with pause_at the machine stops there; then resume or run_to$/);
+assert.equal(fake.calls.length, nBoot, "refused before booting");
 assert.equal((await api.boot({ timeout: 5 })).kernel, "hello");
 assert.deepEqual(fake.calls.at(-1), ["bootPressed"]);
 await assert.rejects(api.step(), /no debugger to step with: no machine runs/);
@@ -271,6 +274,10 @@ snapshot.stepper = { ...linux, end: null, exit: null, steps: 1500000, fr: frames
 await assert.rejects(api.selectKernel({ kernel: "minified-linux", until: "hello", timeout: 30 }),
 	/ApiError: the machine is paused before hello \(the Debugger says: Paused\.\): resume it, or run_to; now: kernel, milestones reached: decompressor$/);
 assert.equal((await api.state({ screen: false })).phase, "kernel");
+// Stopped at start_kernel's first instruction (pause_at, Run to): reached, before its frame is made.
+snapshot.stepper = { ...snapshot.stepper, nextPhys: () => 0x101000 };
+assert.deepEqual((await api.state({ screen: false })).milestones.find((m) => m.name === "start_kernel"),
+	{ name: "start_kernel", reached: true, at_instruction: 1500000, how: undefined });
 snapshot.stepper = linux;
 // Item 9d: a function the build has and the run did not record is said so, never "did you mean" itself.
 assert.deepEqual(near("kernel_init", ["kernel_init", "kernel_initx", "kernel_init"]), ["kernel_initx"]);

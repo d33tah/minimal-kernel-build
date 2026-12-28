@@ -4469,7 +4469,9 @@ server of its own between the user and the service.
   other text is refused before anything boots, with the list. A milestone
   the JIT passed (which records nothing) counts as reached when a later one
   is. A run that ends or pauses first says so at once with its end, never
-  after the timeout. `state` gives `phase` (bios, decompressor, kernel,
+  after the timeout; `boot` takes `pause_at` or `until`, not both, and a
+  function stopped at by `pause_at` counts as reached. `state` gives
+  `phase` (bios, decompressor, kernel,
   user, idle, ended), `milestones` and `end` (kind, the end banner's text,
   the exit code, whether it is the normal end: minified's /init exits
   with code 0, so the kernel panics); `step`, `resume` and `runTo` on an

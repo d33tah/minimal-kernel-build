@@ -64,9 +64,13 @@ function makeRun(page, core) {
 		for (; scan.k < st.fr.n && !scan.found; scan.k++)
 			if (scan.nodes.has(st.fr.node(scan.k)))
 				scan.found = { at: st.fr.start(scan.k) };
-		if (!scan.found && codeAddrs(name).some((pa) => st.executed(pa)))
-			return {};
-		return scan.found;
+		if (scan.found)
+			return scan.found;
+		// (Stopped at its first instruction, as Run to and pause_at leave it: reached, its frame not made yet.)
+		const at = codeAddrs(name);
+		if (st.nextPhys && at.includes(st.nextPhys()))
+			return { at: st.steps };
+		return at.some((pa) => st.executed(pa)) ? {} : null;
 	}
 
 	// User mode ran: CPL 3 now, the exit system call, or a call entered from

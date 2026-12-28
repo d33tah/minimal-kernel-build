@@ -111,7 +111,11 @@ SHOW_CASES = [  # (name, script round, the check)
               ("show_row", {"table": "edits", "key": "boot/hello.c"})]),
     ("errors", [("show_source", {"path": "boot/helo.c", "line": 3}), ("show_register", {"name": "EXX"}),
                 ("show_row", {"table": "until", "key": "Still aliv"}), ("show_row", {"table": "symbols", "key": "x"}),
-                ("show_event", {"n": 9999}), ("show_source", {"path": "boot/hello.c", "line": 999}), ("page_map", {"tab": "sorce"})]),
+                ("show_event", {"n": 9999}), ("show_source", {"path": "boot/hello.c", "line": 999}), ("page_map", {"tab": "sorce"}),
+                ("show_source", {"path": "boot/hello.c"})]),
+    # until on hello (C2d item 2): a milestone it lacks, a name it lacks, a function it runs, its first milestone.
+    ("bootuntil", [("boot", {"until": "init", "timeout": 60}), ("boot", {"until": "nosuch_fn", "timeout": 60}),
+               ("boot", {"until": "put_line", "timeout": 60}), ("boot", {"until": "decompressor", "timeout": 60})]),
 ]
 
 
@@ -213,10 +217,18 @@ def chat_show(ctx, mock):
             elif name == "errors":
                 want = ["error: no source file boot/helo.c; did you mean: boot/hello.c", "error: no register EXX in the Debugger tab; did you mean:",
                         "error: no row \"Still aliv\" in until; did you mean: Still alive", "error: no table symbols; the tables: until, snapshots, edits",
-                        "error: no event 9999: the Events tab lists ", "error: boot/hello.c has no line 999", "error: no tab sorce;"]
+                        "error: no event 9999: the Events tab lists ", "error: boot/hello.c has no line 999", "error: no tab sorce;",
+                        "error: show_source needs a path and a line"]
                 for k, w in enumerate(want):
                     if not res[k].startswith(w):
                         problems.append(f"errors {k}: {res[k][:200]}")
+            elif name == "bootuntil":
+                put, dec = js(res[2]), js(res[3])
+                if not res[0].startswith("error: init is not a milestone of hello (it has no kernel_execve); its milestones: decompressor,") or \
+                        not res[1].startswith("error: \"nosuch_fn\" is not a milestone or a function of hello; the milestones: ") or \
+                        put.get("booted") is not True or dec.get("booted") is not True or \
+                        not any(x["name"] == "decompressor" and x["reached"] for x in dec.get("milestones", [])):
+                    problems.append(f"until on hello: {[x[:300] for x in res]}")
         layout_check(chat_state(page), "1280 show", False, problems)
     except PlaywrightError as e:
         problems.append(f"stopped by an error: {str(e)[:300]}")
@@ -283,7 +295,7 @@ END_SCRIPT = [
 # A function of the build no recorded call reached (for calls and select_call's error).
 UNCALLED_JS = """() => { const st = MKB.stepper, called = new Set(); for (let k = 0; k < st.fr.n; k++) called.add(st.fr.node(k));
   const s = MKB.symbols.symbols.find((x) => x.size > 0 && /^[Tt]$/.test(x.type) && /^[a-z_]+$/.test(x.name) &&
-    !st.symName.some((n, i) => n === x.name && called.has(i)));
+    !st.symName.some((n, i) => n === x.name && called.has(i)) && !(st.executed && st.executed(x.paddr)));
   return s ? s.name : null; }"""
 
 
@@ -350,6 +362,21 @@ def chat_end(ctx, mock):
                     "did you mean" in res[k]:
                 problems.append(f"calls of {name}, never called: {(res or [''] * 3)[k][:400]}")
         page.screenshot(path=str(ctx.shots / "chatend-1280-light.png"))
+        # until a function the run never reaches: the run's end says so at once. pause_at and until together are refused;
+        # pause_at alone says the phase and milestones where it stopped.
+        res = play(page, mock, "enduntil", [[("boot", {"until": name, "timeout": 300}),
+                                             ("boot", {"pause_at": "start_kernel", "until": "init"}),
+                                             ("boot", {"pause_at": "start_kernel", "timeout": 300})]], timeout=700)
+        r["until"] = [x[:300] for x in res or []]
+        res = res or ["", "", ""]
+        if not res[0].startswith(f"error: the run ended before {name}: Kernel panic (init exited with code 0)") or \
+                "A function the JIT ran is not recorded: run_to" not in res[0]:
+            problems.append(f"boot until {name}, never reached: {res[0][:400]}")
+        if not res[1].startswith("error: boot takes pause_at or until, not both"):
+            problems.append(f"boot with pause_at and until: {res[1][:300]}")
+        at = js(res[2])
+        if at.get("phase") != "kernel" or [m["name"] for m in at.get("milestones", []) if m["reached"]] != ["decompressor", "start_kernel"]:
+            problems.append(f"boot paused at start_kernel: {res[2][:600]}")
     except PlaywrightError as e:
         problems.append(f"stopped by an error: {str(e)[:300]}")
     finally:

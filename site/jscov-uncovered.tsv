@@ -295,11 +295,11 @@ mevregions.js	115	83b8f4d4	a memory BAR whose base is still 0 when the regions a
 mevregions.js	298	558ba921	acpiTry finding neither ACPI nor an MP table: it runs at E820 answers, after v86's SeaBIOS has built its MP table, so it always finds that one
 mevview.js	157	13cb56bc	the Events tab's status line changing while the log and the filters stay the same: only the check mode's counters (?memcheck=N, which the memevents suite runs with the Events tab hidden) or recording switched off by another need with no new event do that; the table then keeps its rows and only the status is drawn again (R3: before, render() wrote the status every time)
 overlays.js	126-128	afc51f48	the narration with no strip clear of the chat header and the walkthrough: the conversation under the header is always free of the walkthrough (it goes left of, above, below or atop the panel, never inside it), so a strip below the header fits unless the window is too short for the box there (about 250 px high), a size no test or phone has
-pageapi.js	258-259	4055063f	boot({ pause_at }) when the boot did not stop paused with a debugger: boot with pause_at starts the machine paused at the reset vector (setStartPaused), so the page is always there; a guard
-pageapi.js	432	5899dfd4	grep_source over more files than it reads at once: the suites search hello's tree or name a path
-pageapi.js	508-512	302b1d6f	revert_edit when the shipped file cannot be read to count the lines: the suites' server has every source file
-pageapi.js	595	fb0c252e	open_tab when the tab's panel does not show within 2 s: every tab of the page shows its panel; test_pageapi.mjs runs this branch on a fake page
-pageapi.js	620	cdd5375f	an API entry without its function: test_pageapi.mjs checks that every entry has one, so the page never gets here
+pageapi.js	259-260	4055063f	boot({ pause_at }) when the boot did not stop paused with a debugger: boot with pause_at starts the machine paused at the reset vector (setStartPaused), so the page is always there; a guard
+pageapi.js	435	5899dfd4	grep_source over more files than it reads at once: the suites search hello's tree or name a path
+pageapi.js	511-515	302b1d6f	revert_edit when the shipped file cannot be read to count the lines: the suites' server has every source file
+pageapi.js	598	fb0c252e	open_tab when the tab's panel does not show within 2 s: every tab of the page shows its panel; test_pageapi.mjs runs this branch on a fake page
+pageapi.js	623	cdd5375f	an API entry without its function: test_pageapi.mjs checks that every entry has one, so the page never gets here
 pageapicalls.js	58	de5c715d	the call tools with the debugger off: every chat suite boots with the debugger on
 pageapicalls.js	60-61	99b126ba	the recorded-call tools before any call was recorded: the suites ask after a stepped run
 pageapicalls.js	80	29f09e87	a kernel without disasm.json: every shipped kernel has one
@@ -308,7 +308,6 @@ pageapicalls.js	151	98380a41	calls of another task before the task switch on a p
 pageapicalls.js	154	0a6bbc20	a call of the path's first task still running when the other task starts: the boot task's calls end at the switch (the page records continuations)
 pageapicalls.js	185-187	de90d831	callers or callees with no recorded calls: the suites ask after a stepped run
 pageapicalls.js	259	5bbe0aee	a continuation frame of the function asked for: put_line and kernel_execve run without a task switch inside
-pageapicalls.js	267	b0a83edc	a function whose frames are all continuations: as above
 pageapicalls.js	278	8874553f	an interrupt or continuation among the calls just before the function: none before put_line and kernel_execve in the suites' runs
 pageapicalls.js	310-311	aff621c9	a screen line asked for before it appeared or reached by the JIT: the suites step through the lines they ask for
 pageapicalls.js	389	cca8f7ff	a path end the recorded run never reached: the suites ask for ends the run stepped through
@@ -533,3 +532,23 @@ wasi.js	453	1bc1f6b3	E0c track (wasi.js, another agent's file): an error return 
 wasi.js	465	d74bcc73	E0c track (wasi.js, another agent's file): an error return of the WASI layer (bad descriptor, not a directory, is a directory, no such entry) that clang, lld and the host tools never provoke on the test inputs; wasi-probe tests the calls on its own program in Node
 wasi.js	513	51b191a5	E0c track (wasi.js, another agent's file): an error return of the WASI layer (bad descriptor, not a directory, is a directory, no such entry) that clang, lld and the host tools never provoke on the test inputs; wasi-probe tests the calls on its own program in Node
 wasi.js	543	4d723cd3	E0c track (wasi.js, another agent's file): an error return of the WASI layer (bad descriptor, not a directory, is a directory, no such entry) that clang, lld and the host tools never provoke on the test inputs; wasi-probe tests the calls on its own program in Node
+pageapirun.js	59	69411933	a cached function search older than the run (after Back to or a step back): the suites ask about runs that only go forward
+pageapirun.js	81	7a71a1b2	a cached user-mode search older than the run: as above
+pageapirun.js	92	f76f8010	user mode known only from the exit system call: the suites' runs record /init's system calls as frames first
+pageapirun.js	103-109	26d450dd	the idle milestone of a kernel that waits in hlt with interrupts on: the suites' kernels halt with interrupts off or panic at the end
+pageapirun.js	153	2becb201	the phase while the CPU is in user mode: the suites pause in the kernel (the JIT runs /init)
+pageapirun.js	157	5e4362bf	the phase while the decompressor runs: the suites pause at start_kernel or later
+pageapirun.js	159	a70f8870	the phase of a kernel idling in hlt with interrupts on: as for the idle milestone
+pageapirun.js	175-179	1780c9bc	a panic that is not the normal end (init exited with another code, or another panic): the suites' minified-linux boot ends normally
+pageapirun.js	204-205	cb34d345	until a milestone on a machine without a debugger: the suites boot with it; test_pageapi.mjs runs it
+pageapirun.js	241-244	2fdb46a1	until a function or milestone not reached while the machine runs or stays paused: in the suites a run reaches it or ends first; test_pageapi.mjs runs the paused one
+pageapirun.js	250	f035a532	machine_state's run part without a debugger: the suites' kernels boot with it
+pageapi.js	612	1a579932	the recorded window of a path end outside it (call_path): the suites' paths end in recorded calls
+pageapidbg.js	206	6c57b5c5	a kernel virtual address the page tables do not map: the suites read addresses mapped now; test_pageapi.mjs runs it
+pageapiutil.js	74	ad8a8520	near() asked about a name its list holds: the page's callers ask after missing names; test_pageapi.mjs runs it
+pageapiview.js	180	1ad0324a	an item to move up past the top of the page: scrollIntoView centres it first, so the suites' items need room below
+pageapiview.js	191-192	05fdffa6	an item moved inside its own scroller: in the suites centring in the scroller already clears the chat, the rest is done by the window
+pageapiview.js	295	606e172b	a show verb whose item does not appear within 10 s: each verb checks its item exists before
+pageapiview.js	343-345	1c0ebe9c	the Source panel not showing the file within 30 s: the suites' server has every source file
+pageapiview.js	360	7d8e8bab	show_memory before any boot: the suites boot first
+pageapiview.js	415	9a39995c	show_register without a debugger: the suites boot with it

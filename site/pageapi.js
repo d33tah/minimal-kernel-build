@@ -242,8 +242,9 @@ function newPageApi(page) {
 	async function boot({ wait = true, until: text, pause_at: at, timeout } = {}, { signal } = {}) {
 		if (!snap().image && !(snap().kernels || []).length)
 			throw new ApiError("no kernel to boot: pick one with select_kernel");
-		if (!at)
-			runAt.untilCheck(text);
+		if (at && text)
+			throw new ApiError("boot takes pause_at or until, not both: with pause_at the machine stops there; then resume or run_to");
+		runAt.untilCheck(text);
 		const before = snap().booted;
 		// (?paused=1's way: the machine stops at the reset vector, then Run to.)
 		if (at)
@@ -257,7 +258,9 @@ function newPageApi(page) {
 		if (snap().runState !== "paused" || !snap().stepper)
 			throw new ApiError("booted, but not paused at the reset vector (" + snap().runState + (snap().stepper ? "" : ", no debugger") +
 				"): pause_at needs the debugger");
-		return { ...out, ...await parts.runTo({ target: at, timeout }, { signal }), screen: screen().text };
+		// (The phase and milestones once there, not at the reset vector.)
+		const there = await parts.runTo({ target: at, timeout }, { signal });
+		return { ...out, ...there, ...runAt.progress(), screen: screen().text };
 	}
 
 	async function where(signal) {

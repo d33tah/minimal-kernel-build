@@ -36,25 +36,18 @@ import { chatView } from "./chatview.js";
 import { makePageApi } from "./pageapi.js";
 import { traceOf, downloadTrace } from "./chattrace.js";
 import { appMap } from "./pageapimap.js";
+import { systemPrompt, PROMPT_VERSION } from "./chatprompt.js";
+import { PLAN_TOOL, GO_ON, pinned, planOf, planLines, repeats, shorten } from "./chatkeep.js";
 
-const SYSTEM = "You are the assistant of the web page \"Kernel in the browser\". The page boots a Linux kernel (a minified " +
-	"Linux, Debian's 6.1 kernel) or a tiny hello kernel in v86, an x86 emulator compiled to WebAssembly, and lets the user " +
-	"step through it with a debugger, look at its memory map, call graph and C source, and edit and rebuild the kernel. " +
-	"Answer in the language of the user's question. Markdown is rendered.";
-const TOOL_SYSTEM = " You can use the page through tools: the page API's (pick and boot a kernel, step, pause, read the " +
-	"machine's state, symbols and source, search the source's text, edit the source, rebuild and boot, wait for something " +
-	"to show; they wait for what they start and return the result), the DOM's (read_page, outline first; click, type and " +
-	"select), run_js (JavaScript in the page; its argument api is the same page API, api.help() lists it), highlight to mark " +
-	"elements, and present to show answers as Markdown or HTML blocks. Prefer the API's tools to clicking; use wait_for, not " +
-	"sleeps. The user sees every call and its result. Look before you answer about what the page shows; show, do not only " +
-	"tell, when a part of the page answers the question.";
-// The page in short, with the kernels it has (pageapimap.js): what the
-// model would otherwise find by probing (an operator's session took 77 calls).
+// C2d (the operator: "jak mu pomóc się nie gubić?"): the system prompt is
+// chatprompt.js's (versioned, saved in the trace), with the page's map
+// (pageapimap.js: what a model would otherwise find by probing) and the
+// user's task, the messages added and the model's plan (chatkeep.js) after
+// it in every request; a call repeated after it failed gets a note (and is
+// not run a third time); old tool results go shortened.
 // How many earlier messages go with each question (a question's own tool
 // calls and results all go with it).
 const HISTORY = 40;
-// A question that only asks the model to go on with the one before.
-const GO_ON = /^\s*(please\s+)?(go on|continue|keep going|carry on|proceed|resume|next|ok(ay)?|yes|dalej|kontynuuj|rób dalej|jedź dalej|tak)\W*$/i;
 // Rounds of tool calls per question before the chat stops asking.
 const MAX_ROUNDS = 64;
 // The wait before a failed request is sent once more by itself (ms).
@@ -97,7 +90,7 @@ function apiMessages(log, tools) {
 		if (task && !earlier.includes(task))
 			now[0] = { role: "user", content: "(This goes on with my earlier question: " + task.content + ")\n\n" + now[0].content };
 	}
-	return [...earlier, ...now];
+	return tools ? shorten([...earlier, ...now]) : [...earlier, ...now];
 }
 
 let chat = null;
@@ -119,8 +112,8 @@ function makeChat(host) {
 	// returns to the model (chattools.js runTool), nor in a trace.
 	host.secrets = () => [...Object.values(loadSettings(storage).services), ...Object.values(store.get("settings").services)].map((s) => s.key);
 	const store = new Store({ open: false, view: "log", settings: loadSettings(storage), kept: true, log: [], queue: [], busy: false,
-		run: null, marked: false, peek: false, models: { preset: "", ids: [], loading: false }, note: "" });
-	let nextId = 1, abort = null, modelsAbort = null;
+		run: null, marked: false, peek: false, models: { preset: "", ids: [], loading: false }, note: "", plan: null, peekTop: null });
+	let nextId = 1, abort = null, modelsAbort = null, planId = 0, lastSystem = "", logTop = 0;
 	// The addresses that answered in this page: a failure there is a
 	// temporary one, not a wrong address or a network the service refuses.
 	const worked = new Set();
@@ -176,7 +169,7 @@ function makeChat(host) {
 		let text = "";
 		for (let attempt = 0; ; attempt++) {
 			try {
-				const a = await streamChat(s, msgs, { fetchImpl, signal, tools: tools ? toolSpecs() : null,
+				const a = await streamChat(s, msgs, { fetchImpl, signal, tools: tools ? [...toolSpecs(), { type: "function", function: PLAN_TOOL }] : null,
 					onDelta: (t) => {
 						text += t;
 						if (store.get("run").phase !== "write")
@@ -206,19 +199,38 @@ function makeChat(host) {
 	// One question's rounds: ask, run the tools the answer calls, ask again;
 	// queued messages go in before each request; one queued when the answer
 	// came starts the next question.
+	// The plan tool: the plan kept (store "plan"), shown as one block of the
+	// conversation that each new plan of the task updates.
+	function setPlan(call) {
+		let args;
+		try {
+			args = JSON.parse(call.args && call.args.trim() ? call.args : "{}");
+			const p = planOf(args && typeof args === "object" ? args : {}, store.get("plan"));
+			set("plan", p);
+			if (planId && store.get("log").some((m) => m.id === planId))
+				change(planId, { ...p, content: planLines(p) });
+			else
+				planId = push({ role: "plan", ...p, content: planLines(p) });
+			return { ok: true, text: "the plan is kept and shown to the user:\n" + planLines(p) };
+		} catch (e) {
+			return { ok: false, text: "error: " + e.message };
+		}
+	}
+
 	async function rounds(s, tools, limit, signal) {
+		const again = repeats();
 		for (let round = 1; ; round++) {
 			inject();
 			run({ round, phase: "wait", tool: "" });
 			const id = push({ role: "assistant", content: "" });
 			const kernels = host.page ? (host.page.state.getSnapshot().kernels || []).map((k) => k.name) : [];
-			const msgs = [{ role: "system", content: SYSTEM + (tools ? TOOL_SYSTEM + appMap(kernels) : "") },
-				...apiMessages(store.get("log"), tools)];
+			lastSystem = systemPrompt({ tools, map: appMap(kernels) }) + (tools ? pinned(store.get("log"), store.get("plan")) : "");
+			const msgs = [{ role: "system", content: lastSystem }, ...apiMessages(store.get("log"), tools)];
 			const a = await ask(s, msgs, tools, signal, id);
 			change(id, { content: a.content, calls: a.calls, usage: a.usage, end: now() });
 			const r0 = store.get("run");
 			run({ usage: { prompt: r0.usage.prompt + a.usage.prompt, completion: r0.usage.completion + a.usage.completion,
-				requests: r0.usage.requests + 1, estimate: r0.usage.estimate || a.usage.estimate } });
+				requests: r0.usage.requests + 1, estimate: r0.usage.estimate || a.usage.estimate }, last: a.usage.prompt });
 			if (!a.calls.length || !tools) {
 				if (a.calls.length) {
 					// Not kept as calls: a later request with tools would carry calls without results.
@@ -244,7 +256,8 @@ function makeChat(host) {
 			for (let i = 0; i < a.calls.length; i++) {
 				change(ids[i], { status: "running", t: now() });
 				run({ phase: "tool", tool: a.calls[i].name });
-				const r = await runTool(a.calls[i], host, signal);
+				const call = a.calls[i];
+				const r = again.before(call) || again.after(call, call.name === PLAN_TOOL.name ? setPlan(call) : await runTool(call, host, signal));
 				change(ids[i], { status: r.ok ? "ok" : "error", text: r.text, end: now() });
 				run({ calls: store.get("run").calls + 1 });
 				if (r.block)
@@ -397,6 +410,11 @@ function makeChat(host) {
 				set("note", why);
 				return false;
 			}
+			// A new task drops the plan of the one before; "go on" keeps it.
+			if (!GO_ON.test(q)) {
+				set("plan", null);
+				planId = 0;
+			}
 			push({ role: "user", content: q });
 			start(s);
 			return true;
@@ -423,12 +441,26 @@ function makeChat(host) {
 			if (abort)
 				abort.abort();
 		},
+		// Peek (C2d item 7): the panel folds to its header and status line, the
+		// page under it free; again (or Esc) unfolds it at the same place in
+		// the conversation.
 		peek(on = !store.get("peek")) {
+			const log = document.getElementById("chat_log"), panel = document.getElementById("chat_panel");
+			if (on && log)
+				logTop = log.scrollTop;
+			// Folded, the header stays where it was.
+			if (on && panel)
+				set("peekTop", Math.round(panel.getBoundingClientRect().top));
 			set("peek", on);
+			const back = document.getElementById("chat_log");
+			if (!on && back)
+				back.scrollTop = logTop;
 		},
 		trace() {
+			const kernels = host.page ? (host.page.state.getSnapshot().kernels || []).map((k) => k.name) : [];
 			const t = traceOf({ log: store.get("log"), svc: svc(), settings: store.get("settings"), keys: host.secrets(),
-				page: { url: location.origin + location.pathname, title: document.title }, now: now() });
+				page: { url: location.origin + location.pathname, title: document.title }, now: now(),
+				system: { version: PROMPT_VERSION, text: lastSystem || systemPrompt({ tools: store.get("settings").tools, map: appMap(kernels) }) } });
 			downloadTrace(t, now());
 			return t;
 		},
@@ -437,6 +469,8 @@ function makeChat(host) {
 			unmark();
 			set("marked", false);
 			set("log", []);
+			set("plan", null);
+			planId = 0;
 			c.draft = "";
 			focus();
 		},
@@ -455,4 +489,4 @@ function openChat(host) {
 	return chat;
 }
 
-export { openChat, apiMessages, appMap, SYSTEM, TOOL_SYSTEM, MAX_ROUNDS, RETRY_WAIT };
+export { openChat, apiMessages, appMap, MAX_ROUNDS, RETRY_WAIT };

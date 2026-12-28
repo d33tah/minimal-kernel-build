@@ -26,7 +26,7 @@
 import { serviceOf } from "./chatpresets.js";
 import { mdRender } from "./chatmd.js";
 import { settingsView } from "./chatsettings.js";
-import { addUsage, usageText, statusText, statusPhase, ZERO } from "./chatusage.js";
+import { addUsage, usageText, statusText, statusPhase, lastText, ZERO } from "./chatusage.js";
 
 const argsText = (t) => {
 	try {
@@ -129,6 +129,14 @@ function chatView(React, chat) {
 					null);
 		if (m.role === "note")
 			return h("li", { className: "chatmsg chatnote", "data-role": "note" }, m.content);
+		// A plan the model keeps (C2d): its steps, the one it is on marked.
+		if (m.role === "plan")
+			return h("li", { className: "chatmsg chatplan", "data-role": "plan", "data-current": m.current },
+				h("b", null, "Plan"), h("ol", null, ...m.steps.map((t, i) => h("li", { key: i, "aria-current": i + 1 === m.current ? "step" : null,
+					className: i + 1 < m.current ? "chatdone" : null }, t))));
+		// The plan's own call: the block above shows it (a failed one shows).
+		if (m.role === "tool" && m.name === "plan" && m.status === "ok")
+			return null;
 		if (m.role === "tool")
 			return mode === "none" ? null : h(Tool, { m, mode });
 		if (m.role === "present")
@@ -181,7 +189,7 @@ function chatView(React, chat) {
 				h("span", { className: "chatsr", role: "status" }, statusPhase(s.run)),
 				h("span", { "aria-hidden": "true" }, statusText(s.run, Date.now()))) : null,
 			total.requests ? h("p", { id: "chat_usage", className: "chattotal", "data-usage": JSON.stringify(total) },
-				"Conversation: " + usageText(total)) : null);
+				"Conversation: " + usageText(total) + " \u00b7 " + lastText(s.log)) : null);
 	}
 
 	function Composer() {
@@ -211,14 +219,17 @@ function chatView(React, chat) {
 		const onKey = (ev) => {
 			if (ev.key === "Escape") {
 				ev.preventDefault();
-				if (settings)
+				if (s.peek)
+					chat.peek(false);
+				else if (settings)
 					chat.showView("log");
 				else
 					chat.close(true);
 			}
 		};
 		return h("section", { id: "chat_panel", className: "chatpanel", role: "dialog", "aria-label": "AI chat", hidden: !s.open,
-			"data-view": s.view, "data-busy": s.busy ? "1" : "0", "data-peek": s.peek ? "1" : s.marked ? "auto" : "0", onKeyDown: onKey },
+			"data-view": s.view, "data-busy": s.busy ? "1" : "0", "data-peek": s.peek ? "1" : s.marked ? "auto" : "0", onKeyDown: onKey,
+			style: s.peek && typeof s.peekTop === "number" ? { top: s.peekTop + "px" } : undefined },
 		h("header", { className: "chathead" },
 			h("b", { className: "chattitle" }, settings ? "AI chat: settings" : "AI chat"),
 			h("span", { id: "chat_service", className: "chatsvc" }, svc.preset.name + (svc.model ? ": " + svc.model : "")),
@@ -228,7 +239,7 @@ function chatView(React, chat) {
 				settings ? null : h("button", { id: "chat_trace", type: "button", onClick: () => chat.trace(), disabled: !s.log.length,
 					title: "Download the conversation as JSON: messages, tool calls and results, times, tokens (never the API key)" }, "Trace"),
 				h("button", { id: "chat_peek", type: "button", "aria-pressed": s.peek ? "true" : "false", onClick: () => chat.peek(),
-					title: "See the page through the chat" }, "Peek"),
+					title: s.peek ? "Unfold the chat (Esc)" : "Fold the chat to this bar: the page under it is free (again, or Esc: back)" }, "Peek"),
 				h("button", { id: "chat_setup", type: "button", "aria-pressed": settings ? "true" : "false",
 					onClick: () => chat.showView(settings ? "log" : "settings") }, "Settings"),
 				h("button", { id: "chat_close", type: "button", "aria-label": "Close the chat", title: "Close the chat (Esc)",

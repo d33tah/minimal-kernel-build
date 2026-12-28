@@ -15,34 +15,57 @@
    the darker --muted below for that. Peek (the button, or with a pointer
    while the model's marks are on the page and the pointer is away from the
    panel) leaves a mere tint. */
-:root { --chat-glass: rgba(251, 251, 248, 0.85); --chat-peek: rgba(251, 251, 248, 0.25); --chat-muted: #4a4a46; }
+:root { --chat-glass: rgba(251, 251, 248, 0.85); --chat-peek: rgba(251, 251, 248, 0.25); --chat-solid: rgba(251, 251, 248, 0.95);
+	--chat-muted: #4a4a46; }
 @media (prefers-color-scheme: dark) {
-	:root:not([data-theme="light"]) { --chat-glass: rgba(23, 24, 26, 0.85); --chat-peek: rgba(23, 24, 26, 0.3); --chat-muted: #b8b6af; }
+	:root:not([data-theme="light"]) { --chat-glass: rgba(23, 24, 26, 0.85); --chat-peek: rgba(23, 24, 26, 0.3);
+		--chat-solid: rgba(23, 24, 26, 0.95); --chat-muted: #b8b6af; }
 }
-:root[data-theme="dark"] { --chat-glass: rgba(23, 24, 26, 0.85); --chat-peek: rgba(23, 24, 26, 0.3); --chat-muted: #b8b6af; }
+:root[data-theme="dark"] { --chat-glass: rgba(23, 24, 26, 0.85); --chat-peek: rgba(23, 24, 26, 0.3); --chat-solid: rgba(23, 24, 26, 0.95);
+	--chat-muted: #b8b6af; }
 .chatpanel { --muted: var(--chat-muted); }
-.chatpanel[data-peek="1"] { background: var(--chat-peek); -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* C2d item 7, the operator: "peek wygląda paskudnie" (page text showed
+   through the gaps and mixed with the chat's). Every text of the
+   conversation sits on a near-opaque surface (bubbles, notes, tool lines),
+   the page behind stays blurred also while the model's marks make the
+   panel a tint, the log fades at its edges (a bubble cut there fades out)
+   and lines part the header and the box from it. Peek folds the panel to
+   its header bar and status line: the page under it is free to see and
+   click; Peek again or Esc unfolds it where the conversation was. */
 @media (hover: hover) {
-	.chatpanel[data-peek="auto"]:not(:hover) { background: var(--chat-peek); -webkit-backdrop-filter: none; backdrop-filter: none; }
+	.chatpanel[data-peek="auto"]:not(:hover) { background: var(--chat-peek); }
+	.chatpanel[data-peek="auto"]:not(:hover) :is(.chathead, .chatfoot, .chatsettings) { background: var(--chat-solid); border-radius: 6px; }
 }
+:root #chat_root .chatpanel.chatpanel[data-peek="1"] { bottom: auto; height: auto; animation: chatfold 0.15s ease-out; }
+.chatpanel[data-peek="1"] > :not(.chathead):not(.chatfoot) { display: none; }
+.chatpanel[data-peek="1"] .chathead { border-bottom: none; padding-bottom: 0; }
+@keyframes chatfold { from { opacity: 0.5; transform: translateY(6px); } }
+@keyframes chatunfold { from { opacity: 0; } }
 .srcpanel:not([hidden]) ~ #chat_root .chatpanel { right: calc(min(46rem, 50vw) + 64px); width: min(30rem, calc(100vw - min(46rem, 50vw) - 80px)); }
 @media (max-width: 640px) {
 	.chatpanel, .srcpanel:not([hidden]) ~ #chat_root .chatpanel { z-index: 12; inset: 0; width: auto; height: auto; border: none; border-radius: 0;
 		box-shadow: none; padding: max(0.5rem, env(safe-area-inset-top)) max(0.5rem, env(safe-area-inset-right))
 		max(0.5rem, env(safe-area-inset-bottom)) max(0.5rem, env(safe-area-inset-left)); font-size: 1rem; }
 }
-.chathead { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; flex: none; max-width: none; margin: 0; padding: 0 0 0 0.2rem; }
+.chathead { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; flex: none; max-width: none; margin: 0;
+	padding: 0 0 0.4rem 0.2rem; border-bottom: 1px solid var(--line); }
 .chattitle { font-size: 1rem; }
 .chatsvc { flex: 1 1 8rem; min-width: 0; color: var(--muted); font-size: 0.8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chattools { display: flex; gap: 0.3rem; margin-left: auto; }
 .chatpanel button { min-height: 36px; padding: 0 0.7rem; }
 #chat_close { min-width: 40px; padding: 0; }
-.chatlog { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 0.2rem; list-style: none;
-	display: flex; flex-direction: column; gap: 0.5rem; }
+.chatlog { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 0.6rem 0.2rem; list-style: none;
+	display: flex; flex-direction: column; gap: 0.5rem; animation: chatunfold 0.15s ease-out;
+	-webkit-mask-image: linear-gradient(to bottom, transparent, #000 0.6rem, #000 calc(100% - 0.6rem), transparent);
+	mask-image: linear-gradient(to bottom, transparent, #000 0.6rem, #000 calc(100% - 0.6rem), transparent); }
 .chatmsg { max-width: 92%; padding: 0.4rem 0.6rem; border-radius: 8px; overflow-wrap: anywhere; background: var(--page-free); align-self: flex-start; }
 .chatuser { align-self: flex-end; white-space: pre-wrap; background: var(--accent); color: var(--bg); }
 .chaterr { background: var(--err-bg); color: var(--err-fg); max-width: 100%; }
-.chatnote { background: none; color: var(--muted); padding-left: 0; padding-right: 0; max-width: 100%; }
+.chatnote { background: var(--chat-solid); color: var(--muted); max-width: 100%; }
+.chatplan { max-width: 100%; box-sizing: border-box; width: 100%; background: var(--chat-solid); border: 1px solid var(--accent); }
+.chatplan ol { margin: 0.2rem 0 0; padding-left: 1.4rem; }
+.chatplan li[aria-current="step"] { font-weight: 600; color: var(--accent); }
+.chatplan li.chatdone { color: var(--muted); text-decoration: line-through; }
 .chatbot > :first-child { margin-top: 0; }
 .chatbot > :last-child { margin-bottom: 0; }
 .chatbot p, .chatbot ul, .chatbot ol, .chatbot blockquote, .chatbot pre, .chatbot .chattable { margin: 0.4rem 0; }
@@ -61,7 +84,7 @@
 .chattable table { border-collapse: collapse; }
 .chattable th, .chattable td { border: 1px solid var(--line); padding: 0.15rem 0.4rem; text-align: left; }
 .chatwait, .chatstopped { color: var(--muted); font-style: italic; }
-.chatform { display: flex; gap: 0.4rem; align-items: stretch; flex: none; }
+.chatform { display: flex; gap: 0.4rem; align-items: stretch; flex: none; padding-top: 0.5rem; border-top: 1px solid var(--line); }
 .chatform textarea { flex: 1 1 auto; min-width: 0; resize: none; font: inherit; color: var(--fg); background: var(--bg);
 	border: 1px solid var(--line); border-radius: 4px; padding: 0.35rem 0.45rem; }
 .chatform button { min-width: 4.5rem; font-weight: 600; }
@@ -87,7 +110,7 @@
 /* C2: the model's tool calls (the tool and its arguments, its result below)
    and what it presents (a block over the whole width; HTML in a sandboxed
    frame). */
-.chattool { max-width: 100%; box-sizing: border-box; width: 100%; padding: 0.3rem 0.5rem; background: none; border: 1px dashed var(--line);
+.chattool { max-width: 100%; box-sizing: border-box; width: 100%; padding: 0.3rem 0.5rem; background: var(--chat-solid); border: 1px dashed var(--line);
 	font-size: 0.8rem; }
 .chattoolhead { overflow-wrap: anywhere; }
 .chattoolhead code { font-family: ui-monospace, monospace; color: var(--muted); }
@@ -156,5 +179,5 @@
 .chattog[data-busy="1"] .chatword { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
 	.chatspin, .chattog[data-busy="1"]::after { animation: none; border-right-color: var(--accent); }
-	.chatpanel { transition: none; }
+	.chatpanel, .chatlog, :root #chat_root .chatpanel.chatpanel[data-peek="1"] { transition: none; animation: none; }
 }

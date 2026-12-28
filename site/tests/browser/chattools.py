@@ -46,7 +46,7 @@ TOOL_NAMES = ["read_page", "click", "type_text", "select", "run_js", "highlight"
               "select_kernel", "boot", "step", "pause", "resume", "find_symbol", "read_source", "grep_source", "list_edits",
               "edit_source", "revert_edit", "build_status", "rebuild_and_boot", "wait_for", "open_tab", "open_source",
               "run_to", "back_to", "breakpoints", "hot_patch", "snapshots", "read_memory", "memory_map", "build_log", "callers",
-              "callees", "calls", "call_path", "select_call", "narrate", "present_path", "walkthrough"]
+              "callees", "calls", "call_path", "select_call", "narrate", "present_path", "walkthrough", "plan"]
 FRAME_HTML = ("<table id=t><tr><td>cell 42</td></tr></table><div style='height:220px'></div><script>document.body.dataset.ran = '1';"
               "try { parent.document.title = 'hacked'; } catch (e) { document.body.dataset.blocked = e.name; }</script>")
 PAGE_SCRIPT = [

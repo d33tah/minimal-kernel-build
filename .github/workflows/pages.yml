@@ -904,6 +904,8 @@ jobs:
         node site/test_chat.mjs
         # C2c: token counts, the status line on a fake clock, retries, stream_options, the trace.
         node site/test_chatux.mjs
+        # C2d: the task and plan in each request, repeats, old results shortened, the system prompt, reading time.
+        node site/test_chatkeep.mjs
         # C2: the page API's description, its tools, and each entry against a fake page.
         node site/test_pageapi.mjs
         # site/jscov-uncovered.tsv still on the code it explains (rows that
@@ -1185,6 +1187,7 @@ jobs:
         - srcfind,panelfit,chattools,chatpageapi
         - chatux
         - chatdebug,chatpath
+        - chatkeep
         - ways
         - ways_debian
         - wholerun

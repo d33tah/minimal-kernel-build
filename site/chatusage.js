@@ -64,7 +64,16 @@ function statusText(run, now) {
 		parts.push("round " + run.round + ", " + run.calls + (run.calls === 1 ? " tool call" : " tool calls"));
 	if (run.usage && run.usage.requests)
 		parts.push(usageText(run.usage) + " so far");
+	if (run.last)
+		parts.push("last request " + grouped(run.last) + " in");
 	return parts.join(" \u00b7 ");
 }
 
-export { usageOf, estimate, ZERO, addUsage, usageText, clockText, statusPhase, statusText, CHARS_PER_TOKEN };
+// The input of the conversation's last request (C2d item 9c: what each
+// request costs as the history grows): "last request 12,345 in", or "".
+function lastText(log) {
+	const m = [...log].reverse().find((x) => x.usage);
+	return m ? "last request " + (m.usage.estimate ? "about " : "") + grouped(m.usage.prompt) + " in" : "";
+}
+
+export { usageOf, estimate, ZERO, addUsage, usageText, clockText, statusPhase, statusText, lastText, CHARS_PER_TOKEN };

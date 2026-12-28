@@ -10,13 +10,41 @@
 
 import { ApiError } from "./pageapiutil.js";
 import { hopLine } from "./pageapicalls.js";
+import { placeOverlays, watchOverlays, overlayLayout } from "./overlays.js";
+
+// A narration's reading time (s): about 180 words a minute, plus 2 s to
+// notice it, 3 s at least, a minute at most.
+const WORDS_PER_MINUTE = 180;
+function readingSeconds(text) {
+	const words = String(text).trim().split(/\s+/).filter(Boolean).length;
+	return Math.round(Math.min(60, Math.max(3, (words * 60) / WORDS_PER_MINUTE + 2)));
+}
+
+// A wait of ms that signal's abort ends with an AbortError.
+const sleep = (ms, signal) => new Promise((resolve, reject) => {
+	signal?.throwIfAborted();
+	const t = setTimeout(resolve, ms);
+	if (signal)
+		signal.addEventListener("abort", () => {
+			clearTimeout(t);
+			reject(new DOMException("stopped", "AbortError"));
+		}, { once: true });
+});
 
 const SHOW_API = [
 	{ name: "narrate", tool: "narrate", kind: "action",
-		args: { text: ["string", "What to say (plain text, a sentence or two); empty clears the box"], title: ["string", "A short title"],
-			seconds: ["number", "How long it stays, default 8; 0: until the next narrate"] },
-		does: "Show a narration box (a toast) over the page, on every tab, for a demo or a walkthrough: the user reads it while you " +
-			"open tabs and run things. A new one replaces the old one.", example: "api.narrate({ title: \"Step 1\", text: \"The kernel starts here.\" })" },
+		args: { text: ["string", "What to say (plain text, 1-3 sentences); empty clears the box"],
+			title: ["string", "A short title, the box's header; left out: the shown box keeps its title (one title for a whole tour)"],
+			seconds: ["number", "How long it stays; leave it out: the text's reading time (about 180 words a minute plus 2 s); 0: until " +
+				"the next narrate"], wait: ["boolean", "Return only when the user had the reading time, default false"] },
+		does: "Show a narration box over the page, on every tab, for a demo, a tour or a walkthrough: the user reads it while you " +
+			"open tabs and run things (they may have closed the chat). A new one replaces the old one once the old one's reading time " +
+			"has passed (this call waits for that). The page places the box: at the top in the middle, or beside the chat's panel " +
+			"when the panel is there, never over the panel's buttons; you cannot move it, nor the chat's panel. The result says " +
+			"where it is.", example: "api.narrate({ title: \"Tour\", text: \"The kernel starts here.\" })" },
+	{ name: "overlays", kind: "query", args: {},
+		does: "Where the narration box and the walkthrough are, and whether they lie over the chat's panel or its buttons.",
+		example: "api.overlays()" },
 	{ name: "presentPath", tool: "present_path", kind: "action",
 		args: { from: ["string", "As call_path takes it"], to: ["string", "As call_path takes it"], title: ["string", "Its title"],
 			notes: ["string", "Your words per hop: lines \"function: note\""], static: ["boolean", "Show the static path, not the recorded one"] },
@@ -61,24 +89,59 @@ function makeShow(page, core, parts) {
 	let timer = 0;
 	const W = { box: null, hops: [], at: -1, notes: new Map(), title: "" };
 
-	async function narrate({ text = "", title = "", seconds = 8 } = {}) {
+	// The shown narration's title, and until when (ms, Date.now()) its text is being read.
+	const N = { title: "", readUntil: 0 };
+
+	async function narrate({ text = "", title, seconds, wait = false } = {}, { signal } = {}) {
 		await style(page);
 		let box = document.getElementById("mkb_narrate");
-		clearTimeout(timer);
-		if (!String(text).trim()) {
+		const t = String(text).slice(0, 600);
+		if (!t.trim()) {
+			clearTimeout(timer);
 			if (box)
 				box.remove();
+			N.title = "";
+			N.readUntil = 0;
+			placeOverlays();
 			return { shown: false };
 		}
+		// The shown text gets its reading time before this one replaces it.
+		const waited = box ? Math.max(0, N.readUntil - Date.now()) : 0;
+		if (waited)
+			await sleep(waited, signal);
+		box = document.getElementById("mkb_narrate");
+		clearTimeout(timer);
 		if (!box) {
 			box = el("div", { id: "mkb_narrate", class: "mkbnarrate", role: "status", "aria-live": "polite" });
 			document.body.append(box);
 		}
-		box.replaceChildren(...(title ? [el("strong", {}, String(title)), " "] : []), String(text).slice(0, 600));
-		const s = Number(seconds);
-		if (!(s === 0))
-			timer = setTimeout(() => box.remove(), Math.min(Math.max(1, Number.isFinite(s) ? s : 8), 600) * 1000);
-		return { shown: true, text: box.textContent, seconds: s === 0 ? "until the next" : Math.min(Math.max(1, Number.isFinite(s) ? s : 8), 600) };
+		const head = title === undefined || title === null ? N.title : String(title);
+		N.title = head;
+		const read = readingSeconds(head + " " + t), s = Number(seconds);
+		const keep = seconds === 0 || s === 0 ? 0 : seconds === undefined || seconds === null || seconds === "" || !Number.isFinite(s) ? read :
+			Math.min(Math.max(read, s), 600);
+		box.replaceChildren(...(head ? [el("strong", {}, head), " "] : []), t);
+		box.dataset.seconds = keep ? String(keep) : "until the next";
+		box.dataset.reading = String(read);
+		N.readUntil = Date.now() + read * 1000;
+		if (keep) {
+			const mine = box;
+			timer = setTimeout(() => {
+				mine.remove();
+				placeOverlays();
+			}, keep * 1000);
+		}
+		placeOverlays();
+		watchOverlays();
+		const out = { shown: true, text: box.textContent, title: head, seconds: keep || "until the next", reading_seconds: read,
+			place: box.dataset.place };
+		if (waited)
+			out.waited_for_the_previous = Math.round(waited / 100) / 10;
+		if (/over the chat/.test(box.dataset.place))
+			out.note = "no room clear of the chat's panel: the user can close the chat or press Peek";
+		if (wait)
+			await sleep(read * 1000, signal);
+		return out;
 	}
 
 	const hopText = (h) => h.function + (h.file ? "  " + h.file + ":" + h.line : "");
@@ -126,6 +189,7 @@ function makeShow(page, core, parts) {
 		W.box = null;
 		W.hops = [];
 		W.at = -1;
+		placeOverlays();
 	}
 
 	function drawWalk() {
@@ -155,6 +219,8 @@ function makeShow(page, core, parts) {
 				closeWalk();
 		});
 		document.body.append(W.box);
+		placeOverlays();
+		watchOverlays();
 	}
 
 	async function presentPath({ from, to, title, notes = "", static: only = false } = {}, { signal } = {}) {
@@ -189,7 +255,7 @@ function makeShow(page, core, parts) {
 		return out;
 	}
 
-	return { narrate, presentPath, walkthrough };
+	return { narrate, presentPath, walkthrough, overlays: overlayLayout };
 }
 
-export { SHOW_API, makeShow };
+export { SHOW_API, makeShow, readingSeconds };

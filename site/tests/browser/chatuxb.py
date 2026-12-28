@@ -6,8 +6,8 @@
   phase only (no ticking seconds read aloud); all of it clears after the answer, an error and Stop; with
   reduced motion the indicator does not turn;
 - bubble (1280 light, 390 dark): the panel is see-through (an alpha below 1, a backdrop blur), and every
-  text in it keeps 4.5:1 against its background over black and over white behind the panel; Peek, and
-  (with a pointer) the model's marks on the page while the pointer is away, make it a mere tint;
+  text in it keeps 4.5:1 against its background over black and over white behind the panel; the model's marks
+  on the page (with a pointer, while it is away) make it a mere tint, its header and footer stay solid;
 - usage (1280 light, 390 dark): each answer ends with its tokens as the service counted them (one
   question's requests summed over its tool rounds), the conversation's total under the log; a service
   that sends no counts gets an estimate marked "about"; one that refuses stream_options is asked again
@@ -177,13 +177,13 @@ def ux_bubble(ctx, mock, phone, scheme):
                 problems.append(f"{tag} {view}: contrast {k['min']:.2f} at {k['worst']!r} ({k['n']} texts measured)")
             shot(ctx, page, f"{tag.replace(' ', '-')}-bubble-{view}")
         press(page, "#chat_back", phone)
-        # Peek: a mere tint; again: back.
+        # Peek (C2d): the panel folds to its bar, the log hidden (suite chatkeep checks it closely); again: back.
         press(page, "#chat_peek", phone)
         time.sleep(0.4)
-        k = look()
-        r["peek"] = k["alpha"]
-        if k["alpha"] > 0.35 or page.get_attribute("#chat_peek", "aria-pressed") != "true":
-            problems.append(f"{tag}: Peek: alpha {k['alpha']}")
+        folded = page.evaluate("() => !document.querySelector('#chat_panel .chatlog')?.getClientRects().length")
+        r["peek"] = folded
+        if not folded or page.get_attribute("#chat_peek", "aria-pressed") != "true":
+            problems.append(f"{tag}: Peek: the panel is not folded ({folded})")
         shot(ctx, page, f"{tag.replace(' ', '-')}-peek")
         press(page, "#chat_peek", phone)
         time.sleep(0.4)

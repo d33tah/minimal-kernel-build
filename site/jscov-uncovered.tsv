@@ -33,6 +33,8 @@ buildmap.js	52	e158c7c3	more than 400 file texts kept in one page: the suites se
 buildmap.js	115	b8d99835	more than 64 line maps in one page: the suites map a few texts
 calltree.js	27-30	e5880000	drawTree without a stepper: as line 326 (graphTick needs one, and a tree toggle exists only in a tree drawn from one)
 calltree.js	150-152	621631a0	drawTop without a stepper: as line 326
+chatkeep.js	40	e4b96f67	taskOf with no question in the log: the chat asks only after the user sent one, so pinned always has it; test_chatkeep.mjs (Node) covers the empty log
+chatkeep.js	70	3551a453	pinned with no task (taskOf null): as line 40; test_chatkeep.mjs covers it
 chatnet.js	54	f1161c9a	a page whose origin is not http or https (a file: page, origin "null"): the site and its tests are always served over http(s); test_chat.mjs (Node) gives whyNoAnswer its own where
 clangworker.js	97	a562d0ee	sometimes: a run that throws something other than a wasm trap of clang.wasm (a host tool trapping, an error of the WASI layer) goes on to the error answer as before; the suites run here never make one, and which CI suite (if any) makes the one that reached wasi.js's rethrow before is not known, so it is listed as not every run
 coverage.js	145	9c0c91df	a kernel whose file list is not read (yet), or has none (an imported vmlinux has no Rebuild and boot): the suites rebuild shipped kernels after their Source tab read files.json
@@ -292,6 +294,7 @@ memview.js	496	faf6d6d0	pageAt's guard for a column or row outside the grid: mou
 mevregions.js	115	83b8f4d4	a memory BAR whose base is still 0 when the regions are rebuilt: SeaBIOS assigns every memory BAR of v86's PCI devices before the kernel starts, and the regions are rebuilt only after a write of a base
 mevregions.js	298	558ba921	acpiTry finding neither ACPI nor an MP table: it runs at E820 answers, after v86's SeaBIOS has built its MP table, so it always finds that one
 mevview.js	157	13cb56bc	the Events tab's status line changing while the log and the filters stay the same: only the check mode's counters (?memcheck=N, which the memevents suite runs with the Events tab hidden) or recording switched off by another need with no new event do that; the table then keeps its rows and only the status is drawn again (R3: before, render() wrote the status every time)
+overlays.js	126-128	afc51f48	the narration with no strip clear of the chat header and the walkthrough: the conversation under the header is always free of the walkthrough (it goes left of, above, below or atop the panel, never inside it), so a strip below the header fits unless the window is too short for the box there (about 250 px high), a size no test or phone has
 pageapi.js	249-250	4055063f	boot({ pause_at }) when the boot did not stop paused with a debugger: boot with pause_at starts the machine paused at the reset vector (setStartPaused), so the page is always there; a guard
 pageapi.js	405	5899dfd4	grep_source over more files than it reads at once: the suites search hello's tree or name a path
 pageapi.js	481-485	302b1d6f	revert_edit when the shipped file cannot be read to count the lines: the suites' server has every source file
@@ -325,8 +328,8 @@ pageapidbg.js	165	40aea1f8	a save that did not add a snapshot (storage refused):
 pageapidbg.js	174	e1c45048	a snapshot that cannot be restored here (another kernel's): the suites restore their own
 pageapidbg.js	187	7439df5f	read_memory with no machine: the suites boot first
 pageapidbg.js	223-224	742216ad	build_log after a rebuild: the rebuild suites run in the kit job and do not ask the chat for the log
-pageapishow.js	100	e6771cec	drawing a hop after the walkthrough closed while its Run to here waited: a race between the close button and the stop
-pageapishow.js	142-144	72361491	the walkthrough's Run to here failing: its targets are the path's own functions, which Run to finds
+pageapishow.js	163	e6771cec	drawing a hop after the walkthrough closed while its Run to here waited: a race between the close button and the stop
+pageapishow.js	206-208	72361491	the walkthrough's Run to here failing: its targets are the path's own functions, which Run to finds
 pagehost.js	60-61	d0bbcf50	pageapi.js failing to load: the suites' server has it (a network error)
 quests.jsx	138	b4091e2d	the loader quest on a v86 build without memory events (MEV.missing): the site ships only the gen-v86.sh build, which reports them
 quests.jsx	141-142	f7488a69	sometimes: no loader parts at instruction 0 in the log when the quests look the first time: a step back or a restore to instruction 0 empties the log before the quests' half-second tick saw the parts (ran in a coverage job of run 43628096699, not in the quests suite, which always sees them after the boot)

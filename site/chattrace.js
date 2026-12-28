@@ -34,12 +34,14 @@ function entry(m) {
 // The trace of a conversation: log (the chat's messages), svc (the service
 // in use: chatpresets.js serviceOf), settings, keys (every kept key), page
 // (where the page is and its build), now (the time it is saved).
-function traceOf({ log, svc, settings, keys, page = {}, now = Date.now() }) {
+// system: the system prompt last sent and its version (chatprompt.js, C2d).
+function traceOf({ log, svc, settings, keys, page = {}, now = Date.now(), system = null }) {
 	const usage = log.reduce((u, m) => addUsage(u, m.usage), ZERO);
 	const t = {
 		format: FORMAT, version: 1, saved: iso(now), page,
 		service: { preset: svc.preset.id, name: svc.preset.name, url: svc.url, model: svc.model },
 		settings: { tools: settings.tools, rounds: settings.rounds, tool_log: settings.toolLog },
+		system_prompt: system ? { version: system.version, text: system.text } : null,
 		usage: { prompt_tokens: usage.prompt, completion_tokens: usage.completion, requests: usage.requests, estimate: usage.estimate },
 		messages: log.map(entry),
 	};

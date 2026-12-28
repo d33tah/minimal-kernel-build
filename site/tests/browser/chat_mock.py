@@ -24,7 +24,9 @@ the script server.scripts[NAME], a list of rounds, each a list of calls
 (tool name, arguments: a dict, or a string sent as it is). Round k answers
 the k-th request after that question (the requests whose messages hold k
 assistant tool calls after it); after the last round the answer is the text
-"Script NAME done after k rounds.". The first path segment picks how the
+"Script NAME done after k rounds.". A script named in server.sticky goes on
+after messages the user added while it ran (the chat sends them as later
+user messages: suite chatkeep), its rounds counted from its own question. The first path segment picks how the
 calls come, as the services send them (TOOL_VARIANTS): /v1 OpenAI's way,
 /anthropic/v1, /gemini/v1, /zeroidx/v1, /json/v1; /notools/v1 and
 /notools404/v1 refuse a request with tools as Ollama and OpenRouter do.
@@ -130,6 +132,7 @@ class MockServer(socketserver.ThreadingTCPServer):
         super().__init__(("127.0.0.1", 0), Handler)
         self.log = []
         self.scripts = {}
+        self.sticky = set()
         self.lock = threading.Lock()
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -230,6 +233,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.server.mark(i, refused=why)
             return self.json(400, {"error": {"message": why}})
         script = re.search(r"script:(\w+)", q)
+        if not script:
+            for m in reversed(msgs):
+                s = re.search(r"script:(\w+)", m.get("content") or "") if m.get("role") == "user" else None
+                if s and s.group(1) in self.server.sticky:
+                    script = s
+                    break
         if script and script.group(1) in self.server.scripts:
             return self.play(i, variant, script.group(1), msgs, body)
         if "forbid" in q:
@@ -291,7 +300,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def play(self, i, variant, name, msgs, body=None):
         """One round of a tool script, sent the way the variant's service sends tool calls."""
-        last_user = max(k for k, m in enumerate(msgs) if m.get("role") == "user")
+        last_user = max(k for k, m in enumerate(msgs) if m.get("role") == "user" and f"script:{name}" in (m.get("content") or ""))
         k = sum(1 for m in msgs[last_user:] if m.get("role") == "assistant" and m.get("tool_calls"))
         rounds = self.server.scripts[name]
         self.server.mark(i, script=name, round=k)

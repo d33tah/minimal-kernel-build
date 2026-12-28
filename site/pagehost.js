@@ -47,13 +47,16 @@ const PAGE_HOST = Object.freeze({
 
 let made = null;
 
-// The module chat.js imports (same URL, so the same module and the same API
-// object); a name in a variable, so esbuild leaves the import to the browser.
+// The module chat.js imports: the same URL, stamped as stamp.py stamps
+// chat.js's imports (withV), so the same module and the same API object (a
+// plain "./pageapi.js" is another module on the deployed site: another set
+// of breakpoints, narration and walkthrough). Not a literal, so esbuild
+// leaves the import to the browser.
 const PAGEAPI = "./pageapi.js";
 
 function pageApi() {
 	if (!made)
-		made = import(PAGEAPI).then((m) => m.makePageApi(PAGE_HOST)).catch((e) => {
+		made = import(withV(PAGEAPI)).then((m) => m.makePageApi(PAGE_HOST)).catch((e) => {
 			made = null; // the next call tries again
 			throw e;
 		});

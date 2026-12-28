@@ -327,7 +327,7 @@ pageapidbg.js	187	7439df5f	read_memory with no machine: the suites boot first
 pageapidbg.js	223-224	742216ad	build_log after a rebuild: the rebuild suites run in the kit job and do not ask the chat for the log
 pageapishow.js	100	e6771cec	drawing a hop after the walkthrough closed while its Run to here waited: a race between the close button and the stop
 pageapishow.js	142-144	72361491	the walkthrough's Run to here failing: its targets are the path's own functions, which Run to finds
-pagehost.js	57-58	c88bc5d4	pageapi.js failing to load: the suites' server has it (a network error)
+pagehost.js	60-61	d0bbcf50	pageapi.js failing to load: the suites' server has it (a network error)
 quests.jsx	138	b4091e2d	the loader quest on a v86 build without memory events (MEV.missing): the site ships only the gen-v86.sh build, which reports them
 quests.jsx	141-142	f7488a69	sometimes: no loader parts at instruction 0 in the log when the quests look the first time: a step back or a restore to instruction 0 empties the log before the quests' half-second tick saw the parts (ran in a coverage job of run 43628096699, not in the quests suite, which always sees them after the boot)
 quests.jsx	172	3444ec90	sometimes: no 0x55 0xAA at 0xC0000 when the quests look: v86 copies its VGA BIOS there before the first instruction, so only a look while memory is empty (a reset or a restore under way) gets here (ran in run 43649993796, not in 43637144717)

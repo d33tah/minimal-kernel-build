@@ -110,45 +110,51 @@ function settingsView(React, chat) {
 		const models = s.models.preset === svc.preset.id ? s.models.ids : [];
 		const [saved, talk] = savedText(svc, s.settings, s.kept, s.log.length);
 		const back = () => chat.showView("log");
+		// The fields scroll in .chatsetfields; the Done bar is a footer below
+		// that scroller (not a sticky overlay inside it), so it never cuts off a
+		// control at the fold (C1 regression F1, 2026-12-29). Every control is
+		// reachable by scrolling and clear of the Done bar (suite chat's
+		// layout_check scrolls each one into view to prove it).
 		return h("form", { className: "chatsettings", noValidate: true, onSubmit: (ev) => { ev.preventDefault(); back(); } },
-			h("div", { className: "chatsavedrow" },
-				h("button", { id: "chat_back", type: "button", onClick: back, title: "Back to the conversation (Esc)" }, "\u2190 Back"),
-				h("p", { id: "chat_saved", className: "chatsaved", "data-kept": s.kept ? "1" : "0" }, saved, talk ? h("br") : null, talk)),
-			h("label", null, "Service ",
-				h("select", { id: "chat_preset", value: svc.preset.id, onChange: (ev) => chat.setPreset(ev.target.value) },
-					PRESETS.map((p) => h("option", { key: p.id, value: p.id }, p.name)))),
-			h("label", null, "Address (OpenAI-compatible API) ",
-				h("input", { id: "chat_url", type: "url", inputMode: "url", value: svc.typed, readOnly: !custom, autoComplete: "off",
-					spellCheck: false, placeholder: custom ? "https://host/v1" : "", onChange: field("url") })),
-			h("label", null, "API key ",
-				h("span", { className: "chatrow" },
-					h("input", { id: "chat_key", type: "password", value: svc.key, autoComplete: "off", spellCheck: false,
-						placeholder: custom ? "none, or the server's key" : "your " + svc.preset.name + " key", onChange: field("key") }),
-					h("button", { id: "chat_forget", type: "button", disabled: !svc.key, onClick: () => chat.forgetKey() }, "Forget key"))),
-			h("label", { htmlFor: "chat_model" }, "Model "),
-			h("span", { className: "chatrow chatmodelrow" },
-				h(ModelField, { svc, models, loading: s.models.loading }),
-				h("button", { id: "chat_load", type: "button", disabled: !svc.url || s.models.loading, onClick: () => chat.loadModels() },
-					s.models.loading ? "Loading..." : models.length ? "Reload" : "Load models")),
-			h("label", { className: "chatcheck" }, h("input", { id: "chat_tools", type: "checkbox", checked: s.settings.tools,
-				onChange: (ev) => chat.setTools(ev.target.checked) }), " Let the model use this page: read it, click, type, run " +
-				"JavaScript, and show its answers in it (needs a model with tool calling)"),
-			h("label", null, "Tool rounds per question ",
-				h("select", { id: "chat_rounds", value: String(s.settings.rounds), disabled: !s.settings.tools,
-					onChange: (ev) => chat.setRounds(Number(ev.target.value)) },
-				ROUND_CHOICES.map((n) => h("option", { key: n, value: String(n) }, n ? String(n) + (n === DEFAULT_ROUNDS ? " (default)" : "") :
-					"no limit: until the model answers without tools (Stop ends it)")))),
-			h("label", null, "Tool calls in the conversation ",
-				h("select", { id: "chat_toollog", value: s.settings.toolLog, onChange: (ev) => chat.setToolLog(ev.target.value) },
-					Object.entries(TOOL_LOG_NAMES).map(([k, v]) => h("option", { key: k, value: k }, v)))),
-			h("label", null, "Harness ",
-				h("select", { id: "chat_harness", value: s.settings.harness, onChange: (ev) => chat.setHarness(ev.target.value) },
-					Object.entries(HARNESS_NAMES).map(([k, v]) => h("option", { key: k, value: k }, v)))),
-			h(Mcp, { servers: s.settings.mcp, status: s.mcpStatus }),
-			h("p", { id: "chat_note", className: "chatnoteline", role: "status" }, s.note),
-			h("div", { className: "chatdonebar" }, h("button", { id: "chat_done", type: "submit" }, "Done")),
-			h("p", { className: "chathelp" }, "The key is kept in this browser (localStorage), one per service, and is sent only to " +
-				"the address above. The conversation, and what the model reads of this page, goes to that service too."));
+			h("div", { className: "chatsetfields" },
+				h("div", { className: "chatsavedrow" },
+					h("button", { id: "chat_back", type: "button", onClick: back, title: "Back to the conversation (Esc)" }, "\u2190 Back"),
+					h("p", { id: "chat_saved", className: "chatsaved", "data-kept": s.kept ? "1" : "0" }, saved, talk ? h("br") : null, talk)),
+				h("label", null, "Service ",
+					h("select", { id: "chat_preset", value: svc.preset.id, onChange: (ev) => chat.setPreset(ev.target.value) },
+						PRESETS.map((p) => h("option", { key: p.id, value: p.id }, p.name)))),
+				h("label", null, "Address (OpenAI-compatible API) ",
+					h("input", { id: "chat_url", type: "url", inputMode: "url", value: svc.typed, readOnly: !custom, autoComplete: "off",
+						spellCheck: false, placeholder: custom ? "https://host/v1" : "", onChange: field("url") })),
+				h("label", null, "API key ",
+					h("span", { className: "chatrow" },
+						h("input", { id: "chat_key", type: "password", value: svc.key, autoComplete: "off", spellCheck: false,
+							placeholder: custom ? "none, or the server's key" : "your " + svc.preset.name + " key", onChange: field("key") }),
+						h("button", { id: "chat_forget", type: "button", disabled: !svc.key, onClick: () => chat.forgetKey() }, "Forget key"))),
+				h("label", { htmlFor: "chat_model" }, "Model "),
+				h("span", { className: "chatrow chatmodelrow" },
+					h(ModelField, { svc, models, loading: s.models.loading }),
+					h("button", { id: "chat_load", type: "button", disabled: !svc.url || s.models.loading, onClick: () => chat.loadModels() },
+						s.models.loading ? "Loading..." : models.length ? "Reload" : "Load models")),
+				h("label", { className: "chatcheck" }, h("input", { id: "chat_tools", type: "checkbox", checked: s.settings.tools,
+					onChange: (ev) => chat.setTools(ev.target.checked) }), " Let the model use this page: read it, click, type, run " +
+					"JavaScript, and show its answers in it (needs a model with tool calling)"),
+				h("label", null, "Tool rounds per question ",
+					h("select", { id: "chat_rounds", value: String(s.settings.rounds), disabled: !s.settings.tools,
+						onChange: (ev) => chat.setRounds(Number(ev.target.value)) },
+					ROUND_CHOICES.map((n) => h("option", { key: n, value: String(n) }, n ? String(n) + (n === DEFAULT_ROUNDS ? " (default)" : "") :
+						"no limit: until the model answers without tools (Stop ends it)")))),
+				h("label", null, "Tool calls in the conversation ",
+					h("select", { id: "chat_toollog", value: s.settings.toolLog, onChange: (ev) => chat.setToolLog(ev.target.value) },
+						Object.entries(TOOL_LOG_NAMES).map(([k, v]) => h("option", { key: k, value: k }, v)))),
+				h("label", null, "Harness ",
+					h("select", { id: "chat_harness", value: s.settings.harness, onChange: (ev) => chat.setHarness(ev.target.value) },
+						Object.entries(HARNESS_NAMES).map(([k, v]) => h("option", { key: k, value: k }, v)))),
+				h(Mcp, { servers: s.settings.mcp, status: s.mcpStatus }),
+				h("p", { id: "chat_note", className: "chatnoteline", role: "status" }, s.note),
+				h("p", { className: "chathelp" }, "The key is kept in this browser (localStorage), one per service, and is sent only to " +
+					"the address above. The conversation, and what the model reads of this page, goes to that service too.")),
+			h("div", { className: "chatdonebar" }, h("button", { id: "chat_done", type: "submit" }, "Done")));
 	};
 }
 

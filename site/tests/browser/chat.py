@@ -128,9 +128,40 @@ def done(page, timeout=30):
     return wait_for(lambda: chat_state(page)["busy"] == "0" and last(page) is not None or bool(last(page, "error")), timeout)
 
 
-def layout_check(st, tag, phone, problems):
+# The Settings view scrolls (its fields are taller than a short desktop panel). A control is fine when it can
+# be scrolled fully into the panel and clear of the Done bar: this walks each control, scrolls it into view
+# inside .chatsetfields and reports the ones that stay out (sideways out of the panel, or not fully above the
+# Done bar once scrolled to). scrollTop and the window scroll are restored so the view is left as it was.
+SETTINGS_REACH_JS = """() => {
+  const p = document.getElementById('chat_panel'), sc = p.querySelector('.chatsetfields'), bar = p.querySelector('.chatdonebar');
+  const q = p.getBoundingClientRect(), barTop = bar ? bar.getBoundingClientRect().top : q.bottom;
+  const on = (e) => e.getClientRects().length > 0, bad = [], save = sc ? sc.scrollTop : 0, winY = window.scrollY;
+  for (const e of [...p.querySelectorAll('button, input, select, textarea')].filter(on)) {
+    let r = e.getBoundingClientRect();
+    if (r.left < q.left - 0.5 || r.right > q.right + 0.5) { bad.push(e.id || e.className); continue; }
+    if (sc && sc.contains(e)) {
+      e.scrollIntoView({ block: 'nearest' });
+      r = e.getBoundingClientRect();
+      const top = sc.getBoundingClientRect().top;
+      if (r.top < top - 0.5 || r.bottom > barTop + 0.5 || r.bottom > q.bottom + 0.5) bad.push(e.id || e.className);
+    } else if (r.top < q.top - 0.5 || r.bottom > q.bottom + 0.5) {
+      bad.push(e.id || e.className);
+    }
+  }
+  if (sc) sc.scrollTop = save;
+  window.scrollTo(0, winY);
+  return bad; }"""
+
+
+def settings_reach(page):
+    return page.evaluate(SETTINGS_REACH_JS)
+
+
+def layout_check(st, tag, phone, problems, page=None):
     """The panel inside the window (the whole of it on a phone), its controls inside the panel, no sideways
-    scroll; on a desktop the chat button and the menu toggle are left free (not under the panel)."""
+    scroll; on a desktop the chat button and the menu toggle are left free (not under the panel). In the
+    Settings view (page given) the controls may scroll, so each is scrolled into view and must land inside the
+    panel, clear of the Done bar (settings_reach), not merely sit there at rest."""
     vw, vh, p = st["vw"], st["vh"], st["panel"]
     if not p:
         problems.append(f"{tag}: the panel is not shown")
@@ -139,8 +170,9 @@ def layout_check(st, tag, phone, problems):
         problems.append(f"{tag}: on a phone the panel should fill the window {vw}x{vh}, it is {p}")
     if p[0] < 0 or p[1] < 0 or p[2] > vw or p[3] > vh:
         problems.append(f"{tag}: the panel {p} runs out of the window {vw}x{vh}")
-    if st["controlsOut"]:
-        problems.append(f"{tag}: controls outside the panel: {st['controlsOut']}")
+    out = settings_reach(page) if page is not None and st["view"] == "settings" else st["controlsOut"]
+    if out:
+        problems.append(f"{tag}: controls outside the panel: {out}")
     if st["hscroll"]:
         problems.append(f"{tag}: the page scrolls sideways")
     if not phone:
@@ -237,7 +269,7 @@ def chat_lazy(ctx, mock):
             problems.append(f"1280 Source panel open: the chat button {st['button']} is under the panel")
         open_chat(page)
         st = chat_state(page)
-        layout_check(st, "1280 Source panel open", False, problems)
+        layout_check(st, "1280 Source panel open", False, problems, page)
         sp = page.evaluate("document.getElementById('src_panel').getBoundingClientRect().left")
         if st["panel"] and st["panel"][2] > sp + 1:
             problems.append(f"1280 Source panel open: the chat panel {st['panel']} runs under the Source panel (left edge {sp})")
@@ -459,7 +491,7 @@ def chat_stream(ctx, mock, phone, scheme):
         shot("errors")
         # Settings view on this size and scheme, then Clear and Esc.
         settings(page, phone)
-        layout_check(chat_state(page), tag + " settings", phone, problems)
+        layout_check(chat_state(page), tag + " settings", phone, problems, page)
         shot("settings")
         use_custom(page, v1, "test-key-1", "mock-large", phone)
         press(page, "#chat_clear", phone)

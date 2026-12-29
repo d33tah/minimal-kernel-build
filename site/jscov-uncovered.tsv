@@ -319,11 +319,12 @@ pageapicalls.js	185-187	de90d831	callers or callees with no recorded calls: the 
 pageapicalls.js	259	5bbe0aee	a continuation frame of the function asked for: put_line and kernel_execve run without a task switch inside
 pageapicalls.js	278	8874553f	an interrupt or continuation among the calls just before the function: none before put_line and kernel_execve in the suites' runs
 pageapicalls.js	310-311	aff621c9	a screen line asked for before it appeared or reached by the JIT: the suites step through the lines they ask for
-pageapicalls.js	389	cca8f7ff	a path end the recorded run never reached: the suites ask for ends the run stepped through
+pageapicalls.js	389	cca8f7ff	sometimes: a call_path end whose frames are not in the recorded stepping window; the chatdebug edge suite asks call_path from a source line (boot/hello.c:31) whose recorded frames are present only when the run stepped far enough, so the static path still answers while the recorded part throws (timing); ran in run 52601526620, not in the earlier green jscov runs (e.g. 52587965084, 52504384053)
 pageapicalls.js	405	3f2b8850	a path start the recorded run never reached: as above
 pageapicalls.js	425-426	1690d473	a path inside one task to a line written after a system call, from a function that is not on that stack: the suites' paths start at startup_32 (another task) or at the system call
 pageapicalls.js	450	c5132de3	the static path search past 200,000 functions: the largest kernel has fewer
-pageapicalls.js	478-482	33648f3d	call_path whose recorded part fails while the static part goes on: the suites' recorded paths are found
+pageapicalls.js	478-479,481-482	07467ef8	sometimes: callPath catches the recordedPath error and keeps the static path; the catch runs only when the recorded part fails (same timing as pageapicalls.js:389, a call_path endpoint outside the recorded window); ran in run 52601526620, not in the earlier green jscov runs (e.g. 52587965084, 52504384053)
+pageapicalls.js	480	cfd8be23	call_path's abort rethrow (if the caught error is an AbortError): the suites never abort a path mid-flight, so only a non-abort error is caught
 pageapidbg.js	54	219f16d9	run_to, back_to or breakpoints with the debugger off: the suites boot with the debugger on
 pageapidbg.js	73	744dd7d7	the machine switched off or replaced while a Run to waited: a race with Boot
 pageapidbg.js	89	9e6c8b30	run_to while a step back runs: the chat's tool calls run one after another, each waits for its stop
@@ -552,7 +553,7 @@ pageapirun.js	175-179	1780c9bc	a panic that is not the normal end (init exited w
 pageapirun.js	204-205	cb34d345	until a milestone on a machine without a debugger: the suites boot with it; test_pageapi.mjs runs it
 pageapirun.js	241-244	2fdb46a1	until a function or milestone not reached while the machine runs or stays paused: in the suites a run reaches it or ends first; test_pageapi.mjs runs the paused one
 pageapirun.js	250	f035a532	machine_state's run part without a debugger: the suites' kernels boot with it
-pageapi.js	612	1a579932	the recorded window of a path end outside it (call_path): the suites' paths end in recorded calls
+pageapi.js	612	1a579932	sometimes: runNote's second line, the recorded-window note built for a call_path error message; it runs only when a call_path endpoint falls outside the recorded stepping window (pageapicalls.js:389/405 throw), which depends on how far the run stepped when the suite asked (timing); ran in run 52601526620, not in the earlier green jscov runs (e.g. 52587965084, 52504384053)
 pageapidbg.js	206	6c57b5c5	a kernel virtual address the page tables do not map: the suites read addresses mapped now; test_pageapi.mjs runs it
 pageapiutil.js	74	ad8a8520	near() asked about a name its list holds: the page's callers ask after missing names; test_pageapi.mjs runs it
 pageapiview.js	180	1ad0324a	an item to move up past the top of the page: scrollIntoView centres it first, so the suites' items need room below

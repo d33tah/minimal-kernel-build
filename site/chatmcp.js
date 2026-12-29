@@ -184,7 +184,12 @@ function makeMcp({ fetchImpl, onStatus = () => {}, onNote = () => {} } = {}) {
 		const jobs = [];
 		for (const [id, server] of want) {
 			idx++;
-			if (conns.has(id) && conns.get(id).state === "connected")
+			// Already tracked with the same config (the loop above dropped any
+			// whose config changed): leave it be. Re-running this for a settled
+			// failure, or one still connecting, would flip the row back to
+			// "connecting" every time another server is added. reconnect() is the
+			// way to retry.
+			if (conns.has(id))
 				continue;
 			conns.set(id, { server, state: "connecting", error: "", tools: null, label: safeHost(server.url) });
 			report();
@@ -208,6 +213,16 @@ function makeMcp({ fetchImpl, onStatus = () => {}, onNote = () => {} } = {}) {
 		report();
 	}
 
+	// The explicit "Reconnect" button: drop every server that is not currently
+	// connected so a settled failure (or a stuck "connecting") is attempted
+	// again, then sync. Connected servers are kept as they are.
+	async function reconnect(servers) {
+		for (const [id, c] of [...conns])
+			if (c.state !== "connected")
+				conns.delete(id);
+		return sync(servers);
+	}
+
 	const connected = () => [...conns.values()].filter((c) => c.state === "connected");
 	const find = (exposed) => {
 		for (const c of connected())
@@ -219,6 +234,7 @@ function makeMcp({ fetchImpl, onStatus = () => {}, onNote = () => {} } = {}) {
 
 	return {
 		sync,
+		reconnect,
 		// The OpenAI tool specs for every connected server's tools.
 		toolSpecs: () => connected().flatMap((c) => c.tools.map((t) => ({ type: "function",
 			function: { name: t.exposed, description: t.description, parameters: t.schema } }))),

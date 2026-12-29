@@ -412,7 +412,7 @@ function makeChat(host) {
 		},
 		mcpConnect() {
 			set("note", "Connecting to the MCP servers...");
-			host.mcp.sync(store.get("settings").mcp);
+			host.mcp.reconnect(store.get("settings").mcp);
 		},
 		forgetKey() {
 			const s = store.get("settings");

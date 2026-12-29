@@ -40,7 +40,7 @@ chatmcp.js	62	362c9f68	a property schema from a real MCP server is always a JSON
 chatmcp.js	121	d39796c5	the page connects with the browser's own fetch; fetchImpl is a test and host seam that the page leaves unset
 chatmcp.js	135-139	6262fe17	the SSE fallback runs only when a Streamable HTTP endpoint answers the POST 404 or 405; the chatmcp mock answers every POST, so no CI server triggers it
 chatmcp.js	179	cf08b32e	the ignore-on-close catch runs only when a client's close() throws while a removed server is torn down; the mock's close never throws
-chatmcp.js	230	45bb6b43	call() runs only for a name isMcp() has already matched; this guard is for a tool removed between the offer and the call, which no CI run does
+chatmcp.js	246	45bb6b43	call() runs only for a name isMcp() has already matched; this guard is for a tool removed between the offer and the call, which no CI run does
 chatnet.js	54	f1161c9a	a page whose origin is not http or https (a file: page, origin "null"): the site and its tests are always served over http(s); test_chat.mjs (Node) gives whyNoAnswer its own where
 chatpresets.js	58	345d30ec	a stored MCP entry that is not an object with a string url (corrupt storage): the browser suites store only valid entries, so the skip is not reached in CI; test_chat.mjs (Node) covers it
 clangworker.js	97	a562d0ee	sometimes: a run that throws something other than a wasm trap of clang.wasm (a host tool trapping, an error of the WASI layer) goes on to the error answer as before; the suites run here never make one, and which CI suite (if any) makes the one that reached wasi.js's rethrow before is not known, so it is listed as not every run

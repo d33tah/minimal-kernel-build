@@ -234,6 +234,12 @@ def mcp_auth(ctx, mock, mcp):
         r["no auth"] = row
         if row["state"] not in ("error", "unsupported"):
             problems.append(f"an auth server without the header should not connect: {row}")
+        # Reconnect retries a settled failure: it drops the failed row and tries
+        # again (still refused without the header).
+        page.click("#chat_mcp_connect")
+        wait_for(lambda: any(x["url"].endswith("/auth/mcp") and x["state"] in ("error", "unsupported") for x in mcp_rows(page)), 20)
+        if not any(x["url"].endswith("/auth/mcp") and x["state"] in ("error", "unsupported") for x in mcp_rows(page)):
+            problems.append(f"Reconnect did not retry the failed auth server: {mcp_rows(page)}")
         page.click(".chatmcprow[data-url$='/auth/mcp'] .chatmcpdel")
         wait_for(lambda: not any(x["url"].endswith("/auth/mcp") for x in mcp_rows(page)), 5)
         # With the header: it connects, and the server saw the header.

@@ -23,6 +23,10 @@
 import { withV } from "./util.js";
 import { whyNoAnswer } from "./chatnet.js";
 
+// How long one connect+list attempt may take before the server counts as not
+// answering (a hung cross-origin request or an SDK retry must not hang the row).
+const CONNECT_TIMEOUT = 12000;
+
 let vendor = null;
 // The browser MCP client, loaded on first use (and kept).
 function loadVendor() {
@@ -111,27 +115,45 @@ function makeMcp({ fetchImpl, onStatus = () => {}, onNote = () => {} } = {}) {
 		const sse = /\/sse\/?$/.test(url.pathname);
 		const make = (kind) => (kind === "sse" ? new SSEClientTransport(url, opts) : new StreamableHTTPClientTransport(url, opts));
 		let transport = make(sse ? "sse" : "http");
-		try {
-			await client.connect(transport);
-		} catch (e) {
-			// A Streamable HTTP server that is really an old SSE one answers the
-			// POST 404/405: try SSE once before giving up.
-			if (!sse && /\b40[45]\b/.test(e && e.message ? e.message : "")) {
-				try {
-					await client.close();
-				} catch (x) { /* ignore */ }
-				transport = make("sse");
+		const body = async () => {
+			try {
 				await client.connect(transport);
-			} else
-				throw e;
+			} catch (e) {
+				// A Streamable HTTP server that is really an old SSE one answers the
+				// POST 404/405: try SSE once before giving up.
+				if (!sse && /\b40[45]\b/.test(e && e.message ? e.message : "")) {
+					try {
+						await client.close();
+					} catch (x) { /* ignore */ }
+					transport = make("sse");
+					await client.connect(transport);
+				} else
+					throw e;
+			}
+			const info = client.getServerVersion && client.getServerVersion();
+			const label = (info && info.name) || url.host;
+			const slug = slugOf(label, idx);
+			const listed = (await client.listTools()).tools || [];
+			const tools = listed.map((t) => ({ name: t.name, exposed: "mcp_" + slug + "_" + t.name,
+				description: (t.description || t.name) + " (MCP server " + label + ")", schema: cleanSchema(t.inputSchema) }));
+			return { client, transport, label, tools };
+		};
+		// Bound the attempt: a server that keeps a cross-origin request open, or
+		// an SDK retry, must not leave the row "connecting" for long. On timeout
+		// classify it like a failed fetch (whyNoAnswer: CORS, nothing there, ...).
+		let timer;
+		try {
+			return await Promise.race([body(), new Promise((_resolve, reject) => {
+				timer = setTimeout(() => reject(new TypeError("the MCP server did not answer in time (network)")), CONNECT_TIMEOUT);
+			})]);
+		} catch (e) {
+			try {
+				await client.close();
+			} catch (x) { /* ignore */ }
+			throw e;
+		} finally {
+			clearTimeout(timer);
 		}
-		const info = client.getServerVersion && client.getServerVersion();
-		const label = (info && info.name) || url.host;
-		const slug = slugOf(label, idx);
-		const listed = (await client.listTools()).tools || [];
-		const tools = listed.map((t) => ({ name: t.name, exposed: "mcp_" + slug + "_" + t.name,
-			description: (t.description || t.name) + " (MCP server " + label + ")", schema: cleanSchema(t.inputSchema) }));
-		return { client, transport, label, tools };
 	}
 
 	// Connect the servers in `servers` (config list), closing ones no longer

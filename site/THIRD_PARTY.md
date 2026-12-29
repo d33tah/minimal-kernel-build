@@ -144,3 +144,23 @@ gen-chatvendor.mjs --check`, in the site job), as `gen-lz4.py` does.
 To move the pin, change the version in `gen-chatvendor.mjs` (`PINS`),
 rebuild (`node gen-chatvendor.mjs`), and set the new SHA-256 in
 `gen-chatvendor.mjs` (`FILES`) and the version here.
+
+## Vercel AI SDK (AI chat harness)
+
+`chatvendor/aisdk.min.js` is the [Vercel AI SDK](https://ai-sdk.dev)
+(`ai` with `@ai-sdk/openai-compatible`), bundled for the browser so the AI
+chat's second harness (Settings "Harness": ai-sdk; the default stays the
+chat's own loop) can run the OpenAI-compatible tool loop with the SDK
+instead of by hand. As with the MCP client, the page talks to the service
+straight from the browser (no proxy), so the SDK runs in the page;
+`chataisdk.js` imports this file, and only on the first ai-sdk turn, never
+at boot. It is the same `gen-chatvendor.mjs` build and `--check` as above;
+`chatvendor/LICENSES.aisdk` carries each bundled package's own licence.
+
+| file | source | pin | licence |
+|---|---|---|---|
+| `chatvendor/aisdk.min.js` | esbuild bundle (minified, browser, ESM) of `ai`'s `streamText`, `tool`, `jsonSchema`, `stepCountIs` and `APICallError` and `@ai-sdk/openai-compatible`'s `createOpenAICompatible`, with the packages they pull in (`@ai-sdk/gateway`, `@ai-sdk/provider`, `@ai-sdk/provider-utils`, `@vercel/oidc`, `@workflow/serde`, `eventsource-parser`, `zod`); SHA-256 recorded in `gen-chatvendor.mjs` (`FILES`) | [`ai`](https://www.npmjs.com/package/ai) 7.1.22, [`@ai-sdk/openai-compatible`](https://www.npmjs.com/package/@ai-sdk/openai-compatible) 3.0.112, [`zod`](https://www.npmjs.com/package/zod) 4.1.12 (their dependency tree as npm resolved it at build time) | Apache-2.0 (the AI SDK); the bundled packages are Apache-2.0, MIT or ISC, each package's own licence in `chatvendor/LICENSES.aisdk` |
+
+To move the pin, change the versions in `gen-chatvendor.mjs` (`BUNDLES`),
+rebuild (`node gen-chatvendor.mjs`), and set the new SHA-256 in
+`gen-chatvendor.mjs` (`FILES`) and the versions here.

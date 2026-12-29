@@ -11,10 +11,16 @@
 // summary says where: this browser, or only until the page closes).
 
 import { PRESETS, ROUND_CHOICES, DEFAULT_ROUNDS, serviceOf } from "./chatpresets.js";
+// HARNESS_NAMES below lists the choices in the select; the ids come from chatpresets.js.
 import { modelPicker } from "./chatmodels.js";
 
 const TOOL_LOG_NAMES = { all: "every call, its arguments and its result", line: "one line per call (click it for the rest)",
 	none: "hidden: a count under each answer" };
+
+// The harness choices (C3 experiment): the built-in loop (no third-party code)
+// or the Vercel AI SDK (a lazy chunk loaded only when picked).
+const HARNESS_NAMES = { "built-in": "Built-in (default, no third-party code)",
+	"ai-sdk": "AI SDK (Vercel ai + openai-compatible, loaded on use)" };
 
 // The summary's words: what is kept for the service in use.
 function savedText(svc, settings, kept, messages) {
@@ -135,6 +141,9 @@ function settingsView(React, chat) {
 			h("label", null, "Tool calls in the conversation ",
 				h("select", { id: "chat_toollog", value: s.settings.toolLog, onChange: (ev) => chat.setToolLog(ev.target.value) },
 					Object.entries(TOOL_LOG_NAMES).map(([k, v]) => h("option", { key: k, value: k }, v)))),
+			h("label", null, "Harness ",
+				h("select", { id: "chat_harness", value: s.settings.harness, onChange: (ev) => chat.setHarness(ev.target.value) },
+					Object.entries(HARNESS_NAMES).map(([k, v]) => h("option", { key: k, value: k }, v)))),
 			h(Mcp, { servers: s.settings.mcp, status: s.mcpStatus }),
 			h("p", { id: "chat_note", className: "chatnoteline", role: "status" }, s.note),
 			h("div", { className: "chatdonebar" }, h("button", { id: "chat_done", type: "submit" }, "Done")),

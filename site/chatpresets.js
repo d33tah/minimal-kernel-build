@@ -47,6 +47,13 @@ const DEFAULT_ROUNDS = 64;
 // folded) or "none" (a count per answer).
 const TOOL_LOG_CHOICES = ["all", "line", "none"];
 
+// Which harness runs the tool loop (C3 experiment): "built-in" (chat.js's own
+// loop) or "ai-sdk" (the Vercel AI SDK, chataisdk.js). Built-in is the default
+// (it adds no third-party runtime; the AI SDK is a lazy chunk loaded only when
+// picked). README.md "AI chat: harness".
+const HARNESS_CHOICES = ["built-in", "ai-sdk"];
+const DEFAULT_HARNESS = "built-in";
+
 // One MCP server as kept (C3): { id, url, header: { name, value } | null }.
 // A broken entry is dropped.
 function cleanMcp(list) {
@@ -86,6 +93,7 @@ function loadSettings(storage) {
 	return { preset: v && PRESETS.some((p) => p.id === v.preset) ? v.preset : PRESETS[0].id, tools: !(v && v.tools === false),
 		rounds: v && ROUND_CHOICES.includes(v.rounds) ? v.rounds : DEFAULT_ROUNDS,
 		toolLog: v && TOOL_LOG_CHOICES.includes(v.toolLog) ? v.toolLog : TOOL_LOG_CHOICES[0], services,
+		harness: v && HARNESS_CHOICES.includes(v.harness) ? v.harness : DEFAULT_HARNESS,
 		mcp: cleanMcp(v && v.mcp) };
 }
 
@@ -128,4 +136,4 @@ function missing(svc) {
 	return "";
 }
 
-export { PRESETS, STORE_KEY, ROUND_CHOICES, DEFAULT_ROUNDS, TOOL_LOG_CHOICES, presetOf, cleanUrl, cleanMcp, loadSettings, saveSettings, serviceOf, withService, missing };
+export { PRESETS, STORE_KEY, ROUND_CHOICES, DEFAULT_ROUNDS, TOOL_LOG_CHOICES, HARNESS_CHOICES, DEFAULT_HARNESS, presetOf, cleanUrl, cleanMcp, loadSettings, saveSettings, serviceOf, withService, missing };

@@ -4629,23 +4629,42 @@ server of its own between the user and the service.
   - a server without CORS headers, or one reached only over stdio, does
     not; run such a server behind a Streamable HTTP endpoint with CORS,
     or start a local one in HTTP mode with the page's origin allowed.
+- Harness (C3 experiment, Settings "Harness": built-in or ai-sdk, kept in
+  `mkb-chat`, default built-in): the same OpenAI-compatible tool loop run
+  two ways. "built-in" is `chat.js`'s own loop (`rounds()`). "ai-sdk" runs
+  it with the [Vercel AI SDK](https://ai-sdk.dev) instead (`chataisdk.js`,
+  `aiSdkTurn`): the SDK drives the request, the streaming and the tool
+  loop, while the tools stay thin wrappers over the same `MKB.api` the
+  built-in harness calls, so presets, settings, the error hints, Stop, MCP
+  and the secret guard (keys hidden, results cut at 8,000 characters) are
+  the same under both. The operator asked for no proxy, so the SDK runs
+  entirely in the browser, bundled into `chatvendor/aisdk.min.js`
+  (`THIRD_PARTY.md`), imported by `chataisdk.js` only on the first ai-sdk
+  turn, never at boot. built-in stays the default: on the two operator
+  scenarios (a rebuild and a five-tool narrated tour) both harnesses reach
+  the same answer in the same tool-call count with no extra round, and the
+  SDK is a lazy chunk about 121 KiB gzipped that the built-in loop does
+  not need. The SDK wraps a 5xx after its own retries, so an ai-sdk 500
+  reads as a generic stream error, not "500"; every other error reads the
+  same under both.
 - Loading: the page's bundle holds only `chatbutton.js`. The first click
   imports `chat.js` (and through it `chatview.js`, `chatsettings.js`,
   `chatmodels.js`, `chatusage.js`, `chattrace.js`, `chatapi.js`,
   `chatnet.js`, `chatpresets.js`, `chatmd.js`, `chattools.js`,
-  `chatpage.js`, `chatmcp.js`, `pageapi.js`) and `chat.css`, unbundled,
-  and hands them the bundle's React and `Store`: the boot fetches, parses
-  and runs none of the chat. The MCP client (`chatvendor/mcp.min.js`) is
-  imported by `chatmcp.js` only once an MCP server is configured. If the
-  files cannot be loaded, the button says so in its title and the next
-  click tries again.
+  `chatpage.js`, `chatmcp.js`, `chataisdk.js`, `pageapi.js`) and
+  `chat.css`, unbundled, and hands them the bundle's React and `Store`:
+  the boot fetches, parses and runs none of the chat. The MCP client
+  (`chatvendor/mcp.min.js`) is imported by `chatmcp.js` only once an MCP
+  server is configured; the AI SDK (`chatvendor/aisdk.min.js`) by
+  `chataisdk.js` only on the first ai-sdk turn. If the files cannot be
+  loaded, the button says so in its title and the next click tries again.
 - Layout: on a desktop the panel opens left of the button column, above
   the bottom edge (left of the Source panel when that is open); on a
   phone (640 px or less) it takes the whole screen with its own close
   button. Colours are the page's, light and dark.
 
-Tests: suites chat, chattools, chatux, chatkeep and chatmcp (rows C1,
-C2, C2c, C2d and C3 in the table above), `test_chat.mjs`,
+Tests: suites chat, chattools, chatux, chatkeep, chatmcp and chataisdk
+(rows C1, C2, C2c, C2d and C3 in the table above), `test_chat.mjs`,
 `test_chatux.mjs` and `test_chatkeep.mjs`.
 
 ## Testing

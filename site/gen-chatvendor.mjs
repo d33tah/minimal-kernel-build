@@ -1,26 +1,31 @@
-// Vendor the browser MCP client (C3) into site/chatvendor/.
+// Vendor the AI chat's browser libraries (C3) into site/chatvendor/.
 //
-// The AI chat can use tools from MCP servers the user adds (chatmcp.js). The
-// client is the official Model Context Protocol TypeScript SDK
-// (@modelcontextprotocol/sdk), bundled for the browser with esbuild (the
-// same bundler and version as build.mjs): Client, StreamableHTTPClientTransport
-// and SSEClientTransport, which chatmcp.js imports. The page talks to MCP
-// servers straight from the browser (no proxy), so the client runs in the
-// page; it is loaded only when the user has an MCP server set up, never at
-// boot. Pin and licence: site/THIRD_PARTY.md.
+// Two bundles, each built for the browser with esbuild (the same bundler and
+// version as build.mjs), imported lazily and only when needed, never at boot:
 //
-//   node gen-chatvendor.mjs            build chatvendor/ from a fresh pinned
-//                                      install in a temp dir (needs npm and
-//                                      network, and esbuild from site/node_modules)
-//   node gen-chatvendor.mjs --modules DIR
-//                                      build, resolving the MCP SDK from an
-//                                      existing DIR/node_modules instead
+//   mcp.min.js    the official Model Context Protocol TypeScript SDK client
+//                 (@modelcontextprotocol/sdk): Client, StreamableHTTPClient-
+//                 Transport, SSEClientTransport; chatmcp.js imports it when the
+//                 user has an MCP server set up.
+//   aisdk.min.js  the Vercel AI SDK (ai + @ai-sdk/openai-compatible): streamText,
+//                 tool, jsonSchema, stepCountIs, createOpenAICompatible;
+//                 chataisdk.js imports it when the "AI SDK" harness is picked
+//                 (the C3 harness experiment; built-in is the default).
+//
+// The page talks to the servers/services straight from the browser (no proxy),
+// so both run in the page. Pin and licence: site/THIRD_PARTY.md.
+//
+//   node gen-chatvendor.mjs            build both bundles from a fresh pinned
+//                                      install in a temp dir per bundle (needs
+//                                      npm and network, and esbuild from
+//                                      site/node_modules)
 //   node gen-chatvendor.mjs --check    offline: the files in chatvendor/ have
 //                                      the SHA-256 recorded below (CI runs this)
 //
 // The build is not reproduced in CI (the committed files are the source of
 // truth, checked by their SHA-256, as site/gen-lz4.py does); re-run the build
-// when moving the pin and record the new hashes here and in THIRD_PARTY.md.
+// when moving a pin and record the new hashes here and in THIRD_PARTY.md. Each
+// bundle is built from its own install, so one does not pull another's deps.
 
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, readdirSync, existsSync } from "node:fs";
@@ -32,36 +37,51 @@ import path from "node:path";
 const SITE = path.dirname(fileURLToPath(import.meta.url));
 const DIR = path.join(SITE, "chatvendor");
 
-// The pinned versions (the direct packages; their dependency tree is npm's at
-// build time). esbuild is site/package.json's devDependency.
-const PINS = {
-	"@modelcontextprotocol/sdk": "1.32.3",
-};
+// The bundles: each with its own pinned direct packages (their dependency tree
+// is npm's at build time), its esbuild entry (what the chat module imports),
+// and its output and licence file names. esbuild is site/package.json's
+// devDependency.
+const BUNDLES = [
+	{
+		out: "mcp.min.js",
+		licenses: "LICENSES",
+		title: "the Model Context Protocol browser client",
+		by: "site/gen-chatvendor.mjs",
+		pins: { "@modelcontextprotocol/sdk": "1.32.3" },
+		entry: [
+			'export { Client } from "@modelcontextprotocol/sdk/client/index.js";',
+			'export { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";',
+			'export { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";',
+		].join("\n"),
+	},
+	{
+		out: "aisdk.min.js",
+		licenses: "LICENSES.aisdk",
+		title: "the Vercel AI SDK (ai + @ai-sdk/openai-compatible)",
+		by: "site/gen-chatvendor.mjs",
+		pins: { "ai": "7.1.22", "@ai-sdk/openai-compatible": "3.0.112", "zod": "4.1.12" },
+		entry: [
+			'export { streamText, tool, jsonSchema, stepCountIs, APICallError } from "ai";',
+			'export { createOpenAICompatible } from "@ai-sdk/openai-compatible";',
+		].join("\n"),
+	},
+];
 
 // The SHA-256 of each committed file (set by a build; CI checks these).
 const FILES = {
 	"mcp.min.js": "643b4af2692357615e0450804c3251c7c644da172370a7d2e3aa5a21994676eb",
 	"LICENSES": "e847478b1eda706fef63592825c79a8498217539472f858b378dd9eb4a5755a9",
+	"aisdk.min.js": "69835088206130235521fe7008e6cb69e5f8bd48dadee529a3e1b1f1090b48a6",
+	"LICENSES.aisdk": "1695b081fecf83a23bba4a691045b5748e27f1b13d2e31be40fc98edad051c6f",
 };
 
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
-// The vendor entry: what chatmcp.js imports. One ESM file with the client and
-// both transports (the current Streamable HTTP, and SSE for older servers).
-const ENTRY = [
-	'export { Client } from "@modelcontextprotocol/sdk/client/index.js";',
-	'export { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";',
-	'export { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";',
-].join("\n");
-
-function modulesDir() {
-	const i = process.argv.indexOf("--modules");
-	if (i >= 0 && process.argv[i + 1])
-		return path.resolve(process.argv[i + 1], "node_modules");
+function installPins(pins) {
 	const tmp = mkdtempSync(path.join(tmpdir(), "mkb-chatvendor-"));
 	writeFileSync(path.join(tmp, "package.json"), JSON.stringify({ name: "mkb-chatvendor-build", private: true,
-		dependencies: PINS }, null, 2));
-	console.log("installing", Object.entries(PINS).map(([k, v]) => k + "@" + v).join(", "), "in", tmp);
+		dependencies: pins }, null, 2));
+	console.log("installing", Object.entries(pins).map(([k, v]) => k + "@" + v).join(", "), "in", tmp);
 	execFileSync("npm", ["install", "--no-audit", "--no-fund", "--prefix", tmp], { stdio: "inherit" });
 	return path.join(tmp, "node_modules");
 }
@@ -99,13 +119,12 @@ function licenseText(modules, name) {
 	return f ? readFileSync(path.join(dir, f), "utf8").trim() : "(no licence file in the package)";
 }
 
-async function build() {
-	const esbuild = await import("esbuild");
-	const modules = modulesDir();
+async function buildBundle(esbuild, b) {
+	const modules = installPins(b.pins);
 	mkdirSync(DIR, { recursive: true });
 	const tmp = mkdtempSync(path.join(tmpdir(), "mkb-vendor-entry-"));
 	const entryPath = path.join(tmp, "vendor-entry.js");
-	writeFileSync(entryPath, ENTRY);
+	writeFileSync(entryPath, b.entry);
 	const r = await esbuild.build({
 		absWorkingDir: SITE,
 		entryPoints: [entryPath],
@@ -120,27 +139,34 @@ async function build() {
 		nodePaths: [modules],
 		define: { "process.env.NODE_ENV": '"production"' },
 		logLevel: "warning",
-		outfile: path.join(DIR, "mcp.min.js"),
+		outfile: path.join(DIR, b.out),
 	});
 	if (r.errors.length)
 		process.exit(1);
 	const pkgs = bundledPackages(r.metafile, modules);
-	const header = ["Licences of the third-party code bundled into chatvendor/mcp.min.js",
-		"(the Model Context Protocol browser client; built by site/gen-chatvendor.mjs).",
+	const header = ["Licences of the third-party code bundled into chatvendor/" + b.out,
+		"(" + b.title + "; built by " + b.by + ").",
 		"Pin and overview: site/THIRD_PARTY.md.", "",
 		"Bundled packages:", ...pkgs.map((p) => "  " + p.name + "@" + p.version), "", ""];
 	const body = pkgs.map((p) => "=".repeat(72) + "\n" + p.name + "@" + p.version + "\n" + "=".repeat(72) + "\n\n" +
 		licenseText(modules, p.name)).join("\n\n");
-	writeFileSync(path.join(DIR, "LICENSES"), header.join("\n") + body + "\n");
-	const out = {};
-	for (const name of Object.keys(FILES)) {
-		const b = readFileSync(path.join(DIR, name));
-		out[name] = sha(b);
-		console.log(`${name}: ${b.length} bytes, sha256 ${out[name]}`);
+	writeFileSync(path.join(DIR, b.licenses), header.join("\n") + body + "\n");
+	console.log("\n" + b.out + " pinned:", Object.entries(b.pins).map(([k, v]) => k + "@" + v).join(", "));
+	console.log(b.out + " bundled:", pkgs.map((p) => p.name + "@" + p.version).join(", "));
+	return [b.out, b.licenses];
+}
+
+async function build() {
+	const esbuild = await import("esbuild");
+	const names = [];
+	for (const b of BUNDLES)
+		names.push(...await buildBundle(esbuild, b));
+	console.log("");
+	for (const name of names) {
+		const bytes = readFileSync(path.join(DIR, name));
+		console.log(`${name}: ${bytes.length} bytes, sha256 ${sha(bytes)}`);
 	}
-	console.log("\nPinned packages:", Object.entries(PINS).map(([k, v]) => k + "@" + v).join(", "));
-	console.log("Bundled:", pkgs.map((p) => p.name + "@" + p.version).join(", "));
-	console.log("Set FILES in gen-chatvendor.mjs and the row in THIRD_PARTY.md to these hashes.");
+	console.log("\nSet FILES in gen-chatvendor.mjs and the rows in THIRD_PARTY.md to these hashes.");
 }
 
 function check() {
@@ -161,7 +187,7 @@ function check() {
 		console.error(b);
 	if (!bad.length)
 		console.log(`chatvendor/: ${Object.keys(FILES).length} files as pinned (` +
-			Object.entries(PINS).map(([k, v]) => k + "@" + v).join(", ") + ")");
+			BUNDLES.map((b) => Object.entries(b.pins).map(([k, v]) => k + "@" + v).join(", ")).join("; ") + ")");
 	process.exit(bad.length ? 1 : 0);
 }
 

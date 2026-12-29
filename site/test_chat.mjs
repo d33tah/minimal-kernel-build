@@ -37,8 +37,12 @@ assert.equal(cleanUrl("https://h/v1///"), "https://h/v1");
 assert.equal(cleanUrl(null), "");
 
 const fresh = loadSettings(new Mem());
-assert.deepEqual(fresh, { preset: "openrouter", tools: true, rounds: 64, toolLog: "all", services: {}, mcp: [] },
-	"nothing kept: OpenRouter, no service, tools on, 64 rounds, every tool call shown, no MCP servers");
+assert.deepEqual(fresh, { preset: "openrouter", tools: true, rounds: 64, toolLog: "all", harness: "built-in", services: {}, mcp: [] },
+	"nothing kept: OpenRouter, no service, tools on, 64 rounds, every tool call shown, built-in harness, no MCP servers");
+// C3: the harness choice is one of the two, the built-in one by default.
+const harnessOf = (v) => loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ harness: v, services: {} }) })).harness;
+assert.deepEqual([harnessOf("ai-sdk"), harnessOf("built-in"), harnessOf("nope"), harnessOf(1), harnessOf(null)],
+	["ai-sdk", "built-in", "built-in", "built-in", "built-in"], "harness: built-in or ai-sdk, else built-in");
 // C3: the MCP servers kept, broken entries dropped, an auth header read.
 const mcpKept = loadSettings(new Mem({ [STORE_KEY]: JSON.stringify({ services: {}, mcp: [
 	{ id: "a", url: "https://host/mcp" }, { id: "b", url: "https://x/mcp", header: { name: "Authorization", value: "Bearer t" } },

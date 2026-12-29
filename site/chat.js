@@ -29,7 +29,7 @@
 // stopping it), or starts the next question when the answer came first;
 // Download trace saves the conversation as JSON without the key.
 
-import { loadSettings, saveSettings, serviceOf, withService, missing, TOOL_LOG_CHOICES } from "./chatpresets.js";
+import { loadSettings, saveSettings, serviceOf, withService, missing, TOOL_LOG_CHOICES, HARNESS_CHOICES } from "./chatpresets.js";
 import { listModels, streamChat, transient } from "./chatapi.js";
 import { toolSpecs, runTool, unmark, guard } from "./chattools.js";
 import { chatView } from "./chatview.js";
@@ -39,6 +39,7 @@ import { appMap } from "./pageapimap.js";
 import { systemPrompt, PROMPT_VERSION } from "./chatprompt.js";
 import { PLAN_TOOL, GO_ON, pinned, planOf, planLines, repeats, shorten } from "./chatkeep.js";
 import { makeMcp } from "./chatmcp.js";
+import { aiSdkTurn } from "./chataisdk.js";
 
 // C2d (the operator: "jak mu pomóc się nie gubić?"): the system prompt is
 // chatprompt.js's (versioned, saved in the trace), with the page's map
@@ -231,7 +232,72 @@ function makeChat(host) {
 	// and MCP auth headers hidden, the text cut at the result limit.
 	const mcpResult = (r) => ({ ...r, text: guard(String(r.text || "(nothing)"), host) });
 
+	// The AI SDK harness (C3 experiment, chataisdk.js): the same tool loop, run
+	// by the Vercel AI SDK instead of by hand (Settings "Harness: AI SDK"). One
+	// SDK turn per question (the SDK runs its own rounds internally); queued
+	// messages go in at a turn boundary. The hooks drive the conversation the
+	// same way the built-in loop below does, so the panel, Stop, the status
+	// line, usage, the secret guard, MCP and the plan tool are unchanged.
+	async function aiSdkRounds(s, tools, limit, signal) {
+		const again = repeats();
+		if (tools && host.mcp && store.get("settings").mcp && store.get("settings").mcp.length)
+			await host.mcp.sync(store.get("settings").mcp);
+		for (;;) {
+			inject();
+			const kernels = host.page ? (host.page.state.getSnapshot().kernels || []).map((k) => k.name) : [];
+			lastSystem = systemPrompt({ tools, map: appMap(kernels) }) + (tools ? pinned(store.get("log"), store.get("plan")) : "");
+			const wire = apiMessages(store.get("log"), tools);
+			const specs = tools ? [...toolSpecs(), ...(host.mcp ? host.mcp.toolSpecs() : []), { type: "function", function: PLAN_TOOL }] : [];
+			const toolDefs = specs.map((x) => x.function);
+			let cur = 0;
+			const ensure = () => (cur = cur || push({ role: "assistant", content: "" }));
+			await aiSdkTurn({
+				svc: s, system: lastSystem, wire, toolDefs, limit, signal, fetchImpl, net: {},
+				onTool: async (call) => again.before(call) || again.after(call, call.name === PLAN_TOOL.name ? setPlan(call) :
+					host.mcp && host.mcp.isMcp(call.name) ? mcpResult(await host.mcp.call(call)) : await runTool(call, host, signal)),
+				hooks: {
+					stepStart: (round) => {
+						cur = 0;
+						run({ round, phase: "wait", tool: "" });
+					},
+					text: (chunk) => {
+						const id = ensure(), m = store.get("log").find((x) => x.id === id);
+						change(id, { content: (m ? m.content : "") + chunk });
+						if (store.get("run").phase !== "write")
+							run({ phase: "write" });
+					},
+					toolCall: (call) => {
+						const id = ensure(), m = store.get("log").find((x) => x.id === id);
+						change(id, { calls: [...(m && m.calls ? m.calls : []), { id: call.id, name: call.name, args: call.args }] });
+						run({ phase: "tool", tool: call.name });
+						call.logId = push({ role: "tool", callId: call.id, name: call.name, args: call.args, status: "running", text: "", t: now() });
+					},
+					toolResult: (call, r) => {
+						change(call.logId, { status: r.ok ? "ok" : "error", text: r.text, end: now() });
+						run({ calls: store.get("run").calls + 1 });
+						if (r.block)
+							push({ role: "present", ...r.block });
+						set("marked", !!document.querySelector("[data-chat-mark]"));
+					},
+					usage: (u) => {
+						const r0 = store.get("run");
+						run({ usage: { prompt: r0.usage.prompt + u.prompt, completion: r0.usage.completion + u.completion,
+							requests: r0.usage.requests + 1, estimate: r0.usage.estimate || u.estimate }, last: u.prompt });
+						if (cur)
+							change(cur, { usage: u, end: now() });
+					},
+					capHit: () => push({ role: "note", content: "Stopped after " + limit + " rounds of tool calls: ask again to go " +
+						"on, or allow more rounds in Settings." }),
+				},
+			});
+			if (!store.get("queue").length)
+				return;
+		}
+	}
+
 	async function rounds(s, tools, limit, signal) {
+		if (store.get("settings").harness === "ai-sdk")
+			return aiSdkRounds(s, tools, limit, signal);
 		const again = repeats();
 		// C3: connect the MCP servers (if any) before the first request, so
 		// their tools are in the list; already-connected ones are kept.
@@ -392,6 +458,11 @@ function makeChat(host) {
 		setToolLog(v) {
 			if (TOOL_LOG_CHOICES.includes(v))
 				keep({ ...store.get("settings"), toolLog: v }, () => "");
+		},
+		setHarness(v) {
+			if (HARNESS_CHOICES.includes(v))
+				keep({ ...store.get("settings"), harness: v }, () => (v === "ai-sdk" ? "The tool loop runs on the Vercel AI SDK " +
+					"(loaded on first use). Built-in is the default." : "The tool loop runs on the built-in harness (no third-party code)."));
 		},
 		// C3: the MCP servers. Add one (url, optional auth header), remove one,
 		// or connect/refresh them. Each change is kept and the servers synced.

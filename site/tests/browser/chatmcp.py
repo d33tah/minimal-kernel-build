@@ -183,9 +183,11 @@ def mcp_unsupported(ctx, mock, mcp):
             return report("chatmcp unsupported", problems, r)
         open_chat(page)
         use_custom(page, mock.base + "/v1", "test-key-1", "mock-large")
-        # No CORS headers: the browser gives the page no answer it can read.
+        # No CORS headers: the browser gives the page no answer it can read. The
+        # connect can hang on a CORS-blocked server, so chatmcp.js caps it; allow
+        # for that cap plus the failure probe before the row must have resolved.
         add_server(page, mcp.base + "/nocors/mcp")
-        wait_for(lambda: any(row["url"].endswith("/nocors/mcp") and row["state"] in ("unsupported", "error") for row in mcp_rows(page)), 20)
+        wait_for(lambda: any(row["url"].endswith("/nocors/mcp") and row["state"] in ("unsupported", "error") for row in mcp_rows(page)), 35)
         # A stdio server (a command, not a URL).
         add_server(page, "npx -y some-mcp-server")
         wait_for(lambda: any(row["url"].startswith("npx") and row["state"] == "unsupported" for row in mcp_rows(page)), 10)

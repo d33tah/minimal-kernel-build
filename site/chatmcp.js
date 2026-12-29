@@ -26,6 +26,8 @@ import { whyNoAnswer } from "./chatnet.js";
 // How long one connect+list attempt may take before the server counts as not
 // answering (a hung cross-origin request or an SDK retry must not hang the row).
 const CONNECT_TIMEOUT = 12000;
+// How long the failure probe (whyNoAnswer) may take before a generic message.
+const PROBE_TIMEOUT = 6000;
 
 let vendor = null;
 // The browser MCP client, loaded on first use (and kept).
@@ -88,7 +90,15 @@ async function failReason(server, e, fetchImpl) {
 			"a web page. Use a server that speaks Streamable HTTP or SSE over http(s)." };
 	const msg = e && e.message ? e.message : String(e);
 	if (/fetch|network|load failed|cors/i.test(msg) || (e && e.name === "TypeError")) {
-		const why = await whyNoAnswer({ url: url.replace(/\/$/, ""), preset: { name: "the MCP server" } }, { fetchImpl });
+		// whyNoAnswer probes the server to classify the failure; bound it so a
+		// server that keeps the probe open cannot leave the row "connecting".
+		let timer;
+		const fallback = new Promise((resolve) => {
+			timer = setTimeout(() => resolve("No answer the page can read from " + safeHost(url) + ". The server did not answer in " +
+				"time: it may be down, or it does not let web pages read its answers (CORS)."), PROBE_TIMEOUT);
+		});
+		const why = await Promise.race([whyNoAnswer({ url: url.replace(/\/$/, ""), preset: { name: "the MCP server" } }, { fetchImpl }),
+			fallback]).finally(() => clearTimeout(timer));
 		return { state: "unsupported", error: why };
 	}
 	return { state: "error", error: msg };
@@ -147,9 +157,9 @@ function makeMcp({ fetchImpl, onStatus = () => {}, onNote = () => {} } = {}) {
 				timer = setTimeout(() => reject(new TypeError("the MCP server did not answer in time (network)")), CONNECT_TIMEOUT);
 			})]);
 		} catch (e) {
-			try {
-				await client.close();
-			} catch (x) { /* ignore */ }
+			// Fire and forget: closing a client whose connect is still pending can
+			// itself block (it awaits that request), which would hang the row.
+			Promise.resolve().then(() => client.close()).catch(() => {});
 			throw e;
 		} finally {
 			clearTimeout(timer);

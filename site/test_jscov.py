@@ -303,8 +303,33 @@ def check_list(tmp, fix, raw, summary):
     return problems
 
 
-def main():
+def exit_code_guard():
+    """F2: a failing suite must make site/test_browser.py exit non-zero in both
+    the plain and the MKB_JSCOV (coverage) variants.
+
+    The coverage browser-test jobs are continue-on-error on purpose (block
+    coverage runs JavaScript up to ~3x slower, so timing-bound assertions may
+    fail under it): the PLAIN job is the only gate, so the runner's own exit
+    code is what keeps a real failure from being swallowed. CI run 52504384053
+    had a red plain job and a green coverage job for the same two failing cases;
+    this guard proves the runner never reports a failing suite as exit 0."""
     problems = []
+    with tempfile.TemporaryDirectory(prefix="jscov-exitguard-", dir=os.environ.get("MKB_TMP")) as raw:
+        base_env = {k: v for k, v in os.environ.items() if k != "MKB_JSCOV"}
+        for label, jscov_env in (("plain", None), ("coverage", raw)):
+            env = dict(base_env)
+            if jscov_env is not None:
+                env["MKB_JSCOV"] = jscov_env
+            r = subprocess.run([sys.executable, str(SITE / "test_browser.py"), "--self-check-exit"],
+                               capture_output=True, text=True, env=env)
+            if r.returncode == 0:
+                problems.append(f"test_browser.py --self-check-exit ({label}) exited 0 despite a failing suite"
+                                f"\n--- stdout ---\n{r.stdout}\n--- stderr ---\n{r.stderr}")
+    return problems
+
+
+def main():
+    problems = exit_code_guard()
     with tempfile.TemporaryDirectory(prefix="jscov-selftest-", dir=os.environ.get("MKB_TMP")) as tmp:
         tmp = pathlib.Path(tmp)
         fix, raw, out = tmp / "site", tmp / "raw", tmp / "report"

@@ -1160,6 +1160,16 @@ jobs:
   # The suites in parallel jobs, grouped to take about the same time; each group
   # plain (every assertion) and with coverage (site/jscov.py: up to ~3x slower
   # JavaScript, so timing bounds may fail there; the jscov job judges that run).
+  #
+  # The PLAIN variant is the only pass/fail gate. The coverage variant is
+  # continue-on-error on purpose: block coverage makes JavaScript up to ~3x
+  # slower, so a timing-bound assertion can legitimately fail there without the
+  # code being wrong; the coverage run exists to feed jscov, not to gate.
+  # Consequence: a coverage job can end green with failing cases in its log, so
+  # "plain red, coverage green" is NEVER a flake to be dismissed -- a red plain
+  # job is a real failure; open its log. site/test_jscov.py's exit_code_guard
+  # proves the runner (site/test_browser.py) exits non-zero on a failing suite
+  # in both variants, so the plain gate can never silently stop reflecting them.
   browser-test:
     needs: [site, stops-all]
     runs-on: ubuntu-latest
@@ -1263,6 +1273,8 @@ jobs:
         "$RUNNER_TEMP/venv/bin/playwright" install --with-deps chromium
 
     - name: Browser test (${{ matrix.suites }})
+      # Coverage is non-gating on purpose (timing bounds differ under jscov);
+      # the plain variant gates. See the browser-test comment above.
       continue-on-error: ${{ matrix.coverage }}
       env:
         MKB_DEBUG_ELF_DIR: ${{ github.workspace }}/debug-elfs

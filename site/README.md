@@ -4739,6 +4739,17 @@ uncovered line ranges, `uncoveredLines`):
     node site/jscov/report.js --src site --out /tmp/jscov-report /tmp/jscov
     python3 site/test_jscov.py   # self-test on a fixture page
 
+The browser-test matrix runs each group twice, plain and with coverage. The
+coverage run makes JavaScript up to ~3x slower, so timing-bound assertions can
+fail there without the code being wrong; its step is `continue-on-error` and it
+exists only to feed jscov. So the **plain** job is the only pass/fail gate, and
+a coverage job can end green with failing cases in its log: "plain red, coverage
+green" is never a flake to wave away -- a red plain job is a real failure, open
+its log. `test_jscov.py`'s `exit_code_guard` runs `test_browser.py
+--self-check-exit` with and without `MKB_JSCOV` and asserts the runner exits
+non-zero on a failing suite both ways, so the plain gate can never silently stop
+reflecting failures.
+
 Which lines ran is decided from the raw ranges themselves
 (`site/jscov/lines.js`): a line ran when a word of code on it (not a
 comment, not punctuation) has a count above 0 under V8's rule (the

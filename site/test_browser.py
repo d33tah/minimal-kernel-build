@@ -130,6 +130,14 @@ from tests.browser.chatmcp import suite_chatmcp
 from tests.browser.chataisdk import suite_chataisdk
 
 
+def _selfcheckfail(ctx):
+    """A suite that always fails, used only by --self-check-exit: the jscov
+    job's F2 guard runs it with and without MKB_JSCOV and asserts main()
+    exits non-zero both ways, so a real suite failure is never swallowed."""
+    print("case 'always-fails': deliberate failure for the exit-code self-check", flush=True)
+    return True
+
+
 def default_cases():
     names = kernel_entries()
     # hello boots with the page's default (1k/s from the kernel entry, about
@@ -270,7 +278,12 @@ def main():
     ap.add_argument("--fuzz-from", type=int, default=100, help="runstate, followfuzz, rndway: first seed with --fuzz-seeds")
     ap.add_argument("--fuzz-actions", type=int, default=30, help="runstate, followfuzz: actions per seed")
     ap.add_argument("--base", help="test this deployed site (e.g. https://d33.pl/minimal-kernel-build) instead of serving site/")
+    ap.add_argument("--self-check-exit", action="store_true", help=argparse.SUPPRESS)  # F2 guard, see _selfcheckfail
     args = ap.parse_args()
+
+    if args.self_check_exit:
+        SUITES["_selfcheckfail"] = (_selfcheckfail, False)
+        args.suites = "_selfcheckfail"
 
     cases = []
     for c in args.cases:
